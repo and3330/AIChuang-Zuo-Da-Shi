@@ -1,0 +1,60 @@
+# AI 創意工坊 MCP（給經營社群的 AI Agent）
+
+讓 Claude、Codex 等 AI Agent 直接取用網站上的角色、服裝、人像與場景，生成一系列套圖，再寫好貼文文案。發文由 Agent 用它自己的社群工具完成，網站不代發。
+
+- 網址：`https://你的網域/api/mcp`
+- 協定：MCP Streamable HTTP（無狀態，只用 POST，回 JSON）
+- 驗證：`Authorization: Bearer ptk_…`，和對外 API（`docs/partner-api.md`）是同一種權杖，到後台「對外 API 權杖」建立
+- 扣的是權杖綁定帳號的積分；價格和對外 API 相同（圖片每張 6 積分，加浮水印每張 5 積分）
+
+## 連線設定
+
+權杖只放在環境變數，不要寫進設定檔。
+
+Claude Code：
+
+```bash
+claude mcp add --transport http aichuang https://你的網域/api/mcp --header "Authorization: Bearer ${AICHUANG_MCP_TOKEN}"
+```
+
+Codex（`~/.codex/config.toml`）：
+
+```toml
+[mcp_servers.aichuang]
+url = "https://你的網域/api/mcp"
+bearer_token_env_var = "AICHUANG_MCP_TOKEN"
+```
+
+## 工具
+
+| 工具 | 扣積分 | 用途 |
+|---|---|---|
+| `list_characters` | 否 | 這個帳號角色庫裡的角色（四視圖當參考圖） |
+| `list_scenes` | 否 | 這個帳號場景庫裡的場景 |
+| `search_library` | 否 | 搜服裝（`costume`）或人像（`portrait`）圖庫；不含成人向素材 |
+| `list_options` | 否 | 姿勢 id、拍攝風格、尺寸 |
+| `get_balance` | 否 | 積分餘額 |
+| `quote` | 否 | 先算要花多少積分、夠不夠 |
+| `create_photoset` | 是 | 2–10 張風格一致的套圖（角色或人像＋服裝＋場景＋姿勢＋風格） |
+| `create_image` | 是 | 依提示詞生成 1–4 張，可帶角色、人像、服裝、場景 |
+| `get_job` | 否 | 查進度；`status` 為 `succeeded` 時回傳每張圖的永久 CDN 網址 |
+| `write_post` | 否 | 依平台寫文案與 hashtag，可看圖寫（只接受本站圖片網址） |
+
+## 一般流程
+
+1. `list_characters`、`search_library`（服裝）、`list_scenes`、`list_options` 選素材
+2. `quote` 確認花費
+3. `create_photoset`，帶 `max_credits`（這次最多花多少）與 `request_id`（重送不重複扣款）
+4. 每 10–20 秒 `get_job`，直到 `succeeded`
+5. `write_post` 寫文案，再用 Agent 自己的工具發到 IG、Threads 等
+
+## 規則
+
+- 生成類工具一定要帶 `max_credits`；實際花費超過就不送出。另外每次呼叫最多 `MCP_MAX_CREDITS_PER_CALL` 積分（環境變數，預設 300）。
+- 每日張數上限、每分鐘次數上限沿用權杖在後台的設定。
+- 成人內容一律關閉；角色與場景只能用權杖帳號自己的；真人樣貌只用已取得同意的角色。
+- 生成失敗自動退回積分；結果網址都是已轉存的 CDN https 網址。
+- 帶 `Origin` 標頭的瀏覽器請求一律拒絕；權杖不會出現在紀錄或回應中。
+- 工具失敗時回 `isError: true`，內容是 `{ "error": "中文說明", "code": "英文代碼" }`，代碼和對外 API 相同，另有 `over_budget`、`over_call_limit`、`character_not_ready`、`scene_not_ready`、`write_failed`。
+
+測試：`npx tsx --tsconfig tsconfig.json scripts/test-agent-mcp.ts`

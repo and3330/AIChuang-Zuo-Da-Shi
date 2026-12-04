@@ -22,6 +22,8 @@ import { dramaScriptPrompt, parseDramaScript } from "./dramaScript";
 import { registerPhotosetRoutes, createPhotosetPlanner } from "./photoset";
 import { registerEnhanceRoutes } from "./enhancePrompt";
 import { registerPartnerRoutes, partnerEmbedGuard } from "./partnerApi";
+import { registerAgentMcp } from "./agentMcp";
+import { createAgentMcpDeps } from "./agentMcpStore";
 import { partnerWalletConfigured, setWalletAccountLookup, forgetWalletAccount, refreshBalanceSoon } from "./partnerWallet";
 import { registerAssetLibraryRoutes } from "./assetLibrary";
 import { registerVaultRoutes } from "./vault";
@@ -4681,6 +4683,10 @@ ${Array.from({ length: total }, (_, i) => `第 ${i + 1} 幕：${getNarrativeRole
     requireAuth,
     requireAdmin,
   });
+
+  // ─── MCP 端點（/api/mcp）：讓經營社群的 AI Agent 取用角色、服裝、場景並生成套圖 ───
+  // Same service tokens as the partner API; generations go through it. See server/agentMcp.ts.
+  registerAgentMcp(app, createAgentMcpDeps({ cdnUrl: fixBunnyCdnUrl, isCdnUrl: (url) => bunnyStorage.isOwnCdnUrl(url) }));
 
   const httpServer = createServer(app);
   return httpServer;

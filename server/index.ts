@@ -52,7 +52,7 @@ app.use((req, res, next) => {
     if (path.startsWith("/api")) {
       let logLine = `${req.method} ${path} ${res.statusCode} in ${duration}ms`;
       // Service tokens and partner job data must never reach the logs.
-      const sensitive = path.startsWith("/api/v1/partner") || path.startsWith("/api/admin/partner-tokens");
+      const sensitive = path.startsWith("/api/v1/partner") || path.startsWith("/api/admin/partner-tokens") || path.startsWith("/api/mcp");
       if (capturedJsonResponse && !sensitive) {
         logLine += ` :: ${JSON.stringify(capturedJsonResponse)}`;
       }
