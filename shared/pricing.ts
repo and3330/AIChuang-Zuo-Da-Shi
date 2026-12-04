@@ -38,8 +38,8 @@ export const VIDEO_MODELS = {
     perSecond: { "720p": 12, "1080p": 20 }, ratios: ["16:9", "9:16", "1:1", "21:9"], audio: false,
     minSeconds: 3, maxSeconds: 30, keyframes: 10,
   },
-  // AtlasCloud list price (2026-11): 720p US$0.30/s, 1080p US$0.59/s — about 2.7× Kling's.
-  // Priced for about a 40% gross margin (1 credit = NT$1, after the 8% payment fee).
+  // AtlasCloud list price (2026-12-04): 720p US$0.30/s, 1080p US$0.744/s. At 18 / 35 credits this is
+  // only about 1.7× / 1.35× cost after the 8% payment fee (1 credit = NT$1); see server/costs.ts.
   seedance: {
     label: "Seedance 2.5", desc: "字節 Seedance 2.5，畫面與動作最細緻、自帶音訊，價格最高。",
     perSecond: { "720p": 18, "1080p": 35 }, ratios: ["16:9", "9:16", "1:1", "4:3", "3:4", "21:9"], audio: true,
