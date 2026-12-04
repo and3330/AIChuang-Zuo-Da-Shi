@@ -130,6 +130,7 @@ The platform features a React-based frontend with shadcn/ui and Tailwind CSS for
 - UGC 關鍵幀（2026-11-16）：先生第一張當基準，其餘幾張把它放在參考圖最後一張，服裝與場景才一致；每張可單獨重生；「一鍵全部生成」關鍵幀齊了自動接影片。批次圖片端點的 `prompts` 下限改成 1。
 - 素材圖庫批次（`server/assetLibrary.ts`）改成滾動式佇列，同時張數上限 32（預設 8）；遇到供應商限流會暫停 20 秒並把同時張數減半，連續失敗會自動停止。
 
+- AI Agent 用 MCP（2026-12-04，`server/agentMcp.ts`、`server/agentMcpStore.ts`、`docs/agent-mcp.md`）：`POST /api/mcp`，無狀態 Streamable HTTP，權杖與對外 API 相同（`ptk_…`）。工具：查角色庫、場景庫、服裝／人像圖庫（不含成人向）、姿勢與風格、餘額、報價，生成套圖與圖片（經由本機呼叫 `/api/v1/partner/*`，扣款、退款、冪等、每日與頻率上限都沿用），查任務，寫貼文（Seed，不扣積分）。生成必帶 `max_credits`，每次上限 `MCP_MAX_CREDITS_PER_CALL`（預設 300）。對外 API 寫真套圖的 `direction` 上限由 500 放寬到 2000 字。不代發社群。
 - 成本紀錄（`server/costs.ts`、後台「成本」分頁 `CostPanel.tsx`）：每次 AtlasCloud 生成成功記一筆到 `provider_costs`（估算，單價可用 `COST_*` 環境變數修正，另有 `USD_TWD_RATE`、`PAYMENT_FEE_RATE`，預設 32 與 0.08；2026-12-04 用 atlas CLI 核對過牌價：Seedream 每張 0.028＋每張參考圖 0.0064、WAN 720p 0.08／1080p 0.16、Kling 0.143／0.214、Seedance 0.30／0.744 美元每秒。Replit Secrets 若設了 `COST_*` 會蓋過預設值）；同頁直接呼叫 AtlasCloud 帳務 API（`/public/v1/balance`、`/public/v1/model-costs`）顯示真實餘額與花費。需要 `npm run db:push`。
 - Bunny 上傳遇到網路錯誤、429、5xx 會重試最多 3 次，避免已付費生成的圖因為存不進去而重畫。
 - 素材圖庫預覽圖預設改用 Seedream 5.5 文字生圖（`bytedance/seedream-v5.5/text-to-image`，不帶參考圖；去背素材送 `background: transparent` + PNG）。要換回 GPT Image 2.5 Flare：設定 `LIBRARY_IMAGE_MODEL=openai/gpt-image-2.5-flare/text-to-image`。

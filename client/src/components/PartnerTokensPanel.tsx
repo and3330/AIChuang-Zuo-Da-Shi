@@ -182,6 +182,10 @@ export function PartnerTokensPanel({ users }: { users: UserRow[] }) {
               {copied ? tr("已複製") : tr("複製")}
             </button>
           </div>
+          <p className="text-xs text-amber-800 mt-3">
+            {tr("同一組權杖也能讓 AI Agent 用 MCP 連進來（取用角色、服裝、場景並生成套圖）。MCP 網址：")}
+            <code className="bg-white border border-amber-200 rounded px-1.5 py-0.5 font-mono select-all" data-testid="text-mcp-url">{`${window.location.origin}/api/mcp`}</code>
+          </p>
           <button onClick={() => setFresh(null)} className="mt-3 text-xs text-amber-900 underline">{tr("我已保存，關閉")}</button>
         </div>
       )}

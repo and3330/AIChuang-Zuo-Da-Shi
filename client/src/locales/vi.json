@@ -2774,7 +2774,8 @@
   "停下來我改": "Dừng lại để tôi sửa",
   "一鍵做到底：自動生成分鏡圖，先試拍一幕給你確認，滿意後再生成其他幕的動畫（720P + AI 音效），最後合成整集。\n\n預估共 {0} 積分（分鏡圖 {1} 積分、動畫 {2} 秒）。失敗的部分會退回積分，任何一步失敗就會停下來。\n\n過程中請不要關閉這個頁面。確定開始？": "Làm tất cả chỉ với một chạm: tự động tạo ảnh phân cảnh, quay thử một cảnh để bạn xác nhận, sau khi hài lòng sẽ tạo hoạt ảnh cho các cảnh còn lại (720P + hiệu ứng âm thanh AI), rồi ghép thành toàn bộ tập.\n\nƯớc tính tổng cộng {0} điểm (ảnh phân cảnh {1} điểm, hoạt ảnh {2} giây). Phần thất bại sẽ được hoàn điểm, và quy trình sẽ dừng nếu bất kỳ bước nào thất bại.\n\nVui lòng không đóng trang này trong quá trình thực hiện. Xác nhận bắt đầu?",
   "試拍 OK，繼續": "Quay thử OK, tiếp tục",
-  "停": "Dừng"
+  "停": "Dừng",
+  "同一組權杖也能讓 AI Agent 用 MCP 連進來（取用角色、服裝、場景並生成套圖）。MCP 網址：": "Cùng một token cũng cho phép AI Agent kết nối qua MCP (sử dụng nhân vật, trang phục và bối cảnh để tạo bộ ảnh). URL MCP: "
  },
  "server": {
   "（含去浮水印）": "（đã xóa hình mờ）",

@@ -2792,4 +2792,5 @@ export const en: Record<string, string> = {
   "一鍵做到底：自動生成分鏡圖，先試拍一幕給你確認，滿意後再生成其他幕的動畫（720P + AI 音效），最後合成整集。\n\n預估共 {0} 積分（分鏡圖 {1} 積分、動畫 {2} 秒）。失敗的部分會退回積分，任何一步失敗就會停下來。\n\n過程中請不要關閉這個頁面。確定開始？": "Do it all: generate the storyboard images, make one test scene for you to check, then animate the other scenes (720p + AI sound) once you approve, and compile the episode.\n\nAbout {0} credits in total (storyboard {1} credits, animation {2} s). Anything that fails is refunded, and the run stops if a step fails.\n\nKeep this page open while it runs. Start?",
   "試拍 OK，繼續": "Test OK, continue",
   "停": "Stop",
+  "同一組權杖也能讓 AI Agent 用 MCP 連進來（取用角色、服裝、場景並生成套圖）。MCP 網址：": "The same token also lets an AI agent connect over MCP (to use characters, costumes and scenes and make photo sets). MCP URL: ",
 };

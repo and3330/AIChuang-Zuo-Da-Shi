@@ -330,7 +330,7 @@ const photosetBody = z.object({
   /** character mode only: "preset" = fixed nine-shot sheet, no AI planning. */
   planner: z.enum(["ai", "preset"]).optional().default("ai"),
   outfit_from: z.enum(["character", "scene"]).optional().default("character"),
-  direction: z.string().max(500).optional(),
+  direction: z.string().max(2000).optional(),
   watermark: z.boolean().optional().default(false),
   nsfw: z.boolean().optional().default(false),
   external_ref: externalRef,
