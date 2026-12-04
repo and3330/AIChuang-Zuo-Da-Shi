@@ -24,16 +24,17 @@ const num = (name: string, fallback: number): number => {
   return Number.isFinite(v) && v >= 0 && process.env[name] !== undefined && process.env[name] !== "" ? v : fallback;
 };
 
-/** Unit prices in USD. Defaults are AtlasCloud list prices seen 2026-11; override with env. */
+/** Unit prices in USD. Defaults are AtlasCloud list prices checked with the atlas CLI on 2026-12-04
+ *  (`atlas models get` and `atlas generate cost`); override with env. */
 export function costSettings() {
   return {
     /** Seedream 5.5, one output image (2K tier). */
-    seedreamImageUsd: num("COST_SEEDREAM_IMAGE_USD", 0.027),
-    /** Seedream 5.5 edit, each reference image sent along. */
-    seedreamInputImageUsd: num("COST_SEEDREAM_INPUT_IMAGE_USD", 0.0075),
-    wanSecondUsd: { "720p": num("COST_WAN_720P_SECOND_USD", 0.05), "1080p": num("COST_WAN_1080P_SECOND_USD", 0.05) } as Record<string, number>,
+    seedreamImageUsd: num("COST_SEEDREAM_IMAGE_USD", 0.028),
+    /** Seedream 5.5 edit, each reference image sent along (1 reference: 0.0344 in all, 3: 0.0472). */
+    seedreamInputImageUsd: num("COST_SEEDREAM_INPUT_IMAGE_USD", 0.0064),
+    wanSecondUsd: { "720p": num("COST_WAN_720P_SECOND_USD", 0.08), "1080p": num("COST_WAN_1080P_SECOND_USD", 0.16) } as Record<string, number>,
     klingSecondUsd: { "720p": num("COST_KLING_720P_SECOND_USD", 0.143), "1080p": num("COST_KLING_1080P_SECOND_USD", 0.214) } as Record<string, number>,
-    seedanceSecondUsd: { "720p": num("COST_SEEDANCE_720P_SECOND_USD", 0.3), "1080p": num("COST_SEEDANCE_1080P_SECOND_USD", 0.591) } as Record<string, number>,
+    seedanceSecondUsd: { "720p": num("COST_SEEDANCE_720P_SECOND_USD", 0.3), "1080p": num("COST_SEEDANCE_1080P_SECOND_USD", 0.744) } as Record<string, number>,
     /** Asset-library image: Seedream text-to-image by default, GPT Image 2.5 Flare if switched back. */
     libraryImageUsd: num("COST_LIBRARY_IMAGE_USD", ATLAS_LIBRARY_PRICE_USD),
     /** What one credit sells for when topped up. */
