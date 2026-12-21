@@ -36,6 +36,7 @@ import { registerCostRoutes, recordProviderUsage } from "./costs";
 import { registerSubscriptionRoutes } from "./subscriptions";
 import { registerClaimRoutes } from "./claims";
 import { claimStore } from "./claimStore";
+import { parseStripeWebhook, isProductionRuntime, fetchPaidCheckoutSession } from "./stripeWebhook";
 import { setAtlasUsageListener, atlasGenerateSpeech, atlasFinishKlingDraft, atlasGenerateSoundFx } from "./atlasProvider";
 import { partnerStore, embedWalletAccount, createPartnerImageIngestor, createPartnerUploadStore } from "./partnerStore";
 import { atlasSizeDimensions } from "./atlasProvider";
@@ -892,21 +893,18 @@ Sitemap: ${CANONICAL_URL}/sitemap.xml`;
   const subscriptions = registerSubscriptionRoutes(app, { stripe, storage, requireAuth, byLang });
 
   app.post("/api/stripe/webhook", async (req, res) => {
-    const webhookSecret = process.env.STRIPE_WEBHOOK_SECRET;
-    let event: Stripe.Event;
-
-    try {
-      if (webhookSecret) {
-        const sig = req.headers["stripe-signature"] as string;
-        event = stripe.webhooks.constructEvent(req.body, sig, webhookSecret);
-      } else {
-        const rawBody = Buffer.isBuffer(req.body) ? req.body.toString("utf8") : req.body;
-        event = typeof rawBody === "string" ? JSON.parse(rawBody) : rawBody;
-      }
-    } catch (err: any) {
-      console.error("Webhook signature verification failed:", err.message);
-      return res.status(400).send(`Webhook Error: ${err.message}`);
+    const parsed = parseStripeWebhook({
+      body: req.body,
+      signature: req.headers["stripe-signature"] as string | undefined,
+      secret: process.env.STRIPE_WEBHOOK_SECRET,
+      production: isProductionRuntime(),
+      constructEvent: (body, sig, secret) => stripe.webhooks.constructEvent(body, sig, secret),
+    });
+    if (!parsed.ok) {
+      console.error("Stripe webhook rejected:", parsed.error);
+      return res.status(parsed.status).json({ error: "webhook rejected" });
     }
+    const event = parsed.event;
 
     try {
       if (await subscriptions.handleEvent(event)) return res.json({ received: true });
@@ -916,8 +914,15 @@ Sitemap: ${CANONICAL_URL}/sitemap.xml`;
     }
 
     if (event.type === "checkout.session.completed") {
-      const session = event.data.object as Stripe.Checkout.Session;
-      if (session.payment_status !== "paid") {
+      // 不信任通知內容：回 Stripe 重查這張單，確認真的付清才發積分。
+      let session: Stripe.Checkout.Session | null;
+      try {
+        session = await fetchPaidCheckoutSession(stripe, (event.data?.object as any)?.id);
+      } catch (e: any) {
+        console.error("Stripe webhook: could not re-fetch checkout session:", e?.message);
+        return res.status(500).json({ error: "session lookup failed" });
+      }
+      if (!session) {
         return res.json({ received: true });
       }
       const userId = session.metadata?.userId;
