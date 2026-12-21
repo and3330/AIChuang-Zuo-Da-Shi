@@ -2,7 +2,8 @@
  * UGC 完片後製：把生成好的影片（1 到 3 段）做成可以直接上架的成片。
  *
  *  1. 下載各段影片（只收 Bunny CDN 等允許的網址），統一成 1080×1920、30fps 滿版（放大後置中裁切），接成一支。
- *  2. 旁白：每個鏡頭的 narration 用 Gemini TTS 配音，從該鏡頭開始的時間疊上去。人物不對嘴，是畫外音。
+ *  1b. 沒有聲音的片段（Kling 做的）可選擇用 Mirelo SFX 看畫面補環境音與動作音效。
+ *  2. 旁白：每個鏡頭的 narration 用 ElevenLabs v4（舊聲線為 Gemini）配音，從該鏡頭開始的時間疊上去。人物不對嘴，是畫外音。
  *  3. 配樂：ElevenLabs 純音樂，音量壓低墊在底下。
  *  4. 燒入繁中字幕（libass，與漫劇同一套字型），整體響度標準化。
  *  5. 封面：取鉤子鏡頭的一格，上方加大字標題，輸出 1080×1920 PNG。
@@ -15,22 +16,26 @@ import os from "os";
 import { promises as fs } from "fs";
 import { randomUUID } from "crypto";
 import type { BunnyStorageService } from "./bunnyStorage";
-import { atlasGenerateMusic, atlasGenerateSpeech } from "./atlasProvider";
+import { atlasGenerateMusic, atlasGenerateSoundFx, atlasGenerateSpeech } from "./atlasProvider";
 import { assertPublicHttpsUrl } from "./ssrfGuard";
 import { ensureFont, FONT_DIR, FONT_NAME, downloadVideo, hasAudioStream, probeDuration, execFileAsync } from "./dramaCompiler";
-import { DRAMA_TTS_MODEL } from "@shared/dramaVoices";
+import { speechRequest } from "@shared/dramaVoices";
 import { evaluateUgcQa, ugcCoverAss, ugcQaMarkdown, ugcSubtitleAss, type UgcFinishShot, type UgcQaItem } from "@shared/ugcFinish";
 
 export type UgcFinishInput = {
   videoUrls: string[];
   shots: UgcFinishShot[];
-  /** Gemini voice id for the narration; null = no voiceover. */
+  /** Voice id (shared/dramaVoices) for the narration; null = no voiceover. */
   voice: string | null;
+  /** Give silent clips (Kling) generated ambience and sound effects. */
+  soundFx?: boolean;
   music: { prompt: string } | null;
   coverTitle: string;
   userFolder: string;
   bunny: BunnyStorageService;
   onProgress?: (step: string) => void;
+  /** Tests only: sound-effects generator (default: Atlas Mirelo SFX). */
+  soundFxGenerate?: (a: { videoUrl: string; seconds: number }) => Promise<string>;
   /** Tests only: how to fetch a clip (default: allow-listed download). */
   download?: (url: string, dest: string) => Promise<void>;
 };
@@ -38,6 +43,8 @@ export type UgcFinishResult = {
   videoUrl: string; coverUrl: string | null; duration: number;
   qa: UgcQaItem[]; qaMarkdown: string;
   narrationVoiced: number; narrationFailed: number; musicAdded: boolean;
+  /** Seconds of silent clips that got generated sound (caller charges/refunds by this). */
+  soundFxSeconds: number;
 };
 
 const ff = (args: string[], timeout = 300_000) => execFileAsync("ffmpeg", ["-y", "-hide_banner", "-loglevel", "error", ...args], { maxBuffer: 32 * 1024 * 1024, timeout });
@@ -84,6 +91,24 @@ export async function finishUgcVideo(input: UgcFinishInput): Promise<UgcFinishRe
       await (input.download ?? downloadVideo)(input.videoUrls[i].split("?")[0], file);
       clips.push({ file, audio: await hasAudioStream(file), dur: (await probeDuration(file)) ?? 5 });
     }
+    // 1b. 無聲片段補音效（失敗就維持無聲，呼叫端退積分）
+    let soundFxSeconds = 0;
+    const silent = input.soundFx ? clips.map((c, i) => ({ c, i })).filter(x => !x.c.audio) : [];
+    if (silent.length) {
+      step("補環境音效");
+      await Promise.all(silent.map(async ({ c, i }) => {
+        try {
+          const url = await (input.soundFxGenerate ?? atlasGenerateSoundFx)({ videoUrl: input.videoUrls[i].split("?")[0], seconds: c.dur });
+          const sfx = path.join(work, `sfx_${i}.audio`);
+          await (input.download ? input.download(url, sfx) : downloadProviderFile(url, sfx));
+          const out = path.join(work, `clip_${i}_sfx.mp4`);
+          await ff(["-i", c.file, "-i", sfx, "-map", "0:v", "-map", "1:a", "-c:v", "copy", "-c:a", "aac", "-b:a", "192k", "-shortest", out]);
+          if (await hasAudioStream(out)) { c.file = out; c.audio = true; soundFxSeconds += Math.max(1, Math.round(c.dur)); }
+        } catch (e: any) {
+          console.warn("[UGC finish] sound fx failed:", e?.message?.slice(0, 120));
+        }
+      }));
+    }
     step("統一成 9:16 滿版");
     const parts: string[] = [];
     const filters: string[] = [];
@@ -107,10 +132,7 @@ export async function finishUgcVideo(input: UgcFinishInput): Promise<UgcFinishRe
       for (let k = 0; k < asked.length; k += 3) {
         const batch = await Promise.all(asked.slice(k, k + 3).map(async (s, j) => {
           try {
-            const url = await atlasGenerateSpeech({
-              model: DRAMA_TTS_MODEL, voice: input.voice!,
-              text: `Say this in natural Taiwanese Mandarin, warm and casual like sharing with a friend, at a lively pace: ${s.narration!.trim()}`,
-            });
+            const url = await atlasGenerateSpeech(speechRequest(input.voice!, s.narration!, { style: "ugc" }));
             const file = path.join(work, `vo_${k + j}.audio`);
             await downloadProviderFile(url, file);
             return { file, at: Math.max(0, s.start + 0.15) };
@@ -203,7 +225,7 @@ export async function finishUgcVideo(input: UgcFinishInput): Promise<UgcFinishRe
     return {
       videoUrl, coverUrl, duration, qa,
       qaMarkdown: ugcQaMarkdown(qa, { title: input.coverTitle, costCredits: 0 }),
-      narrationVoiced: voiced.length, narrationFailed: asked.length - voiced.length, musicAdded: !!musicFile,
+      narrationVoiced: voiced.length, narrationFailed: asked.length - voiced.length, musicAdded: !!musicFile, soundFxSeconds,
     };
   } finally {
     fs.rm(work, { recursive: true, force: true }).catch(() => undefined);

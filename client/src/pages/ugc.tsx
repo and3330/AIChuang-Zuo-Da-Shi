@@ -11,8 +11,8 @@ import { CharacterWizard } from "@/components/CharacterWizard";
 import { EnhancePromptButton } from "@/components/EnhancePromptButton";
 import type { CharacterLibraryItem, FourViewUrls, ImageGeneration, VideoGeneration } from "@shared/schema";
 import { imageSizeFor } from "@shared/imageSizes";
-import { VIDEO_MODELS, VIDEO_MODEL_KEYS, UGC_FINISH_COST, imageCost, videoCostPerSecond, type VideoModelKey } from "@shared/pricing";
-import { DRAMA_VOICES } from "@shared/dramaVoices";
+import { VIDEO_MODELS, VIDEO_MODEL_KEYS, UGC_FINISH_COST, imageCost, videoCostPerSecond, type VideoModelKey, soundFxCost } from "@shared/pricing";
+import { PICKABLE_VOICES, upgradeVoice } from "@shared/dramaVoices";
 import { ugcFinishCost, type UgcQaItem } from "@shared/ugcFinish";
 import { photoLookSuffix } from "@shared/photosetOptions";
 
@@ -221,7 +221,8 @@ export default function UgcPage() {
   const [price, setPrice] = useState("");
   const [refNotes, setRefNotes] = useState("");
   const [voiceover, setVoiceover] = useState(true);
-  const [voice, setVoice] = useState("Kore");
+  const [voice, setVoice] = useState("River");
+  const [soundFx, setSoundFx] = useState(true);
   const [quality, setQuality] = useState<Quality>("720p");
   /** clip index → 生成好的影片（id 用來重新整理後接回進度，url 給後製）。 */
   const [clipVideos, setClipVideos] = useState<Record<number, { id: string; url?: string }>>({});
@@ -251,7 +252,7 @@ export default function UgcPage() {
         if (typeof s.price === "string") setPrice(s.price);
         if (typeof s.refNotes === "string") setRefNotes(s.refNotes);
         if (typeof s.voiceover === "boolean") setVoiceover(s.voiceover);
-        if (typeof s.voice === "string") setVoice(s.voice);
+        if (typeof s.voice === "string") setVoice(upgradeVoice(s.voice));
         if (s.quality === "1080p" || s.quality === "720p") setQuality(s.quality);
         if (s.plan && Array.isArray(s.plan.shots)) { setPlan(s.plan); restStarted.current = true; }
         if (s.frameRefs && typeof s.frameRefs === "object") setFrameRefs(s.frameRefs);
@@ -399,7 +400,10 @@ export default function UgcPage() {
   const allClipUrls = clips.map((_, k) => clipVideos[k]?.url ?? "");
   const clipsDone = clips.length > 0 && allClipUrls.every(Boolean);
   const finishShots = shots.map(s => ({ start: s.start ?? 0, seconds: s.seconds ?? 0, subtitle: s.subtitle, narration: s.narration }));
-  const finishCost = ugcFinishCost(finishShots, { voiceover: voiceover && shots.some(s => s.narration?.trim()), music });
+  const filmSeconds = Math.ceil(Math.max(0, ...finishShots.map(s => s.start + s.seconds)));
+  // Kling 做的影片沒有聲音：補音效先以整支片長收，有聲音的段落做完退回
+  const sfxCost = soundFx && model === "kling" && filmSeconds > 0 ? soundFxCost(filmSeconds) : 0;
+  const finishCost = ugcFinishCost(finishShots, { voiceover: voiceover && shots.some(s => s.narration?.trim()), music }) + sfxCost;
 
   const finishMutation = useMutation({
     mutationFn: async () => {
@@ -407,6 +411,7 @@ export default function UgcPage() {
         videoUrls: allClipUrls, shots: finishShots,
         voice: voiceover && shots.some(s => s.narration?.trim()) ? voice : null,
         music, musicPrompt: musicPrompt.trim() || undefined, coverTitle: coverTitle.trim() || undefined,
+        soundFx: sfxCost > 0,
       });
       return res.json() as Promise<{ jobId: string }>;
     },
@@ -851,7 +856,7 @@ export default function UgcPage() {
               <label className="block mt-3">
                 <span className="text-xs text-slate-600">{tr("旁白聲線")}</span>
                 <select value={voice} onChange={e => setVoice(e.target.value)} disabled={finishing} className="mt-1 w-full h-11 px-2 border border-slate-200 rounded-xl text-sm bg-white" data-testid="select-ugc-voice">
-                  {DRAMA_VOICES.map(v => <option key={v.id} value={v.id}>{tr(v.label)}</option>)}
+                  {PICKABLE_VOICES.map(v => <option key={v.id} value={v.id}>{tr(v.label)}</option>)}
                 </select>
               </label>
             )}
@@ -859,6 +864,12 @@ export default function UgcPage() {
               <input type="checkbox" checked={music} onChange={e => setMusic(e.target.checked)} disabled={finishing} data-testid="check-ugc-music" />
               {tr("加配樂（純音樂，{0} 積分）", { 0: UGC_FINISH_COST.music })}
             </label>
+            {model === "kling" && (
+              <label className="flex items-start gap-2 mt-3 text-xs text-slate-700">
+                <input type="checkbox" checked={soundFx} onChange={e => setSoundFx(e.target.checked)} disabled={finishing} className="mt-0.5" data-testid="check-ugc-soundfx" />
+                <span>{tr("補環境音效（Kling 影片本身沒有聲音，AI 看畫面補上現場音與動作聲；最多 {0} 積分，有聲音的段落會退回）", { 0: soundFxCost(Math.max(1, filmSeconds)) })}</span>
+              </label>
+            )}
             {music && (
               <input value={musicPrompt} onChange={e => setMusicPrompt(e.target.value.slice(0, 300))} disabled={finishing} aria-label={tr("配樂風格")}
                 className="mt-1.5 w-full h-10 px-2.5 border border-slate-200 rounded-lg text-xs" data-testid="input-ugc-music" />

@@ -35,7 +35,8 @@ export type AtlasUsage =
   | { kind: "video"; model: string; seconds: number; resolution: string }
   | { kind: "library"; model: string; images: number }
   | { kind: "audio"; model: string; lines: number }
-  | { kind: "music"; model: string; seconds: number };
+  | { kind: "music"; model: string; seconds: number }
+  | { kind: "sfx"; model: string; seconds: number };
 let usageListener: ((u: AtlasUsage) => void) | null = null;
 /** Called once per SUCCESSFUL generation (failed jobs are not billed by the provider). */
 export function setAtlasUsageListener(fn: ((u: AtlasUsage) => void) | null): void { usageListener = fn; }
@@ -486,11 +487,11 @@ export async function atlasGenerateVideo(args: {
 /* ---------- text-to-speech (漫劇台詞配音) ---------- */
 
 /**
- * One line of dialogue spoken with a Gemini TTS voice on AtlasCloud. Returns the
+ * One line of dialogue spoken with an ElevenLabs v4 or Gemini TTS voice on AtlasCloud. Returns the
  * provider's audio URL (callers copy it to Bunny). Throws on failure so callers can refund.
  */
-export async function atlasGenerateSpeech(args: { model: string; text: string; voice: string }): Promise<string> {
-  const id = await atlasSubmitJob({ model: args.model, text: args.text, voice: args.voice }, "generateAudio");
+export async function atlasGenerateSpeech(args: { model: string; text: string; voice: string; extra?: Record<string, unknown> }): Promise<string> {
+  const id = await atlasSubmitJob({ ...(args.extra ?? {}), model: args.model, text: args.text, voice: args.voice }, "generateAudio");
   const data = await atlasPollUntilDone(id, { timeoutMs: 2 * 60 * 1000, intervalMs: 1500 });
   const url = extractFirstImageUrl(data);
   if (!url) throw new Error("AtlasCloud 配音沒有回傳音檔網址");
@@ -510,6 +511,25 @@ export async function atlasFinishKlingDraft(draftId: string, seconds: number): P
   if (!url) throw new Error("AtlasCloud 草稿轉 1080p 完成但沒有影片網址");
   reportUsage({ kind: "video", model: ATLAS_KLING45_DRAFT_COMPLETE_MODEL, seconds, resolution: "1080p" });
   return { videoUrl: url.replace(/&amp;/g, "&"), predictionId, processingTime: (Date.now() - started) / 1000 };
+}
+
+/**
+ * Sound for a silent clip (Kling makes no audio): Mirelo SFX reads the picture and makes
+ * matching ambience and effects, keeping any speech already in the clip. Returns the audio URL.
+ */
+export const ATLAS_SFX_MODEL = "mirelo/sfx-2.0/video-to-audio";
+export async function atlasGenerateSoundFx(args: { videoUrl: string; seconds: number; prompt?: string }): Promise<string> {
+  const seconds = Math.max(1, Math.min(60, Math.round(args.seconds)));
+  const id = await atlasSubmitJob({
+    model: ATLAS_SFX_MODEL, video: args.videoUrl, duration: seconds, num_samples: 1, output_format: "mp3",
+    negative_prompt: "music, singing, speech, voice, narration",
+    ...(args.prompt?.trim() ? { prompt: args.prompt.trim().slice(0, 800) } : {}),
+  }, "generateAudio");
+  const data = await atlasPollUntilDone(id, { timeoutMs: 5 * 60 * 1000, intervalMs: 3000 });
+  const url = extractFirstImageUrl(data);
+  if (!url) throw new Error("AtlasCloud 音效沒有回傳音檔網址");
+  reportUsage({ kind: "sfx", model: ATLAS_SFX_MODEL, seconds });
+  return url;
 }
 
 /** Background music (instrumental) for a finished UGC film. Returns the provider's audio URL. */

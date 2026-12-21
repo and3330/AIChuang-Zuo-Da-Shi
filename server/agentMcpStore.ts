@@ -10,6 +10,8 @@ import { partnerStore } from "./partnerStore";
 import { hashPartnerToken } from "./partnerApi";
 import { ATLAS_SEED_MODEL, createAtlasSeedClient } from "./atlasSeed";
 import type { AgentMcpDeps, McpAsset, McpLibrary } from "./agentMcp";
+import { callSiteAsUser } from "./agentSiteBridge";
+import { scriptToScenes } from "./dramaWriter";
 
 const httpsOnly = (urls: (string | null | undefined)[]) =>
   urls.filter((u): u is string => typeof u === "string" && u.startsWith("https://"));
@@ -17,6 +19,8 @@ const httpsOnly = (urls: (string | null | undefined)[]) =>
 export function createAgentMcpDeps(opts: {
   cdnUrl: (url: string | null | undefined) => string | null | undefined;
   isCdnUrl: (url: string) => boolean;
+  /** SSRF-guarded copy of a public image to our CDN (the partner API's ingestor). */
+  ingestImage?: (url: string, folder: string) => Promise<string>;
 }): AgentMcpDeps {
   const port = parseInt(process.env.PORT || "5000", 10);
   const cap = Number(process.env.MCP_MAX_CREDITS_PER_CALL);
@@ -113,5 +117,10 @@ export function createAgentMcpDeps(opts: {
     },
 
     maxCreditsPerCall: Number.isFinite(cap) && cap > 0 ? Math.floor(cap) : 300,
+
+    // UGC and drama: the website's own routes, as this account (loopback bridge, allow-listed paths).
+    site: (userId, req) => callSiteAsUser(port, userId, req),
+    ...(opts.ingestImage ? { importImage: (userId: string, url: string) => opts.ingestImage!(url, `mcp/${userId}/inputs`) } : {}),
+    scriptToScenes: (script, episodeNumber) => scriptToScenes(script, episodeNumber),
   };
 }

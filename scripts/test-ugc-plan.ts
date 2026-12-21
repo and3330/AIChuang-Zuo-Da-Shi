@@ -60,8 +60,8 @@ assert.equal(dramaSceneSeconds({ plannedSeconds: 7 }, "abc"), 7);
 assert.equal(dramaSceneSeconds(null, 100), 30);
 assert.equal(dramaSceneSeconds(null, 1), 2);
 assert.equal(dramaResolution("4k"), "720p");
-assert.equal(dramaVideoCost(7, "720p"), 56);
-assert.equal(dramaVideoCost(7, "1080p"), 105);
+assert.equal(dramaVideoCost(7, "720p"), 49);
+assert.equal(dramaVideoCost(7, "1080p"), 98);
 
 // drama director mode: locks are copied word for word from the asset list, unknown ids dropped
 const script = parseDramaScript({
