@@ -33,7 +33,9 @@ export const ATLAS_MAX_REFERENCE_IMAGES = 10;
 export type AtlasUsage =
   | { kind: "image"; model: string; images: number; inputImages: number }
   | { kind: "video"; model: string; seconds: number; resolution: string }
-  | { kind: "library"; model: string; images: number };
+  | { kind: "library"; model: string; images: number }
+  | { kind: "audio"; model: string; lines: number }
+  | { kind: "music"; model: string; seconds: number };
 let usageListener: ((u: AtlasUsage) => void) | null = null;
 /** Called once per SUCCESSFUL generation (failed jobs are not billed by the provider). */
 export function setAtlasUsageListener(fn: ((u: AtlasUsage) => void) | null): void { usageListener = fn; }
@@ -108,7 +110,7 @@ export function atlasSizeDimensions(size: string | null | undefined): { width: n
 
 async function atlasSubmitJob(
   payload: Record<string, any>,
-  endpoint: "generateImage" | "generateVideo" = "generateImage",
+  endpoint: "generateImage" | "generateVideo" | "generateAudio" = "generateImage",
 ): Promise<string> {
   const resp = await fetch(`${ATLAS_BASE}/api/v1/model/${endpoint}`, {
     method: "POST",
@@ -179,14 +181,14 @@ async function atlasPollUntilDone(
 /** Pull the first output URL (image or video) out of a prediction `data` dict. */
 function extractFirstImageUrl(data: any): string | undefined {
   if (!data || typeof data !== "object") return undefined;
-  for (const key of ["outputs", "output", "image_results", "images", "videos"]) {
+  for (const key of ["outputs", "output", "image_results", "images", "videos", "audios", "audio"]) {
     const arr = data[key];
     if (typeof arr === "string" && /^https?:\/\//.test(arr)) return arr;
     if (Array.isArray(arr) && arr.length > 0) {
       const first = arr[0];
       if (typeof first === "string" && /^https?:\/\//.test(first)) return first;
       if (first && typeof first === "object") {
-        const nested = first.url || first.image_url || first.image || first.video_url;
+        const nested = first.url || first.image_url || first.image || first.video_url || first.audio_url;
         if (typeof nested === "string" && /^https?:\/\//.test(nested)) return nested;
       }
     }
@@ -305,7 +307,12 @@ export const ATLAS_KLING_T2V_MODEL = "kwaivgi/kling-v4.0/text-to-video";
  *  `generate_audio` for the native track, `watermark` off by default. */
 export const ATLAS_SEEDANCE_I2V_MODEL = "bytedance/seedance-2.5/image-to-video";
 export const ATLAS_SEEDANCE_T2V_MODEL = "bytedance/seedance-2.5/text-to-video";
-export type AtlasVideoEngine = "wan" | "kling" | "seedance";
+/** Kling 4.5 Preview: 3–45 s, 480p draft or native 1080p, first + last frame, no audio switch,
+ *  prompt up to ~52k characters (a whole multi-shot scene fits). A 480p draft can be finished
+ *  to 1080p within 14 days with the draft-complete model, billed again per second at 1080p. */
+export const ATLAS_KLING45_I2V_MODEL = "kwaivgi/kling-v4.5-preview/image-to-video";
+export const ATLAS_KLING45_DRAFT_COMPLETE_MODEL = "kwaivgi/kling-v4.5-preview/draft-complete";
+export type AtlasVideoEngine = "wan" | "kling" | "seedance" | "kling45";
 
 export type AtlasVideoResult = { videoUrl: string; predictionId: string; processingTime: number };
 
@@ -438,6 +445,18 @@ export async function atlasGenerateVideo(args: {
     if (args.lastImage) klingPayload.last_image = args.lastImage;
     return runWanVideo(klingPayload);
   }
+  if (args.engine === "kling45") {
+    const k45: Record<string, any> = {
+      model: ATLAS_KLING45_I2V_MODEL,
+      prompt: args.prompt,
+      image: args.image,
+      // 480p is the draft tier (cheap, can be finished to 1080p later); anything else is native 1080p.
+      resolution: args.resolution === "480p" ? "480p" : "1080p",
+      duration: Math.max(3, Math.min(45, Math.round(args.duration || 5))),
+    };
+    if (args.lastImage) k45.last_image = args.lastImage;
+    return runWanVideo(k45);
+  }
   if (args.engine === "seedance") {
     const seedancePayload: Record<string, any> = {
       model: ATLAS_SEEDANCE_I2V_MODEL,
@@ -462,4 +481,45 @@ export async function atlasGenerateVideo(args: {
   };
   if (args.lastImage) payload.last_image = args.lastImage;
   return runWanVideo(payload);
+}
+
+/* ---------- text-to-speech (漫劇台詞配音) ---------- */
+
+/**
+ * One line of dialogue spoken with a Gemini TTS voice on AtlasCloud. Returns the
+ * provider's audio URL (callers copy it to Bunny). Throws on failure so callers can refund.
+ */
+export async function atlasGenerateSpeech(args: { model: string; text: string; voice: string }): Promise<string> {
+  const id = await atlasSubmitJob({ model: args.model, text: args.text, voice: args.voice }, "generateAudio");
+  const data = await atlasPollUntilDone(id, { timeoutMs: 2 * 60 * 1000, intervalMs: 1500 });
+  const url = extractFirstImageUrl(data);
+  if (!url) throw new Error("AtlasCloud 配音沒有回傳音檔網址");
+  reportUsage({ kind: "audio", model: args.model, lines: 1 });
+  return url;
+}
+
+/**
+ * Finish a Kling 4.5 480p draft to native 1080p (same motion, higher resolution).
+ * `seconds` is only for cost tracking; the length comes from the draft.
+ */
+export async function atlasFinishKlingDraft(draftId: string, seconds: number): Promise<AtlasVideoResult> {
+  const started = Date.now();
+  const predictionId = await atlasSubmitJob({ model: ATLAS_KLING45_DRAFT_COMPLETE_MODEL, draft_id: draftId, resolution: "1080p" }, "generateVideo");
+  const done = await atlasPollUntilDone(predictionId, { timeoutMs: 20 * 60 * 1000, intervalMs: 5000 });
+  const url = extractFirstImageUrl(done);
+  if (!url) throw new Error("AtlasCloud 草稿轉 1080p 完成但沒有影片網址");
+  reportUsage({ kind: "video", model: ATLAS_KLING45_DRAFT_COMPLETE_MODEL, seconds, resolution: "1080p" });
+  return { videoUrl: url.replace(/&amp;/g, "&"), predictionId, processingTime: (Date.now() - started) / 1000 };
+}
+
+/** Background music (instrumental) for a finished UGC film. Returns the provider's audio URL. */
+export const ATLAS_MUSIC_MODEL = "elevenlabs/music-v2.5/text-to-music";
+export async function atlasGenerateMusic(args: { prompt: string; seconds: number }): Promise<string> {
+  const seconds = Math.max(3, Math.min(120, Math.ceil(args.seconds)));
+  const id = await atlasSubmitJob({ model: ATLAS_MUSIC_MODEL, prompt: args.prompt.slice(0, 1500), duration: seconds, force_instrumental: true }, "generateAudio");
+  const data = await atlasPollUntilDone(id, { timeoutMs: 4 * 60 * 1000, intervalMs: 3000 });
+  const url = extractFirstImageUrl(data);
+  if (!url) throw new Error("AtlasCloud 配樂沒有回傳音檔網址");
+  reportUsage({ kind: "music", model: ATLAS_MUSIC_MODEL, seconds });
+  return url;
 }

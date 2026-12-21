@@ -115,6 +115,16 @@ export const planRequestSchema = z.object({
   /** ugc mode: the whole film's length, and the video model that will make it. */
   totalSeconds: z.number().int().min(UGC_MIN_SECONDS).max(UGC_MAX_SECONDS).optional(),
   videoModel: z.enum(["wan", "kling", "seedance"]).optional(),
+  /** ugc mode: what the film is for. product_sales = 帶貨成交；lead_gen = 名單收集（留言、私訊、領資料）。 */
+  ugcGoal: z.enum(["product_sales", "lead_gen"]).optional(),
+  /** ugc mode: who it speaks to, what the viewer should do at the end, and the offer/price (only these may be quoted). */
+  audience: z.string().trim().max(200).optional(),
+  cta: z.string().trim().max(120).optional(),
+  price: z.string().trim().max(120).optional(),
+  /** ugc mode: reference notes (competitor scripts, reviews, brand rules); used for tone and facts, never copied. */
+  referenceNotes: z.string().trim().max(2000).optional(),
+  /** ugc mode: write an off-screen narration line per shot (voiced in post). The person still never lip-syncs. */
+  voiceover: z.boolean().optional(),
 });
 
 /* ---------- full reading of the photo to copy (照片同款) ---------- */
@@ -186,8 +196,12 @@ export type PhotosetShot = {
    *  framing, angle, camera move, visible action, sound, narrative purpose; `keyframe` = gets its own picture. */
   subtitle?: string; seconds?: number; start?: number;
   framing?: string; angle?: string; camera?: string; action?: string; sound?: string; purpose?: string;
+  /** ugc mode: off-screen narration for this shot (voiced in post; the person does not lip-sync). */
+  narration?: string;
   keyframe?: boolean;
 };
+/** ugc mode: an alternative opening hook. */
+export type UgcHook = { text: string; formula: string };
 /** ugc mode: one video generation. `shots` are 0-based indexes into plan.shots, in order. */
 export type PhotosetClip = { shots: number[]; seconds: number; motion: string };
 export type PhotosetPlan = {
@@ -197,6 +211,8 @@ export type PhotosetPlan = {
   caption?: string; hashtags?: string[];
   /** ugc mode: director's intent (hook, structure, rhythm) and the video generations. */
   intent?: string; clips?: PhotosetClip[];
+  /** ugc mode: three alternative 3-second hooks (the chosen one is shot 1's subtitle). */
+  hooks?: UgcHook[];
   /** The planner's unchecked clip list, only between parsePlan and finishUgcPlan. */
   rawClips?: unknown;
 };
@@ -385,6 +401,12 @@ function buildUgcPrompt(req: PlanRequest, refLooks: number, productLooks: number
   const info: string[] = [];
   if (req.productName?.trim()) info.push(`商品名稱：${req.productName.trim()}`);
   if (req.sellingPoints?.trim()) info.push(`賣家提供的賣點（字幕與文案只能根據這些與圖片上看得到的內容）：${req.sellingPoints.trim()}`);
+  if (req.audience?.trim()) info.push(`目標受眾：${req.audience.trim()}`);
+  if (req.price?.trim()) info.push(`價格／優惠（價值錨點只能引用這一句，不要自己編數字）：${req.price.trim()}`);
+  if (req.cta?.trim()) info.push(`結尾要觀眾做的事（CTA，照這個寫）：${req.cta.trim()}`);
+  if (req.referenceNotes?.trim()) info.push(`參考資料（只用來抓語氣、痛點與事實，不要照抄句子）：${req.referenceNotes.trim()}`);
+  const goal = req.ugcGoal ?? "product_sales";
+  const voice = req.voiceover === true;
   const model = ugcModel(req);
   const spec = VIDEO_MODELS[model];
   const total = ugcSeconds(req);
@@ -407,17 +429,22 @@ ${info.length ? `\n【商品資訊】\n${info.join("\n")}\n` : ""}
 
 【intent：導演意圖】繁體中文 3–5 句，依序寫：
 1. 鉤子：用哪一種鉤子公式（反直覺的結論／具體數字加時間／點名某一種人／從事情中途切入），以及前 3 秒觀眾看到什麼。
-2. 結構：這支商品腳本的段落安排（見下方商品腳本結構）。
+2. 結構：這支${goal === "lead_gen" ? "名單收集" : "帶貨成交"}腳本的段落安排（見下方腳本結構）。
 3. 節奏：哪裡快、哪裡停留；畫面與現場音怎麼配合。
 4. 收尾：最後一個畫面停在哪裡。
 
-【商品腳本結構】（${req.count} 個鏡頭依序對應，鏡頭較少時合併中間段）
-1. 鉤子（前 3 秒內）：人物看向鏡頭、商品已經在畫面裡，像是影片從事情中途切入。
-2. 情境或痛點：這件商品會出現的日常時刻，用看得見的動作表現，不用台詞說明。
-3. 商品登場：拿起或打開商品，對著鏡頭展示外觀與包裝。
-4. 使用示範：實際使用的過程，手部與商品的近景。
-5. 效果與細節：使用後的反應或質地、細節特寫，靠表情與小動作表現。
-6. 行動呼籲：人物拿著商品看向鏡頭，停在一個可以定格的畫面。
+【腳本結構：${goal === "lead_gen" ? "名單收集（lead_gen）" : "帶貨成交（product_sales）"}】（${req.count} 個鏡頭依序對應，鏡頭較少時合併中間段）
+${goal === "lead_gen" ? `1. 鉤子（前 3 秒內）：點名目標受眾的一個具體困擾，人物看向鏡頭，像從事情中途切入。
+2. 痛點：這個困擾在日常裡長什麼樣子，用看得見的動作表現。
+3. 放大痛點：不解決會怎樣（時間、金錢、心情），一個畫面講清楚。
+4. 轉折：人物發現解法，商品或資源登場。
+5. 價值：觀眾留下聯絡方式能拿到什麼（試用、資料、諮詢），只寫賣家提供的內容。
+6. 行動呼籲：明確告訴觀眾怎麼做（留言關鍵字、私訊、點連結），停在可以定格的畫面。` : `1. 鉤子（前 3 秒內）：人物看向鏡頭、商品已經在畫面裡，像是影片從事情中途切入。
+2. 痛點：這件商品要解決的日常困擾，用看得見的動作表現。
+3. 放大痛點：困擾帶來的麻煩，一個畫面講清楚。
+4. 轉折＋商品登場：拿起或打開商品，對著鏡頭展示外觀與包裝。
+5. 使用示範：實際使用的過程，手部與商品的近景，帶出效果與細節。
+6. 價值錨點＋行動呼籲：${req.price?.trim() ? "引用賣家給的價格／優惠，" : ""}人物拿著商品看向鏡頭，說出 CTA，停在可以定格的畫面。`}
 
 【分鏡規則】
 - 每個鏡頭都要有存在的理由，purpose 寫「目的標籤｜一句話理由」，目的標籤從這些挑：鉤子、建立、展示、示範、細節、反應、轉折、收尾。
@@ -425,7 +452,7 @@ ${info.length ? `\n【商品資訊】\n${info.join("\n")}\n` : ""}
 - 情緒越重，表達越輕：用表情與小動作，不要直接寫「她很開心」。
 - 每個鏡頭只做一個清楚、物理上合理的動作；動作要小而真實（拿起、轉動、打開、塗抹、喝一口、對鏡頭微笑、點頭）。
 - 鏡頭時長參考：簡單動作 2–3 秒、展示或使用 3–5 秒、反應或表情 1.5–2.5 秒、細節特寫 1.5–2 秒、收尾定格 2–3 秒。每個鏡頭至少 ${UGC_MIN_SHOT_SECONDS} 秒，以 0.5 秒為單位，全部鏡頭加起來剛好 ${total} 秒。
-- 不要自編台詞或旁白；人物不開口說話。聲音只用非語言的現場音（例如 soft room tone, cap click, fabric rustle, pouring sound）${spec.audio ? "" : `；${spec.label} 不輸出聲音，sound 欄仍寫建議的後製音效`}。
+${voice ? "- 人物不開口說話（不對嘴）；說明用 narration（畫外旁白）帶，後製配音疊上去。" : "- 不要自編台詞或旁白；人物不開口說話。"}聲音只用非語言的現場音（例如 soft room tone, cap click, fabric rustle, pouring sound）${spec.audio ? "" : `；${spec.label} 不輸出聲音，sound 欄仍寫建議的後製音效`}。
 - 畫面裡不出現文字；字幕另外由 subtitle 欄位提供，後製再疊上去。
 
 【每個鏡頭的欄位】
@@ -438,7 +465,8 @@ ${info.length ? `\n【商品資訊】\n${info.join("\n")}\n` : ""}
 - sound：聲音。
 - seconds：這個鏡頭的秒數。
 - prompt：${perShotFrames ? "這個鏡頭的關鍵幀圖" : "這個鏡頭開始那一格的畫面（只有每個 Clip 的第一個鏡頭會真的生成成首幀圖）"}提示詞，規則如下。
-- subtitle：字幕，規則如下。
+- subtitle：字幕，規則如下。${voice ? `
+- narration：這個鏡頭的畫外旁白，繁體中文第一人稱口語，像朋友在分享；每秒最多 4 個字（這個鏡頭 seconds 秒 × 4），講得完才寫。subtitle 寫 narration 的精簡版（同一個意思）。` : ""}
 
 【prompt（關鍵幀圖）的規則】
 ${SHOT_RULES}
@@ -451,7 +479,10 @@ ${SHOT_RULES}
 - 繁體中文，每句 8–18 字，第一人稱口語。這是後製疊在畫面上的字幕，不是人物說的話。
 - 第一個鏡頭的字幕就是鉤子。不要用暖場句（大家好、今天要分享）、自我介紹、弱疑問句（有沒有人跟我一樣）、形容詞堆疊（超好用又實用）。
 - 只能寫圖片上看得到的特徵與賣家提供的賣點，不要編造成分、價格、折扣或數據；不要寫療效、醫療功效、「保證有效」「第一」「最」這類宣稱。
-- 最後一個鏡頭的字幕是自然的行動呼籲。
+- 最後一個鏡頭的字幕是行動呼籲${req.cta?.trim() ? `，照賣家的 CTA：${req.cta.trim()}` : "，要具體（例如：點連結看看、留言＋1 我私訊你）"}。
+- 只有賣家有給價格時才能提價格，而且照抄，不加「原價」「省多少」這類比較。
+
+【hooks：3 個鉤子備選】寫 3 個不同公式的 3 秒鉤子（反直覺的結論／具體數字加時間／點名某一種人／從事情中途切入，選三種），每個 8–18 字，formula 寫用了哪個公式。第一個鏡頭的字幕用你最推薦的那一個（放在 hooks 第一個）。
 
 【clips：影片提示詞】共 ${clipCount} 個 Clip。每個 Clip 給 shots（屬於這個 Clip 的鏡頭編號，從 1 開始、依序、連續，所有 Clip 合起來剛好涵蓋全部鏡頭${clipCount === 1 ? "，所以就是全部鏡頭" : `，每個 Clip 的秒數加總不超過 ${spec.maxSeconds} 秒`}）與 motion。motion 的寫法：
 - 英文、電報式（省略冠詞與繫動詞），一整段，${Math.min(2500, 400 + req.count * 260)} 個字元以內。
@@ -466,7 +497,7 @@ ${SHOT_RULES}
 
 【輸出格式】
 只輸出一個 JSON 物件，不要有任何其他文字或 Markdown：
-{"analysis":"……","intent":"……","shots":[{"title":"……","purpose":"鉤子｜……","framing":"近景","angle":"平視","camera":"手持微晃","action":"……","sound":"……","seconds":3,"prompt":"關鍵幀提示詞","subtitle":"字幕"}],"clips":[{"shots":[1,2,3],"motion":"Style lock: …"}],"caption":"……","hashtags":["……"]}
+{"analysis":"……","intent":"……","hooks":[{"text":"……","formula":"……"}],"shots":[{"title":"……","purpose":"鉤子｜……","framing":"近景","angle":"平視","camera":"手持微晃","action":"……","sound":"……","seconds":3,"prompt":"關鍵幀提示詞","subtitle":"字幕"${voice ? ',"narration":"旁白"' : ""}}],"clips":[{"shots":[1,2,3],"motion":"Style lock: …"}],"caption":"……","hashtags":["……"]}
 shots 陣列必須剛好 ${req.count} 個元素，clips 陣列剛好 ${clipCount} 個元素。`;
 }
 
@@ -586,6 +617,7 @@ export function parsePlan(value: unknown, count: number): PhotosetPlan {
       prompt: typeof s?.prompt === "string" ? s.prompt.trim() : "",
       ...(typeof s?.motion === "string" && s.motion.trim() ? { motion: s.motion.trim().slice(0, 1200) } : {}),
       ...(typeof s?.subtitle === "string" && s.subtitle.trim() ? { subtitle: s.subtitle.trim().slice(0, 60) } : {}),
+      ...(typeof s?.narration === "string" && s.narration.trim() ? { narration: s.narration.trim().slice(0, 80) } : {}),
       ...(Number(s?.seconds) > 0 ? { seconds: Math.max(UGC_MIN_SHOT_SECONDS, Math.min(UGC_MAX_SECONDS, Math.round(Number(s.seconds) * 2) / 2)) } : {}),
       ...Object.fromEntries((["framing", "angle", "camera", "action", "sound", "purpose"] as const)
         .filter(k => typeof s?.[k] === "string" && s[k].trim())
@@ -607,6 +639,12 @@ export function parsePlan(value: unknown, count: number): PhotosetPlan {
     ...(typeof parsed?.caption === "string" && parsed.caption.trim() ? { caption: parsed.caption.trim().slice(0, 600) } : {}),
     ...(hashtags.length > 0 ? { hashtags } : {}),
     ...(typeof parsed?.intent === "string" && parsed.intent.trim() ? { intent: parsed.intent.trim().slice(0, 1200) } : {}),
+    ...(() => {
+      const hooks: UgcHook[] = (Array.isArray(parsed?.hooks) ? parsed.hooks : [])
+        .map((h: any) => ({ text: typeof h?.text === "string" ? h.text.trim().slice(0, 40) : "", formula: typeof h?.formula === "string" ? h.formula.trim().slice(0, 30) : "" }))
+        .filter((h: UgcHook) => h.text).slice(0, 3);
+      return hooks.length ? { hooks } : {};
+    })(),
     // ugc mode: checked and replaced by finishUgcPlan; other modes drop it.
     ...(Array.isArray(parsed?.clips) ? { rawClips: parsed.clips } : {}),
   };
@@ -772,10 +810,11 @@ export function createPhotosetPlanner(objectStorageService: ObjectStorageService
                     purpose: { type: "string" }, framing: { type: "string" }, angle: { type: "string" },
                     camera: { type: "string" }, action: { type: "string" }, sound: { type: "string" },
                     subtitle: { type: "string" }, seconds: { type: "number", minimum: UGC_MIN_SHOT_SECONDS, maximum: UGC_MAX_SECONDS },
+                    ...(body.voiceover ? { narration: { type: "string" } } : {}),
                   } : {}),
                 },
                 required: body.mode === "ugc"
-                  ? ["title", "purpose", "framing", "angle", "camera", "action", "sound", "seconds", "prompt", "subtitle"]
+                  ? ["title", "purpose", "framing", "angle", "camera", "action", "sound", "seconds", "prompt", "subtitle", ...(body.voiceover ? ["narration"] : [])]
                   : ["title", "prompt"],
               },
             },
@@ -783,6 +822,10 @@ export function createPhotosetPlanner(objectStorageService: ObjectStorageService
             hashtags: { type: "array", items: { type: "string" } },
             ...(body.mode === "ugc" ? {
               intent: { type: "string" },
+              hooks: {
+                type: "array", minItems: 3, maxItems: 3,
+                items: { type: "object", properties: { text: { type: "string" }, formula: { type: "string" } }, required: ["text", "formula"] },
+              },
               clips: {
                 type: "array", minItems: 1,
                 items: {
@@ -793,7 +836,7 @@ export function createPhotosetPlanner(objectStorageService: ObjectStorageService
               },
             } : {}),
           },
-          required: body.mode === "ugc" ? ["analysis", "intent", "shots", "clips"] : ["analysis", "shots"],
+          required: body.mode === "ugc" ? ["analysis", "intent", "hooks", "shots", "clips"] : ["analysis", "shots"],
         },
       }],
       tool_choice: { type: "auto" },

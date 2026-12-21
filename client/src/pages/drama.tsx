@@ -1,7 +1,8 @@
 import { tr } from "@/lib/i18n";
 import { EnhancePromptButton, type EnhanceKind } from "@/components/EnhancePromptButton";
 import { IMAGE_COST } from "@shared/pricing";
-import { DRAMA_SECONDS, DIALOGUE_MAX_CHARS, dialogueChars, dialogueSeconds, dramaSceneSeconds, dramaVideoCost } from "@shared/dramaMotion";
+import { DRAMA_SECONDS, DIALOGUE_MAX_CHARS, dialogueChars, dialogueSeconds, dramaSceneSeconds, dramaVideoCost, dramaFinishCost, type DramaQuality } from "@shared/dramaMotion";
+import { DRAMA_VOICES, DRAMA_VOICE_COST, needsDramaVoice } from "@shared/dramaVoices";
 import { VaultPicker } from "@/components/VaultPicker";
 import { useState, useRef, useCallback, useEffect } from "react";
 import { Link } from "wouter";
@@ -622,6 +623,24 @@ function ProjectView({
   const { data: episodes = [], isLoading: loadingEpisodes } = useQuery<DramaEpisode[]>({
     queryKey: ["/api/drama/projects", projectId, "episodes"],
     queryFn: () => fetch(`/api/drama/projects/${projectId}/episodes`).then(r => r.json()),
+    // 故事匯入後，各集的腳本在背景一集一集寫，寫完前每 5 秒更新一次
+    refetchInterval: (query) => ((query.state.data as DramaEpisode[] | undefined)?.some(e => e.status === "scripting") ? 5000 : false),
+  });
+
+  // 自動規劃下一集：AI 整理前情、想好下一集，寫好整集腳本後建立（只用文字模型，不扣積分）
+  const planNextMutation = useMutation({
+    mutationFn: () => apiRequest("POST", `/api/drama/projects/${projectId}/plan-next-episode`, { sceneCount: newEpSceneCount }).then(r => r.json()),
+    onSuccess: (data: any) => {
+      queryClient.invalidateQueries({ queryKey: ["/api/drama/projects", projectId, "episodes"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/drama/projects", projectId] });
+      const warnings: string[] = Array.isArray(data?.warnings) ? data.warnings : [];
+      toast({
+        title: tr("第 {0} 集「{1}」已寫好", { 0: data?.episode?.episodeNumber ?? "", 1: data?.plan?.title ?? "" }),
+        description: [data?.plan?.pitch, ...warnings.slice(0, 2)].filter(Boolean).join("\n"),
+      });
+      if (data?.episode?.id) onSelectEpisode(data.episode.id);
+    },
+    onError: (e: any) => toast({ title: tr("規劃下一集失敗"), description: e.message, variant: "destructive" }),
   });
 
   useEffect(() => {
@@ -762,7 +781,16 @@ function ProjectView({
 
       {/* Episodes */}
       <div className="bg-[#ffffff] border border-[#e2e8f0] rounded-2xl p-5">
-        <h2 className="font-semibold text-[#334155] mb-4 text-sm">{tr("集數")}</h2>
+        <div className="flex items-center justify-between gap-2 mb-4 flex-wrap">
+          <h2 className="font-semibold text-[#334155] text-sm">{tr("集數")}</h2>
+          {episodes.some(e => JSON.parse(e.scenes || "[]").length > 0) && (
+            <button onClick={() => planNextMutation.mutate()} disabled={planNextMutation.isPending || episodes.some(e => e.status === "scripting")}
+              title={tr("AI 讀完前面各集，整理劇情進度，想好下一集並寫完整集腳本（不扣積分）")}
+              className="h-9 px-3 rounded-lg bg-indigo-600 text-white text-xs font-semibold disabled:opacity-50" data-testid="button-plan-next-episode">
+              {planNextMutation.isPending ? tr("🤖 規劃下一集中…約 1 分鐘") : tr("🤖 AI 規劃下一集")}
+            </button>
+          )}
+        </div>
         {loadingEpisodes ? (
           <div className="flex items-center justify-center h-16"><Spinner /></div>
         ) : episodes.length === 0 ? (
@@ -775,7 +803,7 @@ function ProjectView({
             {episodes.map(ep => {
               const scenes: DramaScene[] = JSON.parse(ep.scenes || "[]");
               const done = scenes.filter(s => s.imageStatus === "completed").length;
-              const statusColor = ep.status === "completed" ? "#22c55e" : ep.status === "generating" ? "#ca8a04" : ep.status === "failed" ? "#ef4444" : "#94a3b8";
+              const statusColor = ep.status === "completed" ? "#22c55e" : ep.status === "generating" || ep.status === "scripting" ? "#ca8a04" : ep.status === "failed" || ep.errorMessage ? "#ef4444" : "#94a3b8";
               return (
                 <div key={ep.id} onClick={() => onSelectEpisode(ep.id)}
                   className="flex items-center gap-4 p-4 rounded-xl border border-[#e2e8f0] hover:border-indigo-500/40 hover:bg-indigo-600/5 cursor-pointer transition-all group">
@@ -786,11 +814,12 @@ function ProjectView({
                   <div className="flex-1">
                     <p className="font-medium text-[#0f172a]">{ep.title}</p>
                     <p className="text-xs text-[#94a3b8]">{tr("{0} 幕 · {1} 幕已生成圖片", { 0: ep.sceneCount, 1: done })}</p>
+                    {ep.errorMessage && scenes.length === 0 && <p className="text-[11px] text-[#ef4444] mt-0.5 line-clamp-2">{ep.errorMessage}</p>}
                   </div>
                   <div className="flex items-center gap-2">
                     <span className="text-xs px-2 py-0.5 rounded-full border"
                       style={{ color: statusColor, borderColor: `${statusColor}40`, background: `${statusColor}10` }}>
-                      {ep.status === "generating" ? tr("生成中") : ep.status === "completed" ? tr("完成") : ep.status === "failed" ? tr("失敗") : tr("草稿")}
+                      {ep.status === "scripting" ? tr("AI 寫腳本中") : ep.status === "generating" ? tr("生成中") : ep.status === "completed" ? tr("完成") : ep.status === "failed" ? tr("失敗") : ep.errorMessage && scenes.length === 0 ? tr("腳本沒寫成") : tr("草稿")}
                     </span>
                     <button onClick={e => { e.stopPropagation(); if (confirm(tr("確定刪除此集？"))) deleteEpisodeMutation.mutate(ep.id); }}
                       className="opacity-0 group-hover:opacity-100 text-[#94a3b8] hover:text-[#ef4444] transition-all text-sm">✕</button>
@@ -1033,7 +1062,7 @@ function ImportScriptModal({
     onSuccess: (data: any) => {
       toast({
         title: tr("✨ 已建立 {0} 集 ／ {1} 個角色", { 0: data.episodesCreated ?? 0, 1: data.charactersCreated ?? 0 }),
-        description: tr("可在角色庫與集數列表中查看"),
+        description: tr("AI 正在用導演模式一集一集寫腳本，每集約 30 秒，寫好會自動出現。"),
       });
       setScriptText(""); setFileBase64(null); setFileName("");
       onImported();
@@ -1321,7 +1350,8 @@ function StoryboardFields({ scene, onUpdate, onLockChange, isLast }: {
 }
 
 // ─── AI Script Generation Dialog ──────────────────────────────────────────────
-type AIScriptScene = Pick<DramaScene, "title" | "description" | "dialogue" | "cameraMovement" | "useCharA" | "useCharB" | "plannedSeconds" | "videoPrompt" | "framing" | "angle" | "sound" | "purpose" | "locks" | "endOnNext">;
+type AIScriptScene = Pick<DramaScene, "title" | "description" | "dialogue" | "cameraMovement" | "useCharA" | "useCharB" | "plannedSeconds" | "videoPrompt" | "framing" | "angle" | "sound" | "purpose" | "locks" | "endOnNext" | "dialogueEmotion">;
+type ScriptDirection = { title: string; hook: string; template: string; logline: string };
 function AIScriptDialog({
   open, onClose, onApply, defaultSceneCount, genre, characterAName, characterBName, projectId, episodeId,
 }: {
@@ -1338,20 +1368,40 @@ function AIScriptDialog({
   const { toast } = useToast();
   const [pitch, setPitch] = useState("");
   const [count, setCount] = useState(defaultSceneCount);
+  // 長鏡頭：一幕 12–30 秒、2–4 個連續鏡頭，幕數少，影片模型一次拍完一整段
+  const [longTakes, setLongTakes] = useState(false);
+  const [directions, setDirections] = useState<ScriptDirection[]>([]);
+  const [picked, setPicked] = useState<number | null>(null);
 
   useEffect(() => { if (open) { setCount(defaultSceneCount); } }, [open, defaultSceneCount]);
+  useEffect(() => { setDirections([]); setPicked(null); }, [pitch]);
+
+  // 方向三選一（對照公司「AI 短劇導演」的方向關卡）：免費，挑一個再寫
+  const directionsMutation = useMutation({
+    mutationFn: () => apiRequest("POST", "/api/drama/ai-script-directions", { pitch, genre, projectId, episodeId }).then(r => r.json()),
+    onSuccess: (data) => { setDirections(Array.isArray(data?.directions) ? data.directions : []); setPicked(null); },
+    onError: (e: any) => toast({ title: tr("AI 沒有提出方向"), description: e.message, variant: "destructive" }),
+  });
 
   const aiMutation = useMutation({
-    mutationFn: () => apiRequest("POST", "/api/drama/ai-generate-script", {
-      pitch, sceneCount: count, genre, characterAName, characterBName, projectId, episodeId,
-    }).then(r => r.json()),
+    mutationFn: () => {
+      const d = picked !== null ? directions[picked] : null;
+      return apiRequest("POST", "/api/drama/ai-generate-script", {
+        pitch, sceneCount: count, genre, projectId, episodeId, longTakes,
+        direction: d ? `${d.title}｜鉤子：${d.hook}｜敘事模板：${d.template}｜${d.logline}` : undefined,
+      }).then(r => r.json());
+    },
     onSuccess: (data) => {
       if (!data.scenes || data.scenes.length === 0) {
         toast({ title: tr("AI 沒有產出有效腳本"), variant: "destructive" });
         return;
       }
       onApply(data.scenes, typeof data.intent === "string" ? data.intent : "");
-      toast({ title: tr("AI 已生成 {0} 幕腳本！", { 0: data.scenes.length }) });
+      const warnings: string[] = Array.isArray(data.warnings) ? data.warnings : [];
+      toast({
+        title: tr("AI 已生成 {0} 幕腳本！", { 0: data.scenes.length }),
+        description: warnings.length ? tr("自檢提醒：{0}", { 0: warnings.join(" ") }) : tr("自檢通過：鉤子、敘事目的、畫風鎖定、台詞長度都沒問題。"),
+      });
       setPitch("");
       onClose();
     },
@@ -1393,6 +1443,30 @@ function AIScriptDialog({
 
         <div className="bg-[#ca8a04]/5 border border-[#ca8a04]/20 rounded-lg p-2.5 text-[11px] text-[#ca8a04]">
           {tr("⚠️ AI 會「覆蓋」當前所有幕的腳本內容（描述、台詞、分鏡欄位、秒數與動態提示詞）。已生成的圖片與影片會保留，但內容會換新。")}
+        </div>
+
+        <label className="flex items-start gap-2 rounded-lg border border-[#e2e8f0] p-2.5 cursor-pointer" data-testid="toggle-long-takes">
+          <input type="checkbox" checked={longTakes} onChange={e => setLongTakes(e.target.checked)} className="mt-0.5" />
+          <span className="text-[11px] leading-relaxed text-[#475569]">
+            <b className="text-[#0f172a]">{tr("長鏡頭模式")}</b>：{tr("每幕 12–30 秒、一幕裡切 2–4 個鏡頭，動作和角色比較連貫。建議幕數 2–4 幕。")}
+          </span>
+        </label>
+
+        <div className="space-y-2">
+          <button type="button" onClick={() => directionsMutation.mutate()} disabled={!pitch.trim() || directionsMutation.isPending || aiMutation.isPending}
+            className="w-full h-9 rounded-lg border border-indigo-500/40 text-indigo-600 text-xs font-semibold disabled:opacity-50" data-testid="button-script-directions">
+            {directionsMutation.isPending ? tr("🎬 想方向中…約 15 秒") : directions.length ? tr("🎬 換三個方向") : tr("🎬 先給我三個拍法挑（選用）")}
+          </button>
+          {directions.map((d, i) => (
+            <button key={i} type="button" onClick={() => setPicked(picked === i ? null : i)}
+              className={`w-full text-left rounded-lg border p-2.5 text-[11px] leading-relaxed ${picked === i ? "border-indigo-500 bg-indigo-600/5" : "border-[#e2e8f0] bg-white"}`}
+              data-testid={`script-direction-${i}`}>
+              <span className="font-semibold text-[#0f172a]">{picked === i ? "✓ " : ""}{d.title}</span>
+              <span className="text-[#64748b]">｜{d.template}</span>
+              <span className="block text-[#475569]">{tr("鉤子：")}{d.hook}</span>
+              <span className="block text-[#475569]">{d.logline}</span>
+            </button>
+          ))}
         </div>
 
         <DarkButton
@@ -1485,7 +1559,7 @@ function EpisodeView({
   const [activeView, setActiveView] = useState<"flow" | "grid">("flow");
   const [animateDialog, setAnimateDialog] = useState<{ sceneIdx: number } | null>(null);
   const [animDuration, setAnimDuration] = useState(5);
-  const [animResolution, setAnimResolution] = useState<"720p" | "1080p">("720p");
+  const [animResolution, setAnimResolution] = useState<DramaQuality>("720p");
   const [animUseFirstLast, setAnimUseFirstLast] = useState(false);
   const [showAIDialog, setShowAIDialog] = useState(false);
   const [showIntent, setShowIntent] = useState(false);
@@ -1762,6 +1836,17 @@ function EpisodeView({
     onError: (e: any) => toast({ title: tr("動畫失敗"), description: e.message, variant: "destructive" }),
   });
 
+  // Kling 4.5 長鏡頭草稿 → 1080p
+  const finishDraftMutation = useMutation({
+    mutationFn: (sceneIdx: number) => apiRequest("POST", `/api/drama/episodes/${episodeId}/finish-draft/${sceneIdx}`, {}).then(r => r.json()),
+    onSuccess: (data: any) => {
+      queryClient.invalidateQueries({ queryKey: ["/api/drama/episodes", episodeId] });
+      queryClient.invalidateQueries({ queryKey: ["/api/user"] });
+      toast({ title: tr("草稿轉 1080p 中，消耗 {0} 積分", { 0: data.creditCost }) });
+    },
+    onError: (e: any) => toast({ title: tr("轉 1080p 失敗"), description: e.message, variant: "destructive" }),
+  });
+
   // ─── First/Last Frame Generation ─────────────────────────────────────────
   const generateFramesMutation = useMutation({
     mutationFn: (sceneIdx: number) =>
@@ -1978,6 +2063,30 @@ function EpisodeView({
   const updateLock = (id: string, lock: string) => {
     setLocalScenes(prev => prev.map(s => (s.locks?.some(l => l.id === id) ? { ...s, locks: s.locks.map(l => (l.id === id ? { ...l, lock } : l)) } : s)));
   };
+  const updateVoice = (id: string, voice: string) => {
+    setLocalScenes(prev => prev.map(s => (s.locks?.some(l => l.id === id) ? { ...s, locks: s.locks.map(l => (l.id === id ? { ...l, voice } : l)) } : s)));
+  };
+
+  // 台詞配音：合成前先把還沒配過（或改過）的台詞配好，每句 DRAMA_VOICE_COST 積分
+  const unvoicedCount = localScenes.filter(needsDramaVoice).length;
+  const voiceMutation = useMutation({
+    mutationFn: () => apiRequest("POST", `/api/drama/episodes/${episodeId}/voice-lines`, {}).then(r => r.json()),
+    onSuccess: (data: any) => {
+      queryClient.invalidateQueries({ queryKey: ["/api/drama/episodes", episodeId] });
+      queryClient.invalidateQueries({ queryKey: ["/api/user"] });
+      if (data?.failed) toast({ title: tr("有 {0} 句配音沒成功，積分已退回", { 0: data.failed }), description: tr("合成時這幾句只有字幕。"), variant: "destructive" });
+      else if (data?.voiced) toast({ title: tr("已配好 {0} 句台詞", { 0: data.voiced }) });
+    },
+    onError: (e: any) => toast({ title: tr("配音失敗"), description: e.message, variant: "destructive" }),
+  });
+  /** Save → voice the new lines → compile. Voicing failures still compile (those lines keep subtitles only). */
+  const compileWithVoice = (cb?: { onSuccess?: () => void; onError?: () => void }) => {
+    const compile = () => compileMutation.mutate(compileCrossfadeMs, cb);
+    saveScenesMutation.mutate(localScenes, {
+      onSuccess: () => (localScenes.some(needsDramaVoice) ? voiceMutation.mutate(undefined, { onSettled: compile }) : compile()),
+      onError: () => cb?.onError?.(),
+    });
+  };
 
   const addScene = () => {
     if (localScenes.length >= 12) { toast({ title: tr("最多 12 幕") }); return; }
@@ -2081,7 +2190,7 @@ function EpisodeView({
         return;
       }
       autoFiring.current = true;
-      compileMutation.mutate(compileCrossfadeMs, { onSuccess: () => autoEnter("compile"), onError: () => autoStop() });
+      compileWithVoice({ onSuccess: () => autoEnter("compile"), onError: () => autoStop() });
     } else {
       if (episode.compiledStatus === "compiling") return;
       if (episode.compiledStatus === "failed") { autoStop(tr("自動流程停下來了"), tr("合成沒有成功，可以按「重試」。")); return; }
@@ -2391,8 +2500,8 @@ function EpisodeView({
             if (showCompile) {
               return (
                 <button
-                  onClick={() => compileMutation.mutate(compileCrossfadeMs)}
-                  disabled={compileMutation.isPending}
+                  onClick={() => compileWithVoice()}
+                  disabled={compileMutation.isPending || voiceMutation.isPending}
                   className="px-3 py-2 rounded-lg bg-[#10b981] text-white text-xs font-semibold shrink-0 disabled:opacity-50"
                   data-testid="mobile-compile"
                 >
@@ -2729,14 +2838,15 @@ function EpisodeView({
                   const fadeNote = compileCrossfadeMs > 0
                     ? tr("（含 {0}ms 轉場淡入淡出）", { 0: compileCrossfadeMs })
                     : tr("（硬切）");
-                  if (!confirm(tr("即將剪接合併 {0} 幕影片並燒入字幕{1}，約需 1-3 分鐘。確定？", { 0: serverScenes.length, 1: fadeNote }))) return;
-                  compileMutation.mutate(compileCrossfadeMs);
+                  const voiceNote = unvoicedCount > 0 ? tr("，並先為 {0} 句台詞配音（{1} 積分）", { 0: unvoicedCount, 1: unvoicedCount * DRAMA_VOICE_COST }) : "";
+                  if (!confirm(tr("即將剪接合併 {0} 幕影片並燒入字幕{1}{2}，約需 1-3 分鐘。確定？", { 0: serverScenes.length, 1: fadeNote, 2: voiceNote }))) return;
+                  compileWithVoice();
                 }}
                 disabled={fadeDisabled}
                 style={{ background: "#10b981", borderColor: "#10b981" }}
                 data-testid="btn-compile-episode"
               >
-                {isCompiling ? tr("⏳ 剪接中...") : episode.compiledVideoUrl ? tr("🎞 重新剪接") : tr("🎞 剪接合併＋字幕")}
+                {voiceMutation.isPending ? tr("🎙 配音中...") : isCompiling ? tr("⏳ 剪接中...") : episode.compiledVideoUrl ? tr("🎞 重新剪接") : tr("🎞 剪接合併＋配音＋字幕")}
               </DarkButton>
             </div>
           );
@@ -3288,6 +3398,18 @@ function EpisodeView({
                   </DarkButton>
                 )}
 
+                {selectedServerScene?.videoStatus === "completed" && selectedServerScene?.videoResolution === "draft" && selectedServerScene?.videoDraftId && (
+                  <DarkButton className="w-full justify-center" style={{ background: "#0f766e" }}
+                    disabled={finishDraftMutation.isPending}
+                    onClick={() => {
+                      const cost = dramaFinishCost(selectedServerScene.videoDuration || 5);
+                      if (confirm(tr("把這段長鏡頭草稿轉成 1080p（動作不變，畫質提高），消耗 {0} 積分。確定？", { 0: cost }))) finishDraftMutation.mutate(selectedIdx!);
+                    }}
+                    data-testid="button-finish-draft">
+                    {tr("✨ 草稿滿意，轉 1080p（{0} 積分）", { 0: dramaFinishCost(selectedServerScene.videoDuration || 5) })}
+                  </DarkButton>
+                )}
+
                 {selectedServerScene?.videoStatus === "generating" && (
                   <div className="text-xs text-center text-[#ca8a04] animate-pulse py-2">{tr("影片生成中...")}</div>
                 )}
@@ -3365,7 +3487,7 @@ function EpisodeView({
               <label className="text-xs text-[#64748b] uppercase tracking-wide mb-2 block">
                 {tr("影片時長：")}<span className="text-indigo-600 font-bold">{tr("{0} 秒", { 0: animDuration })}</span>
               </label>
-              <input type="range" min={DRAMA_SECONDS.min} max={DRAMA_SECONDS.max} value={animDuration}
+              <input type="range" min={DRAMA_SECONDS.min} max={animResolution === "draft" ? DRAMA_SECONDS.draftMax : DRAMA_SECONDS.max} value={animDuration}
                 onChange={e => setAnimDuration(Number(e.target.value))} className="w-full accent-indigo-500" />
               <div className="flex justify-between text-xs text-[#94a3b8] mt-1"><span>{tr("{0} 秒", { 0: DRAMA_SECONDS.min })}</span><span>{tr("{0} 秒", { 0: DRAMA_SECONDS.max })}</span></div>
               <p className="text-xs text-[#94a3b8] mt-1">{tr("一幕是一個鏡頭，一次最長 30 秒。太長容易拖，一般 3 到 10 秒最順。")}</p>
@@ -3393,18 +3515,25 @@ function EpisodeView({
 
             <div>
               <label className="text-xs text-[#64748b] uppercase tracking-wide mb-2 block">{tr("解析度")}</label>
-              <div className="grid grid-cols-2 gap-3">
-                {(["720p", "1080p"] as const).map(r => {
-                  const cost = dramaVideoCost(animDuration, r);
+              <div className="grid grid-cols-3 gap-2">
+                {(["720p", "1080p", "draft"] as const).map(r => {
+                  const secs = r === "draft" ? animDuration : Math.min(animDuration, DRAMA_SECONDS.max);
+                  const cost = dramaVideoCost(secs, r);
                   return (
-                    <button key={r} onClick={() => setAnimResolution(r)}
-                      className={`p-3 rounded-xl border-2 text-sm transition-all ${animResolution === r ? "border-indigo-500 bg-indigo-600/10 text-indigo-600" : "border-[#e2e8f0] text-[#64748b] hover:border-indigo-500/40"}`}>
-                      <div className="font-bold">{r}</div>
+                    <button key={r} onClick={() => { setAnimResolution(r); if (r !== "draft" && animDuration > DRAMA_SECONDS.max) setAnimDuration(DRAMA_SECONDS.max); }}
+                      className={`p-3 rounded-xl border-2 text-sm transition-all ${animResolution === r ? "border-indigo-500 bg-indigo-600/10 text-indigo-600" : "border-[#e2e8f0] text-[#64748b] hover:border-indigo-500/40"}`}
+                      data-testid={`anim-quality-${r}`}>
+                      <div className="font-bold">{r === "draft" ? tr("長鏡頭草稿") : r}</div>
                       <div className="text-xs text-[#94a3b8]">{tr("{0} 積分", { 0: cost })}</div>
                     </button>
                   );
                 })}
               </div>
+              {animResolution === "draft" && (
+                <p className="text-[11px] text-[#64748b] mt-2 leading-relaxed">
+                  {tr("Kling 4.5 長鏡頭，最長 {0} 秒、480p、沒有環境音（台詞配音照樣會疊上）。滿意後可以按「轉 1080p」，每秒 {1} 積分。", { 0: DRAMA_SECONDS.draftMax, 1: dramaFinishCost(1) })}
+                </p>
+              )}
             </div>
 
             <div className="bg-[#f8fafc] rounded-lg p-3 text-sm text-[#64748b]">
@@ -3452,7 +3581,16 @@ function EpisodeView({
               <div className="space-y-1.5">
                 {episodeAssets.map(a => (
                   <div key={a.id} className="rounded-lg border border-[#e2e8f0] bg-[#f8fafc] p-2">
-                    <span className="text-[11px] font-semibold text-indigo-600">{a.id}・{a.name}</span>
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[11px] font-semibold text-indigo-600">{a.id}・{a.name}</span>
+                      {a.id.startsWith("S") && (
+                        <select value={a.voice ?? ""} onChange={e => updateVoice(a.id, e.target.value)} aria-label={tr("{0} 的配音聲線", { 0: a.name })}
+                          className="text-[11px] border border-[#e2e8f0] rounded-md px-1.5 py-0.5 bg-white" data-testid={`select-voice-${a.id}`}>
+                          <option value="">{tr("配音：自動")}</option>
+                          {DRAMA_VOICES.map(v => <option key={v.id} value={v.id}>{tr("配音：{0}", { 0: tr(v.label) })}</option>)}
+                        </select>
+                      )}
+                    </div>
                     <textarea value={a.lock} onChange={e => updateLock(a.id, e.target.value.slice(0, 240))} rows={2}
                       aria-label={tr("{0} 的固定外觀", { 0: a.name })}
                       className="mt-1 w-full text-[11px] leading-relaxed bg-white border border-[#e2e8f0] rounded-md px-2 py-1 resize-none" />
@@ -3524,6 +3662,7 @@ function EpisodeView({
               videoPrompt: ai.videoPrompt,
               framing: ai.framing, angle: ai.angle, sound: ai.sound, purpose: ai.purpose, locks: ai.locks,
               endOnNext: ai.endOnNext,
+              dialogueEmotion: ai.dialogueEmotion,
               directorIntent: i === 0 ? (intent || undefined) : undefined,
               imageStatus: existing?.imageStatus ?? "pending",
             };

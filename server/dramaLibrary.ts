@@ -24,7 +24,9 @@ import {
   sanitizeProfile, profilePrompt, looksPrompt, PROFILE_ATTRS, MAX_FACE_PHOTOS,
   type CharacterProfile, type FaceBox,
 } from "@shared/characterProfile";
-import { motionPromptRequest, finishMotionPrompt, dramaSceneSeconds, sceneShotNote } from "@shared/dramaMotion";
+import { storyOutlinePrompt, parseStoryOutline, extractJson } from "./dramaScript";
+import { writeDramaScript, scriptToScenes } from "./dramaWriter";
+import { motionPromptRequest, finishMotionPrompt, dramaSceneSeconds, sceneShotNote, sceneSpeakingNote } from "@shared/dramaMotion";
 
 /**
  * Write one scene's motion prompt with the Seed model (free). The model is told the previous and
@@ -1025,109 +1027,63 @@ ${menu}
 
       if (!atlasIsConfigured()) return res.status(500).json({ error: "ATLASCLOUD_API_KEY 未設定" });
 
-      const anthropic = createAtlasSeedClient();
+      const epCount = Math.max(1, Math.min(10, Math.round(Number(episodeCount) || 3)));
+      const perEp = Math.max(2, Math.min(12, Math.round(Number(scenesPerEpisode) || 6)));
 
-      const prompt = `你是抖音/TikTok 直式短劇（漫劇）的資深編劇與分鏡導演。請把以下故事原文改寫為可拍的短劇分鏡腳本。
-
-【規則】
-1. 共 ${episodeCount} 集，每集 ${scenesPerEpisode} 幕
-2. 每幕都要有：title（10 字內）、description（場景視覺描述，30-60 字）、dialogue（角色台詞，可空）、cameraMovement（運鏡，例如「推鏡」「環繞」）、useCharA、useCharB（哪些主角出場）
-3. 同時抽取 1-3 位主要角色，給每位角色：name、description（外型/個性 30-50 字）
-4. 只輸出 JSON，不要其他文字、不要 markdown code block
-5. 全部用繁體中文
-
-【輸出格式】
-{
-  "characters": [
-    { "name": "角色名", "description": "外型與個性描述" }
-  ],
-  "episodes": [
-    {
-      "episodeNumber": 1,
-      "title": "本集標題",
-      "scenes": [
-        {
-          "title": "幕標題",
-          "description": "場景視覺描述",
-          "dialogue": "角色台詞或留空",
-          "cameraMovement": "運鏡建議",
-          "useCharA": true,
-          "useCharB": false
-        }
-      ]
-    }
-  ]
-}
-
-【原始故事】
-${rawText}`;
-
-      const claudeResp = await anthropic.messages.create({
+      // 第一步：故事 → 角色與分集大綱（每集一段劇情概念）
+      const outlineReply = await createAtlasSeedClient().messages.create({
         model: ATLAS_SEED_MODEL,
-        max_tokens: 8000,
-        messages: [{ role: "user", content: prompt + outputLanguageNote(req, ["description"]) }],
+        max_tokens: 6000,
+        messages: [{ role: "user", content: storyOutlinePrompt(rawText, epCount) + outputLanguageNote(req, ["characters 的 description", "episodes 的 pitch"]) }],
       });
-
-      const textBlock = claudeResp.content.find((b: any) => b.type === "text") as any;
-      let jsonText = (textBlock?.text || "").trim();
-      // strip code fences if Claude added any
-      jsonText = jsonText.replace(/^```(?:json)?/i, "").replace(/```$/, "").trim();
-      const startIdx = jsonText.indexOf("{");
-      const endIdx = jsonText.lastIndexOf("}");
-      if (startIdx >= 0 && endIdx > startIdx) jsonText = jsonText.slice(startIdx, endIdx + 1);
-
-      let parsed: any;
-      try {
-        parsed = JSON.parse(jsonText);
-      } catch (parseErr: any) {
-        console.error("[ScriptImport] JSON parse failed:", parseErr.message, "raw:", jsonText.slice(0, 500));
+      const outlineText = outlineReply.content.filter((b: any) => b.type === "text").map((b: any) => b.text).join("\n");
+      const outline = parseStoryOutline(extractJson(outlineText, "episodes"), epCount);
+      if (outline.episodes.length === 0) {
+        console.error("[ScriptImport] outline unusable:", outlineText.slice(0, 300));
         return res.status(500).json({ error: "AI 回傳格式錯誤，請重試" });
       }
 
-      // Auto-create characters in library
+      // 角色存進角色庫；專案的角色 A／B 還是預設名字時，換成故事裡的名字
       const createdCharacters: any[] = [];
-      for (const ch of parsed.characters ?? []) {
-        if (!ch?.name) continue;
-        const c = await storage.createCharacter({
-          userId,
-          name: String(ch.name).slice(0, 60),
-          description: String(ch.description ?? "").slice(0, 600),
-          refImageUrls: [],
-          styleHint: "",
-        });
-        createdCharacters.push(c);
+      for (const ch of outline.characters) {
+        createdCharacters.push(await storage.createCharacter({ userId, name: ch.name, description: ch.description, refImageUrls: [], styleHint: "" }));
       }
+      const renames: Record<string, string> = {};
+      if (outline.characters[0] && (!project.characterAName || project.characterAName === "角色A")) renames.characterAName = outline.characters[0].name;
+      if (outline.characters[1] && (!project.characterBName || project.characterBName === "角色B")) renames.characterBName = outline.characters[1].name;
+      if (Object.keys(renames).length) await storage.updateDramaProject(project.id, renames as any);
 
-      // Build episodes
+      // 第二步：先建好各集（寫腳本中），背景依序用導演模式寫每一集；寫好一集，下一集就能接前情
       const createdEpisodes: any[] = [];
-      let nextNum = (project.episodeCount ?? 0) + 1;
-      for (const ep of parsed.episodes ?? []) {
-        const sceneArr = (ep.scenes ?? []).map((s: any, idx: number) => ({
-          id: `${Date.now()}-${nextNum}-${idx}`,
-          sceneNumber: idx + 1,
-          title: String(s.title ?? `第 ${idx + 1} 幕`).slice(0, 40),
-          description: String(s.description ?? "").slice(0, 600),
-          dialogue: String(s.dialogue ?? "").slice(0, 300),
-          cameraMovement: String(s.cameraMovement ?? "").slice(0, 60),
-          useCharA: s.useCharA !== false,
-          useCharB: s.useCharB === true,
-          imageStatus: "pending" as const,
-          videoDuration: 5,
-          videoResolution: "720p" as const,
-        }));
-        if (sceneArr.length < 2) continue;
-
-        const newEp = await storage.createDramaEpisode({
-          projectId: project.id,
-          userId,
-          episodeNumber: nextNum,
-          title: String(ep.title ?? `第 ${nextNum} 集`).slice(0, 60),
-          scenes: JSON.stringify(sceneArr),
-          sceneCount: sceneArr.length,
-        });
-        createdEpisodes.push(newEp);
+      let nextNum = Math.max(project.episodeCount ?? 0, ...(await storage.getDramaEpisodesByProject(project.id)).map(e => e.episodeNumber ?? 0)) + 1;
+      for (const ep of outline.episodes) {
+        createdEpisodes.push(await storage.createDramaEpisode({
+          projectId: project.id, userId, episodeNumber: nextNum, title: ep.title.slice(0, 60),
+          scenes: "[]", sceneCount: 0, status: "scripting", errorMessage: null,
+        } as any));
         nextNum++;
       }
+      await storage.updateDramaProject(project.id, { episodeCount: nextNum - 1 } as any).catch(() => undefined);
+
+      const notes = { aNotes: outline.characters[0]?.description, bNotes: outline.characters[1]?.description };
+      const outputNote = outputLanguageNote(req, ["description", "videoPrompt", "assets 的 lock", "dialogue"]);
+      (async () => {
+        for (let k = 0; k < createdEpisodes.length; k++) {
+          const ep = createdEpisodes[k];
+          try {
+            const fresh = (await storage.getDramaProject(project.id)) ?? project;
+            const script = await writeDramaScript({
+              project: fresh, episodeId: ep.id, episodeNumber: ep.episodeNumber, pitch: outline.episodes[k].pitch,
+              count: perEp, load: u => loadAsBase64(u).catch(() => null), castNotes: notes, outputNote,
+            });
+            const scenes = scriptToScenes(script, ep.episodeNumber);
+            await storage.updateDramaEpisode(ep.id, { scenes: JSON.stringify(scenes), sceneCount: scenes.length, status: "draft", errorMessage: null });
+          } catch (e: any) {
+            console.error(`[ScriptImport] episode ${ep.episodeNumber} script failed:`, e?.message);
+            await storage.updateDramaEpisode(ep.id, { status: "draft", errorMessage: `AI 腳本沒寫成，請在這一集按「AI 智慧腳本助手」重寫。劇情概念：${outline.episodes[k].pitch.slice(0, 300)}` });
+          }
+        }
+      })().catch(console.error);
 
       res.json({
         ok: true,
@@ -1135,6 +1091,7 @@ ${rawText}`;
         episodesCreated: createdEpisodes.length,
         characters: createdCharacters,
         episodes: createdEpisodes,
+        scripting: true,
       });
     } catch (e: any) {
       console.error("[ScriptImport] failed:", e);
@@ -1301,7 +1258,7 @@ ${rawText}`;
           ];
           const userFolder = user?.username || userId;
 
-          const dialoguePart = scene.dialogue?.trim() ? `，台詞：「${scene.dialogue}」` : "";
+          const dialoguePart = sceneSpeakingNote(scene.dialogue);
           const continuityNote = continuityRef
             ? "（第 1 張參考圖為上一幕的結尾畫面，請從此畫面自然延續構圖、角色站位、光線與氛圍）"
             : "";
