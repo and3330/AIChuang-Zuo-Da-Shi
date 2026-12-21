@@ -19,24 +19,26 @@ import path from "path";
 import os from "os";
 import { BunnyStorageService } from "./bunnyStorage";
 
-const execFileAsync = promisify(execFile);
+export const execFileAsync = promisify(execFile);
 
 // ─── Font management ─────────────────────────────────────────────────────────
-const FONT_DIR = path.resolve(process.cwd(), "server/fonts");
-const FONT_FILE = path.join(FONT_DIR, "NotoSansCJKtc-Regular.otf");
+export const FONT_DIR = path.resolve(process.cwd(), "server/fonts");
+// noto-cjk renamed the subset files (NotoSansCJKtc-Regular.otf → NotoSansTC-Regular.otf, family
+// "Noto Sans TC"); the old URLs return 404 since then. Checked 2026-12-21.
+const FONT_FILE = path.join(FONT_DIR, "NotoSansTC-Regular.otf");
 const FONT_URL =
-  "https://cdn.jsdelivr.net/gh/notofonts/noto-cjk@main/Sans/SubsetOTF/TC/NotoSansCJKtc-Regular.otf";
-const FONT_NAME = "Noto Sans CJK TC";
+  "https://cdn.jsdelivr.net/gh/notofonts/noto-cjk@main/Sans/SubsetOTF/TC/NotoSansTC-Regular.otf";
+export const FONT_NAME = "Noto Sans TC";
 
 // Mirror URLs in case jsdelivr is throttled
 const FONT_URLS = [
   FONT_URL,
-  "https://raw.githubusercontent.com/notofonts/noto-cjk/main/Sans/SubsetOTF/TC/NotoSansCJKtc-Regular.otf",
-  "https://github.com/notofonts/noto-cjk/raw/main/Sans/SubsetOTF/TC/NotoSansCJKtc-Regular.otf",
+  "https://raw.githubusercontent.com/notofonts/noto-cjk/main/Sans/SubsetOTF/TC/NotoSansTC-Regular.otf",
+  "https://github.com/notofonts/noto-cjk/raw/main/Sans/SubsetOTF/TC/NotoSansTC-Regular.otf",
 ];
 
 let fontReady = false;
-async function ensureFont(): Promise<string> {
+export async function ensureFont(): Promise<string> {
   if (fontReady) return FONT_FILE;
   await fs.mkdir(FONT_DIR, { recursive: true });
   try {
@@ -77,6 +79,8 @@ export interface CompileScene {
   duration: number;
   /** Optional dialogue line(s) — appears as burned-in subtitle */
   dialogue?: string;
+  /** Optional voiced line (TTS) mixed over the clip, starting just after the clip begins. */
+  dialogueAudioUrl?: string;
 }
 
 export interface CompileEpisodeOpts {
@@ -103,7 +107,7 @@ export interface CompileEpisodeResult {
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
 
-function formatAssTime(seconds: number): string {
+export function formatAssTime(seconds: number): string {
   const h = Math.floor(seconds / 3600);
   const m = Math.floor((seconds % 3600) / 60);
   const s = seconds % 60;
@@ -111,7 +115,7 @@ function formatAssTime(seconds: number): string {
   return `${h}:${String(m).padStart(2, "0")}:${String(Math.floor(s)).padStart(2, "0")}.${String(cs).padStart(2, "0")}`;
 }
 
-function escapeAssText(t: string): string {
+export function escapeAssText(t: string): string {
   // ASS dialogue line escapes
   return t
     .replace(/\\/g, "\\\\")
@@ -214,7 +218,32 @@ function isAllowedMediaUrl(raw: string): boolean {
   }
 }
 
-async function downloadVideo(url: string, dest: string): Promise<void> {
+/** 配音開始前的空白（秒）：讓畫面先起手，嘴型再開口。 */
+const VOICE_DELAY_SEC = 0.3;
+
+/**
+ * Mix a voiced line over one clip: the line at full level starting after VOICE_DELAY_SEC, the clip's
+ * own sound lowered under it. Video is copied as is. Returns the new file, or the original when it fails.
+ */
+async function mixDialogue(videoPath: string, audioPath: string, hasAudio: boolean, outPath: string): Promise<string> {
+  const ms = Math.round(VOICE_DELAY_SEC * 1000);
+  const voice = `[1:a]aformat=sample_rates=48000:channel_layouts=stereo,adelay=${ms}|${ms},volume=1.6[vo]`;
+  const filter = hasAudio
+    ? `${voice};[0:a]aformat=sample_rates=48000:channel_layouts=stereo,volume=0.35[bg];[bg][vo]amix=inputs=2:duration=first:dropout_transition=0:normalize=0[a]`
+    : `${voice};[vo]apad[a]`;
+  try {
+    await execFileAsync("ffmpeg", [
+      "-y", "-i", videoPath, "-i", audioPath, "-filter_complex", filter,
+      "-map", "0:v", "-map", "[a]", "-c:v", "copy", "-c:a", "aac", "-b:a", "160k", "-shortest", outPath,
+    ], { maxBuffer: 16 * 1024 * 1024, timeout: 120_000 });
+    return outPath;
+  } catch (e: any) {
+    console.warn(`[DramaCompiler] dialogue mix failed, keeping the clip's own sound: ${e?.message?.slice(0, 160)}`);
+    return videoPath;
+  }
+}
+
+export async function downloadVideo(url: string, dest: string): Promise<void> {
   if (!isAllowedMediaUrl(url)) {
     throw new Error(`不允許的影片來源網址：${url.slice(0, 80)}`);
   }
@@ -228,7 +257,7 @@ async function downloadVideo(url: string, dest: string): Promise<void> {
  * Use ffprobe to detect whether a file actually has an audio stream.
  * Returns true on detect failure (assume audio) to avoid wrong silencing.
  */
-async function hasAudioStream(filePath: string): Promise<boolean> {
+export async function hasAudioStream(filePath: string): Promise<boolean> {
   try {
     const { stdout } = await execFileAsync("ffprobe", [
       "-v", "error",
@@ -247,7 +276,7 @@ async function hasAudioStream(filePath: string): Promise<boolean> {
  * Probe the actual container duration in seconds. Returns null on failure
  * so callers can fall back to the requested clip duration.
  */
-async function probeDuration(filePath: string): Promise<number | null> {
+export async function probeDuration(filePath: string): Promise<number | null> {
   try {
     const { stdout } = await execFileAsync("ffprobe", [
       "-v", "error",
@@ -433,7 +462,18 @@ export async function compileEpisode(
     const audioFlags: boolean[] = [];
     const durations: number[] = [];
     for (let i = 0; i < videoPaths.length; i++) {
-      audioFlags.push(await hasAudioStream(videoPaths[i]));
+      const own = await hasAudioStream(videoPaths[i]);
+      const voiceUrl = opts.scenes[i].dialogueAudioUrl;
+      if (voiceUrl) {
+        try {
+          const voicePath = path.join(workDir, `voice_${String(i).padStart(3, "0")}.audio`);
+          await downloadVideo(voiceUrl, voicePath); // same host allow-list as the clips
+          videoPaths[i] = await mixDialogue(videoPaths[i], voicePath, own, path.join(workDir, `scene_${String(i).padStart(3, "0")}_voiced.mp4`));
+        } catch (e: any) {
+          console.warn(`[DramaCompiler] scene ${i + 1} voice skipped: ${e?.message?.slice(0, 120)}`);
+        }
+      }
+      audioFlags.push(voiceUrl ? await hasAudioStream(videoPaths[i]) : own);
       const probed = await probeDuration(videoPaths[i]);
       const d = probed ?? Math.max(1, opts.scenes[i].duration || 5);
       // AI 影片片尾常有一小段雜訊或定格，去掉最後 0.3 秒（太短的片段不切）

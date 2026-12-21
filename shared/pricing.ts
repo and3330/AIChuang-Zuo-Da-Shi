@@ -68,6 +68,27 @@ export function videoCostPerSecond(model: string | null | undefined, resolution:
   return VIDEO_MODELS[videoModelKey(model)].perSecond[resolution === "720p" ? "720p" : "1080p"];
 }
 
+/**
+ * Kling 4.5 Preview（長鏡頭，最長 45 秒，無音軌）：先出 480p 草稿，滿意再轉 1080p。
+ * AtlasCloud 2026-12-21 報價：480p 每秒 US$0.06、1080p（含草稿轉正）每秒 US$0.224。
+ * 定價策略：跟 WAN 3.0 一樣，扣掉 8% 金流手續費後約成本 2.9 倍（1 積分＝NT$1、1 美元＝NT$32）。
+ *   草稿 0.06×32＝NT$1.92 → 6 積分；1080p 0.224×32＝NT$7.17 → 21 積分。
+ */
+export const KLING45 = {
+  label: "Kling 4.5（長鏡頭）",
+  draftPerSecond: 6,
+  finalPerSecond: 21,
+  minSeconds: 3,
+  maxSeconds: 45,
+} as const;
+
+/**
+ * UGC 完片後製：旁白配音每句、配樂每支。剪接、燒字幕、9:16 滿版、封面、品管報告不收費。
+ * 成本：Gemini TTS 每句約 US$0.003（約 NT$0.1）；ElevenLabs 配樂 30 秒約 US$0.09（約 NT$2.9）、
+ * 最長 40 秒約 NT$3.8。照站上倍率（扣手續費後約成本 2.9 倍以上）：旁白 1、配樂 15。
+ */
+export const UGC_FINISH_COST = { voiceLine: 1, music: 15 } as const;
+
 /** 信箱驗證完成（或用 Google 註冊）時送的積分，每個帳號一次。 */
 export const SIGNUP_CREDITS = 10;
 

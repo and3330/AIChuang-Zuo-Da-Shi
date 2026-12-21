@@ -11,7 +11,9 @@ import { CharacterWizard } from "@/components/CharacterWizard";
 import { EnhancePromptButton } from "@/components/EnhancePromptButton";
 import type { CharacterLibraryItem, FourViewUrls, ImageGeneration, VideoGeneration } from "@shared/schema";
 import { imageSizeFor } from "@shared/imageSizes";
-import { VIDEO_MODELS, VIDEO_MODEL_KEYS, imageCost, videoCostPerSecond, type VideoModelKey } from "@shared/pricing";
+import { VIDEO_MODELS, VIDEO_MODEL_KEYS, UGC_FINISH_COST, imageCost, videoCostPerSecond, type VideoModelKey } from "@shared/pricing";
+import { DRAMA_VOICES } from "@shared/dramaVoices";
+import { ugcFinishCost, type UgcQaItem } from "@shared/ugcFinish";
 import { photoLookSuffix } from "@shared/photosetOptions";
 
 /** Keyframes are made without the watermark: it would be baked into the video. */
@@ -37,10 +39,19 @@ const FRAME_COST = imageCost(false);
 type Shot = {
   title: string; prompt: string; subtitle?: string; seconds?: number; start?: number;
   framing?: string; angle?: string; camera?: string; action?: string; sound?: string; purpose?: string;
-  keyframe?: boolean;
+  narration?: string; keyframe?: boolean;
+  /** 使用者看過、確認這一鏡 OK。 */
+  approved?: boolean;
 };
 type Clip = { shots: number[]; seconds: number; motion: string };
-type Plan = { analysis: string; intent?: string; shots: Shot[]; clips?: Clip[]; caption?: string; hashtags?: string[] };
+type Hook = { text: string; formula: string };
+type Plan = { analysis: string; intent?: string; shots: Shot[]; clips?: Clip[]; caption?: string; hashtags?: string[]; hooks?: Hook[] };
+type Goal = "product_sales" | "lead_gen";
+type Quality = "720p" | "1080p";
+type FinishResult = { videoUrl: string; coverUrl: string | null; duration: number; qa: UgcQaItem[]; qaMarkdown: string; creditCost: number };
+type FinishJob = { status: "running" | "completed" | "failed"; step: string; result?: FinishResult; error?: string };
+/** 整個專案存在瀏覽器裡，重新整理或下次回來都還在。 */
+const SAVE_KEY = "ugc-project-v1";
 type BatchStatus = { batchId: string; generations: ImageGeneration[]; totalCount: number; completedCount: number; failedCount: number };
 
 const MAX_PRODUCT_IMAGES = 3;
@@ -48,7 +59,7 @@ const MAX_CHARACTER_IMAGES = 6;
 const LENGTHS = [10, 15, 20, 30];
 const SHOT_COUNTS = [3, 4, 5, 6];
 const MAX_UPLOAD_BYTES = 20 * 1024 * 1024;
-const RESOLUTION = "720p";
+const DEFAULT_MUSIC = "Light upbeat lifestyle background music, warm acoustic guitar and soft claps, social media product video";
 
 async function uploadToObjectStorage(file: File): Promise<string> {
   const uploadRes = await apiRequest("POST", "/api/objects/upload", {});
@@ -98,11 +109,18 @@ function srtTime(t: number): string {
 }
 
 /** One clip: one image-to-video job from its keyframes, followed until it is done. */
-function ClipVideo({ frames, clip, model, disabled, autoStart, onAutoStarted }: { frames: string[]; clip: Clip; model: VideoModelKey; disabled: boolean; autoStart?: boolean; onAutoStarted?: () => void }) {
+function ClipVideo({ frames, clip, model, resolution, disabled, autoStart, onAutoStarted, savedId, onVideo, unapproved }: {
+  frames: string[]; clip: Clip; model: VideoModelKey; resolution: Quality; disabled: boolean; autoStart?: boolean; onAutoStarted?: () => void;
+  savedId?: string; onVideo: (id: string, url: string) => void; unapproved: number;
+}) {
   const { toast } = useToast();
   const queryClient = useQueryClient();
-  const [videoId, setVideoId] = useState("");
-  const cost = Math.round(clip.seconds * videoCostPerSecond(model, RESOLUTION));
+  const [videoId, setVideoId] = useState(savedId ?? "");
+  const cost = Math.round(clip.seconds * videoCostPerSecond(model, resolution));
+  const confirmStart = () => {
+    const warn = unapproved > 0 ? tr("還有 {0} 個鏡頭沒有按「這鏡 OK」。", { 0: unapproved }) + "\n" : "";
+    if (window.confirm(warn + tr("生成影片：{0}・{1}・{2} 秒，要扣 {3} 積分。失敗會退回。確定嗎？", { 0: VIDEO_MODELS[model].label, 1: resolution, 2: clip.seconds, 3: cost }))) start.mutate();
+  };
   const autoFired = useRef(false);
 
   const start = useMutation({
@@ -111,7 +129,7 @@ function ClipVideo({ frames, clip, model, disabled, autoStart, onAutoStarted }: 
       const res = await apiRequest("POST", "/api/video-generations", {
         type: "image-to-video", originalImageUrl: first,
         additionalImageUrls: model === "kling" && rest.length > 0 ? rest : undefined,
-        prompt: clip.motion.trim(), duration: clip.seconds, resolution: RESOLUTION, videoModel: model,
+        prompt: clip.motion.trim(), duration: clip.seconds, resolution, videoModel: model,
       });
       return res.json() as Promise<VideoGeneration>;
     },
@@ -137,6 +155,7 @@ function ClipVideo({ frames, clip, model, disabled, autoStart, onAutoStarted }: 
   }, [autoStart]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const url = video?.bunnyVideoUrl || video?.generatedVideoUrl || "";
+  useEffect(() => { if (video?.status === "completed" && url) onVideo(videoId, video.bunnyVideoUrl || url); }, [video?.status, url]); // eslint-disable-line react-hooks/exhaustive-deps
   const running = start.isPending || (!!videoId && video?.status !== "completed" && video?.status !== "failed");
 
   if (video?.status === "completed" && url) {
@@ -145,7 +164,7 @@ function ClipVideo({ frames, clip, model, disabled, autoStart, onAutoStarted }: 
         <video src={url} controls playsInline loop className="w-full max-w-[320px] mx-auto rounded-xl bg-black" style={{ aspectRatio: "9 / 16" }} />
         <div className="flex gap-2 mt-2">
           <a href={url} download target="_blank" rel="noreferrer" className="flex-1 h-10 rounded-xl bg-indigo-600 text-white text-xs font-semibold flex items-center justify-center"><i className="fas fa-download mr-1.5" />{tr("下載")}</a>
-          <button onClick={() => start.mutate()} disabled={disabled} className="flex-1 h-10 rounded-xl border border-slate-200 text-xs text-slate-600 disabled:opacity-40">{tr("重做（{0} 積分）", { 0: cost })}</button>
+          <button onClick={confirmStart} disabled={disabled} className="flex-1 h-10 rounded-xl border border-slate-200 text-xs text-slate-600 disabled:opacity-40">{tr("重做（{0} 積分）", { 0: cost })}</button>
         </div>
       </div>
     );
@@ -153,7 +172,7 @@ function ClipVideo({ frames, clip, model, disabled, autoStart, onAutoStarted }: 
   return (
     <div>
       {video?.status === "failed" && <p className="text-xs text-red-600 mb-2">{tr("影片生成失敗，積分已退回。可以再試一次。")}</p>}
-      <button onClick={() => start.mutate()} disabled={disabled || running || frames.length === 0 || !clip.motion.trim()}
+      <button onClick={confirmStart} disabled={disabled || running || frames.length === 0 || !clip.motion.trim()}
         className="w-full h-12 rounded-xl bg-indigo-600 text-white text-sm font-semibold shadow-glow disabled:opacity-40 disabled:shadow-none" data-testid="button-ugc-clip">
         {running ? <><i className="fas fa-spinner fa-spin mr-2" />{tr("影片生成中，約 2 到 6 分鐘")}</> : tr("生成影片（{0} 秒・{1} 積分）", { 0: clip.seconds, 1: cost })}
       </button>
@@ -196,6 +215,61 @@ export default function UgcPage() {
   const [auto, setAuto] = useState(false);
   const restStarted = useRef(false);
   const autoStartedClips = useRef(0);
+  const [goal, setGoal] = useState<Goal>("product_sales");
+  const [audience, setAudience] = useState("");
+  const [cta, setCta] = useState("");
+  const [price, setPrice] = useState("");
+  const [refNotes, setRefNotes] = useState("");
+  const [voiceover, setVoiceover] = useState(true);
+  const [voice, setVoice] = useState("Kore");
+  const [quality, setQuality] = useState<Quality>("720p");
+  /** clip index → 生成好的影片（id 用來重新整理後接回進度，url 給後製）。 */
+  const [clipVideos, setClipVideos] = useState<Record<number, { id: string; url?: string }>>({});
+  const [music, setMusic] = useState(true);
+  const [musicPrompt, setMusicPrompt] = useState(DEFAULT_MUSIC);
+  const [coverTitle, setCoverTitle] = useState("");
+  const [finishJobId, setFinishJobId] = useState("");
+  const [finished, setFinished] = useState<FinishResult | null>(null);
+  const restored = useRef(false);
+
+  // 讀回上次的專案（只讀一次）
+  useEffect(() => {
+    try {
+      const s = JSON.parse(localStorage.getItem(SAVE_KEY) || "null");
+      if (s && typeof s === "object") {
+        if (Array.isArray(s.productImages)) setProductImages(s.productImages);
+        if (typeof s.productName === "string") setProductName(s.productName);
+        if (typeof s.sellingPoints === "string") setSellingPoints(s.sellingPoints);
+        if (typeof s.characterId === "string") setCharacterId(s.characterId);
+        if (typeof s.extra === "string") setExtra(s.extra);
+        if (typeof s.seconds === "number") setSeconds(s.seconds);
+        if (typeof s.count === "number") setCount(s.count);
+        if (s.model && VIDEO_MODELS[s.model as VideoModelKey]) setModel(s.model);
+        if (s.goal === "lead_gen" || s.goal === "product_sales") setGoal(s.goal);
+        if (typeof s.audience === "string") setAudience(s.audience);
+        if (typeof s.cta === "string") setCta(s.cta);
+        if (typeof s.price === "string") setPrice(s.price);
+        if (typeof s.refNotes === "string") setRefNotes(s.refNotes);
+        if (typeof s.voiceover === "boolean") setVoiceover(s.voiceover);
+        if (typeof s.voice === "string") setVoice(s.voice);
+        if (s.quality === "1080p" || s.quality === "720p") setQuality(s.quality);
+        if (s.plan && Array.isArray(s.plan.shots)) { setPlan(s.plan); restStarted.current = true; }
+        if (s.frameRefs && typeof s.frameRefs === "object") setFrameRefs(s.frameRefs);
+        if (s.clipVideos && typeof s.clipVideos === "object") setClipVideos(s.clipVideos);
+        if (typeof s.coverTitle === "string") setCoverTitle(s.coverTitle);
+        if (typeof s.finishJobId === "string") setFinishJobId(s.finishJobId);
+        if (s.finished && typeof s.finished.videoUrl === "string") setFinished(s.finished);
+      }
+    } catch { /* 壞掉的存檔就當沒有 */ }
+  }, []);
+  // 有改就存
+  useEffect(() => {
+    // 第一次（讀檔那一輪）不存，免得還沒讀進來的空白狀態蓋掉存檔
+    if (!restored.current) { restored.current = true; return; }
+    try {
+      localStorage.setItem(SAVE_KEY, JSON.stringify({ productImages, productName, sellingPoints, characterId, extra, seconds, count, model, goal, audience, cta, price, refNotes, voiceover, voice, quality, plan, frameRefs, clipVideos, coverTitle, finishJobId, finished }));
+    } catch { /* 空間不夠就不存 */ }
+  }, [productImages, productName, sellingPoints, characterId, extra, seconds, count, model, goal, audience, cta, price, refNotes, voiceover, voice, quality, plan, frameRefs, clipVideos, coverTitle, finishJobId, finished]);
 
   const { data: characters = [] } = useQuery<CharacterLibraryItem[]>({ queryKey: ["/api/character-library"] });
   const character = characters.find(c => c.id === characterId) ?? null;
@@ -208,10 +282,16 @@ export default function UgcPage() {
   const clips = plan?.clips ?? [];
   const keyIdx = shots.map((s, i) => (s.keyframe ? i : -1)).filter(i => i >= 0);
   const framesPlanned = plan ? keyIdx.length : perShotFrames ? count : clipCount;
-  const videoCost = Math.round(seconds * videoCostPerSecond(model, RESOLUTION));
+  const videoCost = Math.round(seconds * videoCostPerSecond(model, quality));
   const inputsReady = productImages.length > 0 && personRefs.length > 0;
   const facts = [productName.trim() && `${tr("商品名稱")}：${productName.trim()}`, sellingPoints.trim() && `${tr("賣點")}：${sellingPoints.trim()}`].filter(Boolean).join("\n");
-  const resetFrames = () => { setFrameRefs({}); setAuto(false); restStarted.current = false; autoStartedClips.current = 0; };
+  const resetFrames = () => { setFrameRefs({}); setAuto(false); restStarted.current = false; autoStartedClips.current = 0; setClipVideos({}); setFinished(null); setFinishJobId(""); };
+  const newProject = () => {
+    if (!window.confirm(tr("清空目前的專案，從頭開始？已經生成的圖片和影片仍然留在作品庫。"))) return;
+    localStorage.removeItem(SAVE_KEY);
+    setProductImages([]); setProductName(""); setSellingPoints(""); setExtra(""); setAudience(""); setCta(""); setPrice(""); setRefNotes(""); setCoverTitle("");
+    setPlan(null); resetFrames();
+  };
   const resetPlan = () => { setPlan(null); resetFrames(); };
   const pickSeconds = (s: number) => { setSeconds(s); setCount(c => Math.min(c, Math.floor(s / 1.5))); resetPlan(); };
 
@@ -251,10 +331,16 @@ export default function UgcPage() {
         count,
         totalSeconds: seconds,
         videoModel: model,
+        ugcGoal: goal,
+        audience: audience.trim() || undefined,
+        cta: cta.trim() || undefined,
+        price: price.trim() || undefined,
+        referenceNotes: refNotes.trim() || undefined,
+        voiceover,
       });
       return res.json() as Promise<Plan>;
     },
-    onSuccess: (p) => { setPlan(p); resetFrames(); },
+    onSuccess: (p) => { setPlan(p); resetFrames(); setCoverTitle(p.hooks?.[0]?.text ?? p.shots[0]?.subtitle ?? ""); },
     onError: (e) => toast({ title: tr("腳本沒有寫成"), description: errorText(e), variant: "destructive" }),
   });
 
@@ -308,7 +394,51 @@ export default function UgcPage() {
   const makingFrames = framesMutation.isPending || keyIdx.some(i => frameState(i) === "running");
   const busy = makingFrames || planMutation.isPending || uploading;
   const framePrice = keyIdx.length * FRAME_COST;
-  const allPrice = framePrice + clips.reduce((t, c) => t + Math.round(c.seconds * videoCostPerSecond(model, RESOLUTION)), 0);
+  const allPrice = framePrice + clips.reduce((t, c) => t + Math.round(c.seconds * videoCostPerSecond(model, quality)), 0);
+  const unapproved = shots.filter(s => !s.approved).length;
+  const allClipUrls = clips.map((_, k) => clipVideos[k]?.url ?? "");
+  const clipsDone = clips.length > 0 && allClipUrls.every(Boolean);
+  const finishShots = shots.map(s => ({ start: s.start ?? 0, seconds: s.seconds ?? 0, subtitle: s.subtitle, narration: s.narration }));
+  const finishCost = ugcFinishCost(finishShots, { voiceover: voiceover && shots.some(s => s.narration?.trim()), music });
+
+  const finishMutation = useMutation({
+    mutationFn: async () => {
+      const res = await apiRequest("POST", "/api/ugc/finish", {
+        videoUrls: allClipUrls, shots: finishShots,
+        voice: voiceover && shots.some(s => s.narration?.trim()) ? voice : null,
+        music, musicPrompt: musicPrompt.trim() || undefined, coverTitle: coverTitle.trim() || undefined,
+      });
+      return res.json() as Promise<{ jobId: string }>;
+    },
+    onSuccess: (d) => { setFinished(null); setFinishJobId(d.jobId); queryClient.invalidateQueries({ queryKey: ["/api/auth/me"] }); },
+    onError: (e) => toast({ title: tr("後製沒有開始"), description: errorText(e), variant: "destructive" }),
+  });
+  const { data: finishJob, error: finishJobError } = useQuery<FinishJob>({
+    queryKey: ["/api/ugc/finish", finishJobId],
+    queryFn: async () => (await apiRequest("GET", `/api/ugc/finish/${finishJobId}`)).json(),
+    enabled: !!finishJobId && !finished,
+    retry: false,
+    refetchInterval: (q) => { const s = q.state.data?.status; return s === "completed" || s === "failed" ? false : 4000; },
+  });
+  useEffect(() => {
+    if (finishJob?.status === "completed" && finishJob.result) { setFinished(finishJob.result); queryClient.invalidateQueries({ queryKey: ["/api/auth/me"] }); }
+    if (finishJob?.status === "failed") { toast({ title: tr("後製失敗，積分已退回"), description: finishJob.error, variant: "destructive" }); setFinishJobId(""); queryClient.invalidateQueries({ queryKey: ["/api/auth/me"] }); }
+  }, [finishJob?.status]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (finishJobError) setFinishJobId(""); }, [finishJobError]);
+  const finishing = finishMutation.isPending || (!!finishJobId && !finished && finishJob?.status !== "failed");
+  const startFinish = () => {
+    const parts = [
+      voiceover && shots.some(s => s.narration?.trim()) ? tr("旁白配音 {0} 句 × {1} 積分", { 0: shots.filter(s => s.narration?.trim()).length, 1: UGC_FINISH_COST.voiceLine }) : "",
+      music ? tr("配樂 {0} 積分", { 0: UGC_FINISH_COST.music }) : "",
+      tr("剪接、燒字幕、9:16 滿版、封面、品管報告免費"),
+    ].filter(Boolean).join("\n");
+    if (window.confirm(tr("完片後製共 {0} 積分：", { 0: finishCost }) + "\n" + parts + "\n" + tr("沒成功的部分會退回。確定嗎？"))) finishMutation.mutate();
+  };
+  const downloadText = (text: string, name: string) => {
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob([text], { type: "text/markdown;charset=utf-8" }));
+    a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  };
 
   // 第一張好了，其餘的才開始（把第一張當參考）。只自動開始一次；之後缺的、失敗的在各鏡頭自己重生。
   useEffect(() => {
@@ -327,6 +457,11 @@ export default function UgcPage() {
 
   const startFrames = (withVideo: boolean) => {
     if (anchor === undefined) return;
+    const total = withVideo ? allPrice : framePrice;
+    const msg = withVideo
+      ? tr("一鍵全部生成：關鍵幀 {0} 張＋影片 {1} 秒（{2}），共 {3} 積分。失敗的部分會退回。確定嗎？", { 0: keyIdx.length, 1: seconds, 2: quality, 3: total })
+      : tr("生成 {0} 張關鍵幀，共 {1} 積分。確定嗎？", { 0: keyIdx.length, 1: total });
+    if (!window.confirm(msg)) return;
     resetFrames();
     setAuto(withVideo);
     framesMutation.mutate({ indices: [anchor] });
@@ -359,6 +494,7 @@ export default function UgcPage() {
         <header>
           <h1 className="text-xl md:text-2xl font-bold text-slate-900">{tr("UGC 實拍短片")}</h1>
           <p className="text-sm text-slate-500 mt-1">{tr("給一件商品，AI 幫你寫一支直式帶貨短片的商品腳本與分鏡，再用你的角色一次拍完整支，不用自己剪接。寫腳本免費，每一步都會先顯示要花多少積分。")}</p>
+          <p className="text-[11px] text-slate-400 mt-1">{tr("進度會自動存在這台裝置的瀏覽器裡。")}<button onClick={newProject} className="ml-1 underline text-indigo-600" data-testid="button-ugc-new">{tr("開新專案")}</button></p>
         </header>
 
         <Section n={1} title={tr("商品")}>
@@ -393,6 +529,37 @@ export default function UgcPage() {
             <textarea value={sellingPoints} onChange={e => setSellingPoints(e.target.value.slice(0, 800))} rows={3} placeholder={tr("例如：質地清爽不黏、早晚都能用、這週免運")}
               className="mt-1 w-full px-3 py-2 border border-slate-200 rounded-xl text-sm resize-none" data-testid="input-ugc-points" aria-label={tr("賣點")} />
           </div>
+          <span className="block text-xs text-slate-600 mt-3 mb-1.5">{tr("這支片的目的")}</span>
+          <div className="grid grid-cols-2 gap-2">
+            {([["product_sales", tr("帶貨成交"), tr("痛點→放大→商品登場→示範→價格→下單")], ["lead_gen", tr("名單收集"), tr("痛點→放大→轉折→價值→留言／私訊領取")]] as const).map(([k, label, desc]) => (
+              <button key={k} onClick={() => { setGoal(k); resetPlan(); }} disabled={busy} className={`p-3 ${chip(goal === k)}`} data-testid={`ugc-goal-${k}`}>
+                <span className="block text-sm font-bold text-slate-900">{label}</span>
+                <span className="block text-[11px] text-slate-500">{desc}</span>
+              </button>
+            ))}
+          </div>
+          <div className="grid gap-3 sm:grid-cols-2 mt-3">
+            <label className="block">
+              <span className="text-xs text-slate-600">{tr("目標受眾（選填）")}</span>
+              <input value={audience} onChange={e => setAudience(e.target.value.slice(0, 200))} placeholder={tr("例如：25–35 歲、混合肌的上班族")}
+                className="mt-1 w-full h-11 px-3 border border-slate-200 rounded-xl text-sm" data-testid="input-ugc-audience" />
+            </label>
+            <label className="block">
+              <span className="text-xs text-slate-600">{tr("價格或優惠（選填，只會照抄）")}</span>
+              <input value={price} onChange={e => setPrice(e.target.value.slice(0, 120))} placeholder={tr("例如：首購 590 元，買二送一")}
+                className="mt-1 w-full h-11 px-3 border border-slate-200 rounded-xl text-sm" data-testid="input-ugc-price" />
+            </label>
+          </div>
+          <label className="block mt-3">
+            <span className="text-xs text-slate-600">{tr("結尾要觀眾做什麼（選填）")}</span>
+            <input value={cta} onChange={e => setCta(e.target.value.slice(0, 120))} placeholder={goal === "lead_gen" ? tr("例如：留言「想要」我私訊你試用包") : tr("例如：點下方連結，今天下單免運")}
+              className="mt-1 w-full h-11 px-3 border border-slate-200 rounded-xl text-sm" data-testid="input-ugc-cta" />
+          </label>
+          <label className="block mt-3">
+            <span className="text-xs text-slate-600">{tr("參考資料（選填：同類爆款腳本、顧客評價、品牌禁用詞）")}</span>
+            <textarea value={refNotes} onChange={e => setRefNotes(e.target.value.slice(0, 2000))} rows={2} placeholder={tr("貼上來，AI 只抓語氣與事實，不會照抄")}
+              className="mt-1 w-full px-3 py-2 border border-slate-200 rounded-xl text-sm resize-none" data-testid="input-ugc-refs" />
+          </label>
         </Section>
 
         <Section n={2} title={tr("角色")}>
@@ -430,11 +597,20 @@ export default function UgcPage() {
               return (
                 <button key={k} onClick={() => { setModel(k); resetPlan(); }} disabled={busy} className={`p-3 ${chip(model === k)}`} data-testid={`ugc-model-${k}`}>
                   <span className="block text-sm font-bold text-slate-900">{m.label}</span>
-                  <span className="block text-[11px] text-slate-500">{tr("{0} 積分／秒・一次最長 {1} 秒", { 0: m.perSecond[RESOLUTION], 1: m.maxSeconds })}</span>
+                  <span className="block text-[11px] text-slate-500">{tr("{0} 積分／秒・一次最長 {1} 秒", { 0: m.perSecond[quality], 1: m.maxSeconds })}</span>
                   <span className="block text-[11px] text-slate-500">{m.keyframes > 1 ? tr("每個鏡頭都有關鍵幀，最穩定") : tr("只有首幀，其餘鏡頭靠提示詞")}{m.audio ? tr("・有現場音") : tr("・無聲")}</span>
                 </button>
               );
             })}
+          </div>
+          <span className="block text-xs text-slate-600 mt-3 mb-1.5">{tr("畫質")}</span>
+          <div className="grid grid-cols-2 gap-2">
+            {(["720p", "1080p"] as const).map(q => (
+              <button key={q} onClick={() => setQuality(q)} disabled={busy} className={`p-2.5 text-center ${chip(quality === q)}`} data-testid={`ugc-quality-${q}`}>
+                <span className="block text-sm font-bold text-slate-900">{q}</span>
+                <span className="block text-[11px] text-slate-500">{q === "720p" ? tr("先試拍，便宜") : tr("正式投放用")}</span>
+              </button>
+            ))}
           </div>
           <span className="block text-xs text-slate-600 mt-3 mb-1.5">{tr("片長")}</span>
           <div className="grid grid-cols-4 gap-2">
@@ -466,6 +642,10 @@ export default function UgcPage() {
             <input value={extra} onChange={e => setExtra(e.target.value.slice(0, 300))} placeholder={tr("例如：在房間的梳妝台前、穿居家服")}
               className="mt-1 w-full h-11 px-3 border border-slate-200 rounded-xl text-sm" data-testid="input-ugc-extra" aria-label={tr("其他要求")} />
           </div>
+          <label className="flex items-start gap-2 mt-3 text-xs text-slate-700">
+            <input type="checkbox" checked={voiceover} onChange={e => { setVoiceover(e.target.checked); resetPlan(); }} disabled={busy} className="mt-0.5" data-testid="check-ugc-voiceover" />
+            <span>{tr("寫旁白，完片時配音（人物不對嘴，是畫外音；每句 {0} 積分）", { 0: UGC_FINISH_COST.voiceLine })}</span>
+          </label>
           <p className="text-xs text-slate-600 mt-3 rounded-xl bg-slate-50 px-3 py-2.5" data-testid="ugc-estimate">
             {tr("整支大約")}<b className="text-slate-900">{tr("{0} 積分", { 0: framesPlanned * FRAME_COST + videoCost })}</b>{tr("：關鍵幀 {0} 張 {1} 積分，影片 {2} 秒 {3} 積分。先寫腳本不用錢。", { 0: framesPlanned, 1: framesPlanned * FRAME_COST, 2: seconds, 3: videoCost })}
           </p>
@@ -490,7 +670,25 @@ export default function UgcPage() {
               </div>
             )}
 
-            <h3 className="text-xs font-bold text-slate-900 mt-4">{tr("分鏡")}</h3>
+            {plan.hooks && plan.hooks.length > 0 && (
+              <div className="mt-3" data-testid="ugc-hooks">
+                <span className="text-xs font-bold text-slate-900">{tr("開頭 3 秒鉤子（點一個換到第一鏡字幕）")}</span>
+                <div className="grid gap-2 mt-1.5">
+                  {plan.hooks.map((h, k) => {
+                    const on = shots[0]?.subtitle === h.text;
+                    return (
+                      <button key={k} onClick={() => { updateShot(0, { subtitle: h.text.slice(0, 60) }); setCoverTitle(h.text.slice(0, 30)); }} disabled={busy}
+                        className={`p-2.5 ${chip(on)}`} data-testid={`ugc-hook-${k}`}>
+                        <span className="block text-sm font-semibold text-slate-900">{h.text}</span>
+                        <span className="block text-[11px] text-slate-500">{h.formula}{k === 0 ? tr("・AI 推薦") : ""}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
+            <h3 className="text-xs font-bold text-slate-900 mt-4">{tr("分鏡")}<span className="ml-2 font-normal text-slate-500">{tr("已確認 {0}／{1} 鏡", { 0: shots.length - unapproved, 1: shots.length })}</span></h3>
             <ol className="mt-2 space-y-3">
               {shots.map((s, i) => {
                 const fs = frameState(i);
@@ -506,8 +704,27 @@ export default function UgcPage() {
                       {[s.framing, s.angle, s.camera].filter(Boolean).map((t, k) => <span key={k} className="text-[11px] px-2 py-0.5 rounded-full bg-slate-100 text-slate-600">{t}</span>)}
                       {s.purpose && <span className="text-[11px] px-2 py-0.5 rounded-full bg-amber-100 text-amber-800">{s.purpose}</span>}
                     </div>
-                    {s.action && <p className="text-xs text-slate-700 mt-2"><b className="text-slate-500 font-medium">{tr("畫面")}：</b>{s.action}</p>}
+                    <div className="grid grid-cols-3 gap-1.5 mt-2">
+                      {(["framing", "angle", "camera"] as const).map(k => (
+                        <input key={k} value={s[k] ?? ""} onChange={e => updateShot(i, { [k]: e.target.value.slice(0, 80) })} disabled={busy}
+                          aria-label={k === "framing" ? tr("景別") : k === "angle" ? tr("角度") : tr("運鏡")} placeholder={k === "framing" ? tr("景別") : k === "angle" ? tr("角度") : tr("運鏡")}
+                          className="h-9 px-2 border border-slate-200 rounded-lg text-xs disabled:bg-slate-50" />
+                      ))}
+                    </div>
+                    <label className="block mt-1.5">
+                      <span className="text-[11px] text-slate-500">{tr("畫面")}</span>
+                      <textarea value={s.action ?? ""} onChange={e => updateShot(i, { action: e.target.value.slice(0, 200) })} rows={2} disabled={busy}
+                        className="mt-0.5 w-full px-2.5 py-1.5 border border-slate-200 rounded-lg text-xs resize-none disabled:bg-slate-50" />
+                    </label>
                     {s.sound && <p className="text-xs text-slate-600 mt-1"><b className="text-slate-500 font-medium">{tr("聲音")}：</b>{s.sound}</p>}
+                    {voiceover && (
+                      <label className="block mt-1.5">
+                        <span className="text-[11px] text-slate-500">{tr("旁白（畫外音，每秒約 4 個字）")}</span>
+                        <input value={s.narration ?? ""} onChange={e => updateShot(i, { narration: e.target.value.slice(0, 80) })}
+                          className={`mt-0.5 w-full h-10 px-2.5 border rounded-lg text-sm ${(s.narration ?? "").replace(/\s/g, "").length > (s.seconds ?? 0) * 4.5 ? "border-red-300 bg-red-50" : "border-sky-200 bg-sky-50"}`}
+                          aria-label={tr("鏡 {0} 的旁白", { 0: i + 1 })} data-testid={`input-ugc-narration-${i}`} />
+                      </label>
+                    )}
                     <div className="mt-2">
                       <div className="flex items-center justify-between gap-2">
                         <span className="text-[11px] text-slate-500">{tr("字幕")}</span>
@@ -544,6 +761,10 @@ export default function UgcPage() {
                     ) : (
                       <p className="text-[11px] text-slate-400 mt-2">{tr("這個鏡頭由影片模型接著拍，畫面寫在下方的影片提示詞裡。")}</p>
                     )}
+                    <label className="flex items-center gap-2 mt-2 text-xs text-slate-700">
+                      <input type="checkbox" checked={!!s.approved} onChange={e => updateShot(i, { approved: e.target.checked })} data-testid={`check-ugc-approve-${i}`} />
+                      {tr("這鏡 OK")}
+                    </label>
                   </li>
                 );
               })}
@@ -590,7 +811,9 @@ export default function UgcPage() {
                   <textarea value={c.motion} onChange={e => updateClip(k, e.target.value)} rows={7} aria-label={tr("影片提示詞")}
                     className="mt-0.5 w-full px-2.5 py-2 border border-slate-200 rounded-lg text-xs font-mono leading-relaxed" />
                   <div className="mt-2">
-                    {ready ? <ClipVideo frames={frames} clip={c} model={model} disabled={busy} autoStart={auto && framesDone}
+                    {ready ? <ClipVideo key={`${k}-${clipVideos[k]?.id ?? "new"}`} frames={frames} clip={c} model={model} resolution={quality} disabled={busy} autoStart={auto && framesDone}
+                        savedId={clipVideos[k]?.id} unapproved={unapproved}
+                        onVideo={(id, url) => setClipVideos(prev => (prev[k]?.url === url ? prev : { ...prev, [k]: { id, url } }))}
                         onAutoStarted={() => { autoStartedClips.current += 1; if (autoStartedClips.current >= clips.length) setAuto(false); }} />
                       : <p className="text-[11px] text-slate-400 text-center">{tr("先生成關鍵幀，才能生成影片。")}</p>}
                   </div>
@@ -616,7 +839,72 @@ export default function UgcPage() {
                 </div>
               )}
             </div>
-            <p className="text-[11px] text-slate-500 mt-3">{tr("影片本身不含字幕，字幕檔可以直接匯入剪映、CapCut 等軟體。字幕與文案由 AI 撰寫，發布前請確認內容符合商品實際情況與平台的廣告規範。")}</p>
+            <p className="text-[11px] text-slate-500 mt-3">{tr("字幕可以在下方「完片後製」燒進影片，也可以複製 SRT 匯入剪映、CapCut。字幕與文案由 AI 撰寫，發布前請確認內容符合商品實際情況與平台的廣告規範。")}</p>
+          </section>
+        )}
+
+        {plan && clipsDone && (
+          <section className="bg-white border border-emerald-300 rounded-3xl p-4 md:p-5" data-testid="ugc-finish">
+            <h2 className="text-sm font-bold text-slate-900"><i className="fas fa-film text-emerald-500 mr-1.5" />{tr("完片後製")}</h2>
+            <p className="text-xs text-slate-500 mt-1">{tr("把影片接成一支 1080×1920 滿版直式片，加旁白、配樂、燒入字幕，做一張封面，最後跑一次品管檢查。")}</p>
+            {voiceover && shots.some(s => s.narration?.trim()) && (
+              <label className="block mt-3">
+                <span className="text-xs text-slate-600">{tr("旁白聲線")}</span>
+                <select value={voice} onChange={e => setVoice(e.target.value)} disabled={finishing} className="mt-1 w-full h-11 px-2 border border-slate-200 rounded-xl text-sm bg-white" data-testid="select-ugc-voice">
+                  {DRAMA_VOICES.map(v => <option key={v.id} value={v.id}>{tr(v.label)}</option>)}
+                </select>
+              </label>
+            )}
+            <label className="flex items-center gap-2 mt-3 text-xs text-slate-700">
+              <input type="checkbox" checked={music} onChange={e => setMusic(e.target.checked)} disabled={finishing} data-testid="check-ugc-music" />
+              {tr("加配樂（純音樂，{0} 積分）", { 0: UGC_FINISH_COST.music })}
+            </label>
+            {music && (
+              <input value={musicPrompt} onChange={e => setMusicPrompt(e.target.value.slice(0, 300))} disabled={finishing} aria-label={tr("配樂風格")}
+                className="mt-1.5 w-full h-10 px-2.5 border border-slate-200 rounded-lg text-xs" data-testid="input-ugc-music" />
+            )}
+            <label className="block mt-3">
+              <span className="text-xs text-slate-600">{tr("封面標題")}</span>
+              <input value={coverTitle} onChange={e => setCoverTitle(e.target.value.slice(0, 30))} disabled={finishing}
+                className="mt-1 w-full h-11 px-3 border border-slate-200 rounded-xl text-sm" data-testid="input-ugc-cover" />
+            </label>
+            <button onClick={startFinish} disabled={finishing || credits < finishCost}
+              className="mt-3 w-full h-12 rounded-xl bg-emerald-600 text-white text-sm font-semibold disabled:opacity-40" data-testid="button-ugc-finish">
+              {finishing ? <><i className="fas fa-spinner fa-spin mr-2" />{tr("後製中：{0}", { 0: tr(finishJob?.step ?? "準備中") })}</>
+                : finished ? tr("重新後製（{0} 積分）", { 0: finishCost }) : tr("開始完片後製（{0} 積分）", { 0: finishCost })}
+            </button>
+
+            {finished && (
+              <div className="mt-4" data-testid="ugc-finished">
+                <span className="inline-block text-xs font-bold px-2.5 py-1 rounded-full bg-amber-100 text-amber-800"><i className="fas fa-hourglass-half mr-1" />{tr("待人工驗收")}</span>
+                <div className="grid gap-3 sm:grid-cols-2 mt-3">
+                  <video src={finished.videoUrl} controls playsInline className="w-full max-w-[280px] mx-auto rounded-xl bg-black" style={{ aspectRatio: "9 / 16" }} />
+                  {finished.coverUrl && <img src={finished.coverUrl} alt={tr("封面")} className="w-full max-w-[280px] mx-auto rounded-xl border border-slate-200" style={{ aspectRatio: "9 / 16", objectFit: "cover" }} />}
+                </div>
+                <div className="flex flex-wrap gap-2 mt-3">
+                  <a href={finished.videoUrl} download target="_blank" rel="noreferrer" className="h-10 px-3 rounded-xl bg-emerald-600 text-white text-xs font-semibold flex items-center"><i className="fas fa-download mr-1.5" />{tr("下載成片")}</a>
+                  {finished.coverUrl && <a href={finished.coverUrl} download target="_blank" rel="noreferrer" className="h-10 px-3 rounded-xl border border-slate-200 text-xs font-semibold text-slate-700 flex items-center">{tr("下載封面")}</a>}
+                  <button onClick={() => downloadText(finished.qaMarkdown, "ugc-qa-report.md")} className="h-10 px-3 rounded-xl border border-slate-200 text-xs font-semibold text-slate-700">{tr("下載品管報告")}</button>
+                </div>
+                <table className="w-full mt-3 text-xs" data-testid="ugc-qa">
+                  <tbody>
+                    {finished.qa.map((q, k) => (
+                      <tr key={k} className="border-t border-slate-100">
+                        <td className="py-1.5 pr-2 font-medium text-slate-700">{tr(q.check)}</td>
+                        <td className={`py-1.5 pr-2 font-semibold ${q.ok ? "text-emerald-600" : "text-red-600"}`}>{q.ok ? tr("沒問題") : tr("要看")}</td>
+                        <td className="py-1.5 text-slate-500">{q.detail}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+                <p className="text-[11px] text-slate-500 mt-2">{tr("後製花費 {0} 積分。本站不會自動發布到任何社群平台，也不會建立廣告；確認沒問題再自己上架。", { 0: finished.creditCost })}</p>
+                <Link href="/product?template=listing&count=6">
+                  <span className="mt-3 inline-flex h-10 px-3 rounded-xl border border-indigo-200 text-indigo-700 text-xs font-semibold items-center cursor-pointer" data-testid="link-ugc-listing">
+                    <i className="fas fa-table-cells mr-1.5" />{tr("用同一件商品做電商詳情頁套圖")}
+                  </span>
+                </Link>
+              </div>
+            )}
           </section>
         )}
       </div>

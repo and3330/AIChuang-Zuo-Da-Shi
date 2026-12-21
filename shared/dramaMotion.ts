@@ -1,3 +1,4 @@
+import { KLING45, VIDEO_MODELS } from "./pricing";
 // 漫劇「分鏡圖 → 動畫」的動態提示詞。
 //
 // 圖生影片模型已經看得到分鏡圖（第一格），所以提示詞不該重述畫面裡有什麼，
@@ -47,12 +48,32 @@ export function cameraMovementZh(value?: string | null): string {
   return CAMERA_ZH[v] ?? v;
 }
 
+/**
+ * Added to a scene's image prompt when someone speaks in it. The line itself is never put in the
+ * image prompt: the image model would draw it as text or a speech bubble.
+ */
+export function sceneSpeakingNote(dialogue?: string | null): string {
+  return dialogue?.trim() ? "，說話的角色正開口說話、神情投入" : "";
+}
+
 /** Constraints every drama clip needs, whoever wrote the rest of the prompt. */
 export const MOTION_GUARD = "全程是單一連續鏡頭，角色的臉、髮型與服裝保持不變，畫面裡只有一開始就在的人和物，人物的頭和肩膀一直留在畫面裡。";
+/** 長鏡頭（一幕多個鏡頭）用的守則：可以切鏡，但人、服裝、場景都不能變。 */
+export const LONG_TAKE_GUARD = "依序拍完以上鏡頭，鏡頭之間直接切換；角色的臉、髮型與服裝全程保持不變，場景與光線一致，不新增沒出現過的人物。";
+/** 動態提示詞是不是分成多個鏡頭（「鏡頭1（0-4秒）」或 "Shot 1"）。 */
+export function isMultiShotPrompt(text?: string | null): boolean {
+  return /鏡頭\s*[1-9一二三四五]|Shot\s*\d/i.test(text ?? "");
+}
 
-/** 漫劇動畫只用 WAN 3.0：一幕一個鏡頭。秒數由腳本規劃（或使用者調整），沒有規劃時用預設值。 */
-export const DRAMA_SECONDS = { min: 2, max: 30, default: 5, planMin: 3, planMax: 10 } as const;
-export const DRAMA_VIDEO_COST = { "720p": 8, "1080p": 15 } as const;
+/**
+ * 漫劇動畫：WAN 3.0（720p／1080p，最長 30 秒，有音軌），或 Kling 4.5 長鏡頭草稿（480p，最長 45 秒，
+ * 無音軌，之後可轉 1080p）。秒數由腳本規劃（或使用者調整），沒有規劃時用預設值。
+ * 一般模式一幕一個鏡頭 3–10 秒；長鏡頭模式一幕 2–4 個連續鏡頭 12–30 秒。
+ */
+export const DRAMA_SECONDS = { min: 2, max: 30, draftMax: 45, default: 5, planMin: 3, planMax: 10, longPlanMin: 12, longPlanMax: 30 } as const;
+/** 每秒積分。draft＝Kling 4.5 480p 草稿；final＝草稿轉 1080p（KLING45 同價，見 shared/pricing.ts）。 */
+export const DRAMA_VIDEO_COST = { "720p": VIDEO_MODELS.wan.perSecond["720p"], "1080p": VIDEO_MODELS.wan.perSecond["1080p"], draft: KLING45.draftPerSecond, final: KLING45.finalPerSecond } as const;
+export type DramaQuality = "720p" | "1080p" | "draft";
 
 /** Seconds a scene's animation will run: an explicit request, else the scene's plan, else the default. */
 /** 台詞字數（不算標點、符號與空白）。 */
@@ -67,16 +88,22 @@ export function dialogueSeconds(text?: string | null): number {
 /** 一幕台詞的上限：再長就算 10 秒也講不完，應該拆成兩幕（正反打）。 */
 export const DIALOGUE_MAX_CHARS = 36;
 
-export function dramaSceneSeconds(scene: { plannedSeconds?: number | null; dialogue?: string | null } | null | undefined, requested?: unknown): number {
+export function dramaSceneSeconds(scene: { plannedSeconds?: number | null; dialogue?: string | null } | null | undefined, requested?: unknown, quality?: string | null): number {
   const fallback = Math.max(DRAMA_SECONDS.default, dialogueSeconds(scene?.dialogue));
   const n = Math.round(Number(requested) || Number(scene?.plannedSeconds) || fallback);
-  return Math.max(DRAMA_SECONDS.min, Math.min(DRAMA_SECONDS.max, n));
+  const draft = quality === "draft";
+  return Math.max(draft ? 3 : DRAMA_SECONDS.min, Math.min(draft ? DRAMA_SECONDS.draftMax : DRAMA_SECONDS.max, n));
 }
-export function dramaResolution(value: unknown): "720p" | "1080p" {
-  return value === "1080p" ? "1080p" : "720p";
+/** 720p、1080p，或 "draft"（Kling 4.5 長鏡頭 480p 草稿）；其他值一律 720p。 */
+export function dramaResolution(value: unknown): DramaQuality {
+  return value === "1080p" ? "1080p" : value === "draft" ? "draft" : "720p";
 }
 export function dramaVideoCost(seconds: number, resolution: string | null | undefined): number {
   return seconds * DRAMA_VIDEO_COST[dramaResolution(resolution)];
+}
+/** 草稿轉 1080p 的價格。 */
+export function dramaFinishCost(seconds: number): number {
+  return seconds * DRAMA_VIDEO_COST.final;
 }
 
 /** The instruction given to the language model that writes one scene's motion prompt. */
@@ -117,7 +144,7 @@ ${scene.dialogue?.trim() ? "這一幕有台詞：只有一個人說話，讓他�
 export function finishMotionPrompt(text: string): string {
   const body = text.trim().replace(/^[「『"']|[」』"']$/g, "").replace(/\s+/g, " ");
   if (!body) return "";
-  return `${body}${/[。！？.!?]$/.test(body) ? "" : "。"}${MOTION_GUARD}`;
+  return `${body}${/[。！？.!?]$/.test(body) ? "" : "。"}${isMultiShotPrompt(body) ? LONG_TAKE_GUARD : MOTION_GUARD}`;
 }
 
 /**

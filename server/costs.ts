@@ -17,7 +17,8 @@ import { and, gte, sql } from "drizzle-orm";
 import { db } from "./db";
 import { providerCosts, creditTransactions } from "@shared/schema";
 import { ATLAS_LIBRARY_PRICE_USD } from "./atlasProvider";
-import { FOUR_VIEW_COST, IMAGE_COST, WATERMARK_REMOVAL_COST, VIDEO_COST_PER_SECOND, VIDEO_MODELS, MEMBERSHIP, SIGNUP_CREDITS } from "@shared/pricing";
+import { FOUR_VIEW_COST, IMAGE_COST, WATERMARK_REMOVAL_COST, VIDEO_COST_PER_SECOND, VIDEO_MODELS, MEMBERSHIP, SIGNUP_CREDITS, KLING45, UGC_FINISH_COST } from "@shared/pricing";
+import { DRAMA_VOICE_COST } from "@shared/dramaVoices";
 
 const num = (name: string, fallback: number): number => {
   const v = Number(process.env[name]);
@@ -34,7 +35,13 @@ export function costSettings() {
     seedreamInputImageUsd: num("COST_SEEDREAM_INPUT_IMAGE_USD", 0.0064),
     wanSecondUsd: { "720p": num("COST_WAN_720P_SECOND_USD", 0.08), "1080p": num("COST_WAN_1080P_SECOND_USD", 0.16) } as Record<string, number>,
     klingSecondUsd: { "720p": num("COST_KLING_720P_SECOND_USD", 0.143), "1080p": num("COST_KLING_1080P_SECOND_USD", 0.214) } as Record<string, number>,
+    /** Kling 4.5 Preview: 480p draft, native 1080p (also the draft-complete price). */
+    kling45SecondUsd: { "480p": num("COST_KLING45_480P_SECOND_USD", 0.06), "1080p": num("COST_KLING45_1080P_SECOND_USD", 0.224) } as Record<string, number>,
     seedanceSecondUsd: { "720p": num("COST_SEEDANCE_720P_SECOND_USD", 0.3), "1080p": num("COST_SEEDANCE_1080P_SECOND_USD", 0.744) } as Record<string, number>,
+    /** Text-to-speech, one dialogue line (Gemini 3.1 Flash TTS quoted about 0.0026). */
+    ttsLineUsd: num("COST_TTS_LINE_USD", 0.003),
+    /** ElevenLabs Music v2.5, per second (30 s quoted 0.089 on 2026-12-21). */
+    musicSecondUsd: num("COST_MUSIC_SECOND_USD", 0.003),
     /** Asset-library image: Seedream text-to-image by default, GPT Image 2.5 Flare if switched back. */
     libraryImageUsd: num("COST_LIBRARY_IMAGE_USD", ATLAS_LIBRARY_PRICE_USD),
     /** What one credit sells for when topped up. */
@@ -48,27 +55,31 @@ export function costSettings() {
 export type ProviderUsage =
   | { kind: "image"; model: string; images: number; inputImages: number }
   | { kind: "video"; model: string; seconds: number; resolution: string }
-  | { kind: "library"; model: string; images: number };
+  | { kind: "library"; model: string; images: number }
+  | { kind: "audio"; model: string; lines: number }
+  | { kind: "music"; model: string; seconds: number };
 
 export function estimateUsd(u: ProviderUsage): number {
   const s = costSettings();
   if (u.kind === "image") return u.images * s.seedreamImageUsd + u.inputImages * s.seedreamInputImageUsd;
   if (u.kind === "video") {
-    const table = u.model.includes("kling") ? s.klingSecondUsd : u.model.includes("seedance") ? s.seedanceSecondUsd : s.wanSecondUsd;
+    const table = u.model.includes("kling-v4.5") ? s.kling45SecondUsd : u.model.includes("kling") ? s.klingSecondUsd : u.model.includes("seedance") ? s.seedanceSecondUsd : s.wanSecondUsd;
     return u.seconds * (table[u.resolution] ?? table["1080p"]);
   }
+  if (u.kind === "audio") return u.lines * s.ttsLineUsd;
+  if (u.kind === "music") return u.seconds * s.musicSecondUsd;
   return u.images * s.libraryImageUsd;
 }
 
 /** Best effort: a failure to record must never fail a generation. */
 export function recordProviderUsage(u: ProviderUsage): void {
-  const units = u.kind === "video" ? u.seconds : u.images;
+  const units = u.kind === "video" || u.kind === "music" ? u.seconds : u.kind === "audio" ? u.lines : u.images;
   db.insert(providerCosts).values({
     provider: "atlascloud",
     model: u.model,
     kind: u.kind,
     units,
-    unit: u.kind === "video" ? "second" : "image",
+    unit: u.kind === "video" || u.kind === "music" ? "second" : u.kind === "audio" ? "line" : "image",
     inputImages: u.kind === "image" ? u.inputImages : 0,
     detail: u.kind === "video" ? u.resolution : null,
     costUsd: Number(estimateUsd(u).toFixed(6)),
@@ -134,6 +145,10 @@ export function unitEconomics() {
       row("影片 Kling 4.0 1080p 5 秒", 5 * VIDEO_MODELS.kling.perSecond["1080p"], 5 * s.klingSecondUsd["1080p"]),
       row("影片 Seedance 2.5 720p 5 秒", 5 * VIDEO_MODELS.seedance.perSecond["720p"], 5 * s.seedanceSecondUsd["720p"]),
       row("影片 Seedance 2.5 1080p 5 秒", 5 * VIDEO_MODELS.seedance.perSecond["1080p"], 5 * s.seedanceSecondUsd["1080p"]),
+      row("漫劇長鏡頭草稿 Kling 4.5 480p 30 秒", 30 * KLING45.draftPerSecond, 30 * s.kling45SecondUsd["480p"]),
+      row("漫劇草稿轉 1080p 30 秒", 30 * KLING45.finalPerSecond, 30 * s.kling45SecondUsd["1080p"]),
+      row("配音 1 句（漫劇台詞／UGC 旁白）", DRAMA_VOICE_COST, s.ttsLineUsd),
+      row("UGC 配樂 1 支（最長 40 秒）", UGC_FINISH_COST.music, 40 * s.musicSecondUsd, "片長 30 秒的片約 31 秒"),
     ],
     freebies: {
       signupCredits: SIGNUP_CREDITS,

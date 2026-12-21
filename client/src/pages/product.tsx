@@ -115,7 +115,11 @@ export default function ProductPage() {
   const [extra, setExtra] = useState("");
   const [ratioId, setRatioId] = useState<ImageRatioId>("3:4");
   const [watermark, setWatermark] = useState(true);
-  const [count, setCount] = useState(4);
+  // ?count=6：從 UGC 完片頁過來做電商詳情頁六張套圖
+  const [count, setCount] = useState(() => {
+    const n = Number(new URLSearchParams(window.location.search).get("count"));
+    return Number.isInteger(n) && n >= MIN_SHOTS && n <= MAX_SHOTS ? n : 4;
+  });
   const [plan, setPlan] = useState<Plan | null>(null);
   const [batchId, setBatchId] = useState("");
   const [preview, setPreview] = useState("");

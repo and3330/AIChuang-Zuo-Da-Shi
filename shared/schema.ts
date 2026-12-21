@@ -334,7 +334,8 @@ export type StoryScene = {
 };
 
 /** One locked asset: S1… characters, P1… props, L1… locations. `lock` is a keyword stack. */
-export type DramaLock = { id: string; name: string; lock: string };
+/** A locked asset. Characters (S…) may carry a TTS voice id (shared/dramaVoices.ts). */
+export type DramaLock = { id: string; name: string; lock: string; voice?: string };
 
 export type DramaScene = {
   id: string;
@@ -395,7 +396,16 @@ export type DramaScene = {
   videoStatus?: "pending" | "generating" | "completed" | "failed";
   videoError?: string;
   videoDuration?: number;
-  videoResolution?: "720p" | "1080p";
+  /** "draft" = Kling 4.5 long-take 480p draft (no audio); `videoDraftId` finishes it to 1080p. */
+  videoResolution?: "720p" | "1080p" | "draft";
+  videoDraftId?: string;
+  /** Voiced dialogue (TTS). `dialogueAudioText`/`dialogueAudioVoice` record what was voiced, so an
+   *  edited line or a changed voice is voiced again. Mixed over the clip when the episode is compiled. */
+  dialogueAudioUrl?: string;
+  dialogueAudioText?: string;
+  dialogueAudioVoice?: string;
+  /** Short delivery hint for the voice, e.g. 壓低聲音、哽咽 (written by the script AI). */
+  dialogueEmotion?: string;
 };
 
 // ─── Drama Studio ─────────────────────────────────────────────────────────────
@@ -540,7 +550,7 @@ export const insertDramaEpisodeSchema = z.object({
     imageStatus: z.enum(["pending", "generating", "completed", "failed"]).default("pending"),
     videoStatus: z.enum(["pending", "generating", "completed", "failed"]).optional(),
     videoDuration: z.number().optional().default(5),
-    videoResolution: z.enum(["720p", "1080p"]).optional().default("720p"),
+    videoResolution: z.enum(["720p", "1080p", "draft"]).optional().default("720p"),
     chainModeOverride: z.enum(["on", "off", "inherit"]).optional(),
     chainRefSource: z.enum(["auto", "prevLast", "prevFirst", "prevMain", "custom"]).optional(),
     chainRefCustomUrl: z.string().optional(),
