@@ -854,3 +854,38 @@ export const userFollows = pgTable("user_follows", {
 }));
 
 export type ShowcasePost = typeof showcasePosts.$inferSelect;
+
+/**
+ * 活動掃碼領點數：管理員建立活動，產生 QR Code（網址 /claim/<code>）。
+ * 使用者掃碼登入後領取，每個帳號每個活動只能領一次，領完份數或過期就停。
+ */
+export const claimCampaigns = pgTable("claim_campaigns", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  /** 印在 QR Code 裡的代碼（隨機、不可猜）。 */
+  code: text("code").notNull().unique(),
+  name: text("name").notNull(),
+  /** 每人領到的積分。 */
+  credits: integer("credits").notNull(),
+  /** 總共可以領幾份。 */
+  maxClaims: integer("max_claims").notNull(),
+  claimedCount: integer("claimed_count").notNull().default(0),
+  /** 只限已認證 Email 或用 Google 登入的帳號，擋一人開很多帳號洗點數。 */
+  requireVerified: boolean("require_verified").notNull().default(true),
+  expiresAt: timestamp("expires_at"),
+  active: boolean("active").notNull().default(true),
+  createdBy: varchar("created_by"),
+  createdAt: timestamp("created_at").defaultNow(),
+});
+
+export const claimRedemptions = pgTable("claim_redemptions", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  campaignId: varchar("campaign_id").notNull().references(() => claimCampaigns.id),
+  userId: varchar("user_id").notNull().references(() => users.id),
+  credits: integer("credits").notNull(),
+  createdAt: timestamp("created_at").defaultNow(),
+}, (t) => ({
+  once: uniqueIndex("claim_redemptions_once").on(t.campaignId, t.userId),
+}));
+
+export type ClaimCampaign = typeof claimCampaigns.$inferSelect;
+export type ClaimRedemption = typeof claimRedemptions.$inferSelect;

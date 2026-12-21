@@ -34,6 +34,8 @@ import { registerVaultRoutes } from "./vault";
 import { registerShowcaseRoutes } from "./showcase";
 import { registerCostRoutes, recordProviderUsage } from "./costs";
 import { registerSubscriptionRoutes } from "./subscriptions";
+import { registerClaimRoutes } from "./claims";
+import { claimStore } from "./claimStore";
 import { setAtlasUsageListener, atlasGenerateSpeech, atlasFinishKlingDraft, atlasGenerateSoundFx } from "./atlasProvider";
 import { partnerStore, embedWalletAccount, createPartnerImageIngestor, createPartnerUploadStore } from "./partnerStore";
 import { atlasSizeDimensions } from "./atlasProvider";
@@ -292,6 +294,8 @@ Sitemap: ${CANONICAL_URL}/sitemap.xml`;
 
       const hashedPassword = await bcrypt.hash(validatedData.password, 10);
       const user = await storage.createUser({ username: validatedData.username, email: validatedData.email, password: hashedPassword });
+      // 註冊時已輸入信箱驗證碼，等於信箱已認證（活動領點數等功能會看這個欄位）。
+      await storage.updateUserProfile(user.id, { emailVerifiedAt: new Date() });
 
       const adminEmails = (process.env.ADMIN_EMAILS || "").split(",").map(e => e.trim().toLowerCase()).filter(Boolean);
       if (adminEmails.includes(validatedData.email.toLowerCase())) {
@@ -1970,6 +1974,9 @@ Sitemap: ${CANONICAL_URL}/sitemap.xml`;
   }
 
   // ===== ADMIN ROUTES =====
+
+  // 活動掃碼領點數（server/claims.ts）：/api/claim/:code 給使用者，/api/admin/claims 給後台。
+  registerClaimRoutes(app, { store: claimStore, getUser: (id) => storage.getUser(id), requireAuth, requireAdmin });
 
   app.get("/api/admin/users", requireAuth, requireAdmin, async (req, res) => {
     try {
