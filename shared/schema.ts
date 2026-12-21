@@ -37,6 +37,16 @@ export const users = pgTable("users", {
   emailVerifiedAt: timestamp("email_verified_at"),
   /** When the first-login tour was finished or skipped. */
   onboardedAt: timestamp("onboarded_at"),
+  /** Monthly plan (SUBSCRIPTION_PLANS in shared/pricing.ts), billed by Stripe. Null = no plan. */
+  subscriptionPlan: text("subscription_plan"),
+  /** Stripe subscription status: active, past_due, canceled … */
+  subscriptionStatus: text("subscription_status"),
+  stripeCustomerId: text("stripe_customer_id"),
+  stripeSubscriptionId: text("stripe_subscription_id"),
+  /** End of the paid period (next renewal, or the end when cancelling). */
+  subscriptionRenewsAt: timestamp("subscription_renews_at"),
+  /** Cancelled by the user: runs to subscriptionRenewsAt, then stops. */
+  subscriptionCancelAtPeriodEnd: boolean("subscription_cancel_at_period_end").default(false),
   createdAt: timestamp("created_at").defaultNow(),
 });
 

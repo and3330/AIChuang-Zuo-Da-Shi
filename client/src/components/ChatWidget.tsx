@@ -1,4 +1,5 @@
 import { tr } from "@/lib/i18n";
+import { VIDEO_COST_PER_SECOND } from "@shared/pricing";
 import { useState, useRef, useEffect, useCallback } from "react";
 import { useUser } from "@/hooks/use-user";
 import { apiRequest } from "@/lib/queryClient";
@@ -26,7 +27,7 @@ const FAQ_DATA: { keywords: string[]; answer: string }[] = [
   },
   {
     keywords: ["價格", "費用", "多少錢", "收費", "計費", "price", "pricing", "cost", "how much", "fee"],
-    answer: tr("圖片生成：5 積分/張（去除浮水印 +1 積分）。\n影片生成：依解析度計算，720P 8 積分/秒，1080P 15 積分/秒，時長 4-12 秒可選。"),
+    answer: tr("圖片生成：5 積分/張（去除浮水印 +1 積分）。\n影片生成：依解析度計算，720P {0} 積分/秒，1080P {1} 積分/秒，時長 4-12 秒可選。", { 0: VIDEO_COST_PER_SECOND["720p"], 1: VIDEO_COST_PER_SECOND["1080p"] }),
   },
   {
     keywords: ["儲值", "充值", "加值", "購買", "付款", "支付", "top up", "top-up", "buy", "purchase", "pay", "payment"],

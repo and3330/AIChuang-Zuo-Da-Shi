@@ -1,7 +1,7 @@
 import { tr } from "@/lib/i18n";
 import { sendMetaEvent, trackPaymentConfirmed, trackPurchase } from "@/lib/metaPixel";
 import { useEffect, useState } from "react";
-import { useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "wouter";
 import { apiRequest } from "@/lib/queryClient";
 import { useUser } from "@/hooks/use-user";
@@ -9,7 +9,7 @@ import { useToast } from "@/hooks/use-toast";
 import { useSeo } from "@/hooks/use-seo";
 import { NavigationHeader } from "@/components/AppNav";
 import { hasGoldAccess } from "@/lib/zone";
-import { GOLD_MEMBERSHIP, IMAGE_COST, MEMBERSHIP, MIN_TOPUP, SIGNUP_CREDITS, TOPUP_PACKS, TRIAL, topupCredits } from "@shared/pricing";
+import { GOLD_MEMBERSHIP, IMAGE_COST, MEMBERSHIP, MIN_TOPUP, SIGNUP_CREDITS, SUBSCRIPTION_PLANS, TOPUP_PACKS, TRIAL, topupCredits } from "@shared/pricing";
 import { goldApplicationDone } from "@shared/safety";
 import { PaymentPicker, usePaymentProvider } from "@/components/PaymentPicker";
 
@@ -21,6 +21,7 @@ import { PaymentPicker, usePaymentProvider } from "@/components/PaymentPicker";
 //   3. 正式會員，而且已經在帳戶設定完成黃金會員申請（goldApplicationDone：Email 認證、真實姓名、同意條款）
 //      才會出現黃金會員（GOLD_MEMBERSHIP）。條款已經在申請時同意過，這裡直接付款。
 // 黃金會員付款成功回來會跳出導覽，告訴使用者從「我的」選單進入黃金專區。
+// 月費方案（SUBSCRIPTION_PLANS，server/subscriptions.ts）每個階段都看得到；訂閱就算會員，只走 Stripe。
 
 type Kind = "trial" | "membership" | "topup" | "gold";
 const POPULAR_PACK = 500;
@@ -36,6 +37,87 @@ function errorText(e: unknown): string {
 
 const images = (credits: number) => Math.floor(credits / IMAGE_COST);
 const bonusPercent = (twd: number, credits: number) => Math.round((credits / twd - 1) * 100);
+
+type SubInfo = { current: null | { plan: string; status: string; renewsAt: string | null; cancelAtPeriodEnd: boolean } };
+const POPULAR_PLAN = "creator";
+
+function SubscriptionPlans() {
+  const { toast } = useToast();
+  const queryClient = useQueryClient();
+  const { data } = useQuery<SubInfo>({ queryKey: ["/api/subscription"] });
+  const [busy, setBusy] = useState("");
+  const current = data?.current ?? null;
+  const currentPlan = SUBSCRIPTION_PLANS.find(p => p.id === current?.plan);
+  const renews = current?.renewsAt ? new Date(current.renewsAt).toLocaleDateString() : "";
+
+  const subscribe = async (plan: string) => {
+    setBusy(plan);
+    try {
+      const data = await (await apiRequest("POST", "/api/subscription/checkout", { plan })).json();
+      if (!data.url) throw new Error(tr("無法建立付款頁面"));
+      sendMetaEvent("InitiateCheckout");
+      window.location.href = data.url;
+    } catch (e) {
+      toast({ title: tr("無法前往付款"), description: errorText(e), variant: "destructive" });
+      setBusy("");
+    }
+  };
+  const setCancel = async (cancel: boolean) => {
+    if (cancel && !window.confirm(tr("確定取消月費？這一期已付的積分照常可用，到期後不再扣款。"))) return;
+    setBusy(cancel ? "cancel" : "resume");
+    try {
+      await apiRequest("POST", cancel ? "/api/subscription/cancel" : "/api/subscription/resume", {});
+      await queryClient.invalidateQueries({ queryKey: ["/api/subscription"] });
+      toast({ title: cancel ? tr("已取消月費，到期後停止") : tr("已恢復月費") });
+    } catch (e) {
+      toast({ title: tr("操作失敗"), description: errorText(e), variant: "destructive" });
+    } finally { setBusy(""); }
+  };
+
+  return (
+    <section className="bg-white border border-indigo-100 rounded-3xl p-5 md:p-6" data-testid="store-subscription">
+      <h2 className="flex items-center gap-2.5 text-base font-bold text-slate-900 mb-1">
+        <span className="w-8 h-8 rounded-xl bg-brand-soft text-indigo-600 flex items-center justify-center text-sm"><i className="fas fa-rotate" /></span>
+        {tr("月費方案")}
+      </h2>
+      <p className="text-xs text-slate-500 mb-4">{tr("每月自動扣款、每月送積分，積分不會過期。訂閱就算會員，可隨時取消。")}</p>
+      {current && currentPlan && (
+        <div className="mb-4 rounded-2xl bg-indigo-50 border border-indigo-200 p-4 flex items-center justify-between gap-3 flex-wrap" data-testid="subscription-current">
+          <p className="text-sm text-slate-700">
+            {tr("目前方案：{0}（每月 {1} 積分）", { 0: tr(currentPlan.name), 1: currentPlan.credits })}
+            {renews && <span className="block text-xs text-slate-500 mt-0.5">{current.cancelAtPeriodEnd ? tr("已取消，{0} 到期後停止", { 0: renews }) : current.status === "past_due" ? tr("扣款失敗，請到 Stripe 更新付款方式") : tr("下次扣款：{0}", { 0: renews })}</span>}
+          </p>
+          <button onClick={() => setCancel(!current.cancelAtPeriodEnd)} disabled={!!busy}
+            className="h-10 px-4 rounded-full border border-slate-300 text-sm text-slate-700 disabled:opacity-50" data-testid="button-subscription-toggle">
+            {current.cancelAtPeriodEnd ? tr("恢復月費") : tr("取消月費")}
+          </button>
+        </div>
+      )}
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+        {SUBSCRIPTION_PLANS.map(p => {
+          const mine = current?.plan === p.id;
+          return (
+            <div key={p.id} className={`relative rounded-3xl border-2 p-5 flex flex-col ${p.id === POPULAR_PLAN ? "border-indigo-400 bg-brand-soft" : "border-slate-200"}`} data-testid={`plan-${p.id}`}>
+              {p.id === POPULAR_PLAN && <span className="absolute -top-3 left-5 px-3 py-1 rounded-full bg-fuchsia-500 text-white text-[11px] font-bold">{tr("最多人選")}</span>}
+              <p className="text-xs font-semibold text-indigo-600">{tr(p.name)}</p>
+              <p className="mt-1 text-3xl font-bold text-slate-900">NT${p.twd.toLocaleString()}<span className="text-sm font-normal text-slate-500">{tr("／月")}</span></p>
+              <ul className="mt-3 space-y-1.5 text-sm text-slate-600 flex-1">
+                <li><i className="fas fa-check text-emerald-500 mr-2" />{tr("每月 {0} 積分（加贈 {1}%）", { 0: p.credits.toLocaleString(), 1: bonusPercent(p.twd, p.credits) })}</li>
+                <li><i className="fas fa-check text-emerald-500 mr-2" />{tr("約 {0} 張圖", { 0: images(p.credits) })}</li>
+                <li><i className="fas fa-check text-emerald-500 mr-2" />{tr("隨時取消，已付的這期照用")}</li>
+              </ul>
+              <button onClick={() => subscribe(p.id)} disabled={!!busy || !!current}
+                className={`mt-4 h-12 rounded-full text-sm font-semibold disabled:opacity-50 ${p.id === POPULAR_PLAN ? "bg-indigo-600 text-white shadow-glow" : "border-2 border-indigo-200 text-indigo-700"}`} data-testid={`button-plan-${p.id}`}>
+                {mine ? tr("目前方案") : busy === p.id ? tr("前往付款中…") : tr("訂閱 NT${0}／月", { 0: p.twd.toLocaleString() })}
+              </button>
+            </div>
+          );
+        })}
+      </div>
+      <p className="text-[11px] text-slate-500 mt-3">{tr("月費用信用卡經 Stripe 每月扣款。要換方案，請先取消，到期後再訂新的。")}</p>
+    </section>
+  );
+}
 
 export default function StorePage() {
   const { user } = useUser();
@@ -80,6 +162,23 @@ export default function StorePage() {
           toast({ title: tr("付款確認中"), description: tr("{0}。請稍後重新整理頁面。", { 0: errorText(e) }), variant: "destructive" });
         }
       })();
+    } else if (params.get("subscription") === "success" && sessionId) {
+      window.history.replaceState({}, "", "/store");
+      (async () => {
+        try {
+          const data = await (await apiRequest("POST", "/api/subscription/verify", { sessionId })).json();
+          if (data.success) trackPaymentConfirmed(sessionId);
+          await queryClient.invalidateQueries({ queryKey: ["/api/auth/me"] });
+          queryClient.invalidateQueries({ queryKey: ["/api/subscription"] });
+          queryClient.invalidateQueries({ queryKey: ["/api/credits/transactions"] });
+          toast({ title: tr("月費已開通"), description: data.credits ? tr("{0} 積分已加入帳戶。", { 0: data.credits }) : tr("積分稍後到帳。") });
+        } catch (e) {
+          toast({ title: tr("付款確認中"), description: tr("{0}。請稍後重新整理頁面。", { 0: errorText(e) }), variant: "destructive" });
+        }
+      })();
+    } else if (params.get("subscription") === "cancelled") {
+      toast({ title: tr("付款已取消"), description: tr("沒有扣款，隨時可以再試一次。") });
+      window.history.replaceState({}, "", "/store");
     } else if (payment === "cancelled") {
       toast({ title: tr("付款已取消"), description: tr("沒有扣款，隨時可以再試一次。") });
       window.history.replaceState({}, "", "/store");
@@ -137,6 +236,8 @@ export default function StorePage() {
           </div>
         </section>
 
+        <SubscriptionPlans />
+
         <PaymentPicker {...pay} className="bg-white border border-slate-200 rounded-3xl p-4" />
 
         {/* 階段一：還不是會員 */}
@@ -167,7 +268,7 @@ export default function StorePage() {
                   <li><i className="fas fa-check text-emerald-500 mr-2" /><b className="text-slate-900">{MEMBERSHIP.credits}</b> {tr("積分（約 {0} 張圖）", { 0: images(MEMBERSHIP.credits) })}</li>
                   <li><i className="fas fa-check text-emerald-500 mr-2" />{tr("每張圖比小試身手便宜 {0}%", { 0: Math.round((1 - (MEMBERSHIP.priceUsd / MEMBERSHIP.credits) / (TRIAL.priceUsd / TRIAL.credits)) * 100) })}</li>
                   <li><i className="fas fa-check text-emerald-500 mr-2" />{tr("開通後可加購儲值包，金額越大加贈越多")}</li>
-                  <li><i className="fas fa-check text-emerald-500 mr-2" />{tr("只付一次，沒有月費，不會自動續扣")}</li>
+                  <li><i className="fas fa-check text-emerald-500 mr-2" />{tr("只付一次，不會自動續扣")}</li>
                 </ul>
                 <button onClick={() => checkout("membership")} disabled={!!paying}
                   className="mt-4 h-12 rounded-full bg-indigo-600 text-white text-sm font-semibold shadow-glow disabled:opacity-50" data-testid="button-membership">
@@ -240,7 +341,7 @@ export default function StorePage() {
                 <ul className="mt-2 space-y-1 text-sm text-slate-600">
                   <li><i className="fas fa-check text-emerald-500 mr-2" />{tr("立即獲得")} <b className="text-slate-900">{GOLD_MEMBERSHIP.credits}</b> {tr("積分")}</li>
                   <li><i className="fas fa-check text-emerald-500 mr-2" />{tr("專屬黃金專區：圖片、影片、寫真與專屬素材圖庫")}</li>
-                  <li><i className="fas fa-check text-emerald-500 mr-2" />{tr("只付一次，沒有月費，不會自動續扣")}</li>
+                  <li><i className="fas fa-check text-emerald-500 mr-2" />{tr("只付一次，不會自動續扣")}</li>
                 </ul>
               </div>
               <button onClick={() => checkout("gold")} disabled={!!paying}

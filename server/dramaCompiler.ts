@@ -81,6 +81,8 @@ export interface CompileScene {
   dialogue?: string;
   /** Optional voiced line (TTS) mixed over the clip, starting just after the clip begins. */
   dialogueAudioUrl?: string;
+  /** Generated ambience/effects for a silent clip (Kling); laid in as the clip's own sound. */
+  sfxUrl?: string;
 }
 
 export interface CompileEpisodeOpts {
@@ -462,7 +464,21 @@ export async function compileEpisode(
     const audioFlags: boolean[] = [];
     const durations: number[] = [];
     for (let i = 0; i < videoPaths.length; i++) {
-      const own = await hasAudioStream(videoPaths[i]);
+      let own = await hasAudioStream(videoPaths[i]);
+      const sfxUrl = opts.scenes[i].sfxUrl;
+      if (!own && sfxUrl) {
+        try {
+          const sfxPath = path.join(workDir, `sfx_${String(i).padStart(3, "0")}.audio`);
+          await downloadVideo(sfxUrl, sfxPath);
+          const withSfx = path.join(workDir, `scene_${String(i).padStart(3, "0")}_sfx.mp4`);
+          await execFileAsync("ffmpeg", ["-y", "-hide_banner", "-loglevel", "error", "-i", videoPaths[i], "-i", sfxPath,
+            "-map", "0:v", "-map", "1:a", "-c:v", "copy", "-c:a", "aac", "-b:a", "192k", "-shortest", withSfx], { timeout: 120_000 });
+          videoPaths[i] = withSfx;
+          own = await hasAudioStream(withSfx);
+        } catch (e: any) {
+          console.warn(`[DramaCompiler] scene ${i + 1} sound fx skipped: ${e?.message?.slice(0, 120)}`);
+        }
+      }
       const voiceUrl = opts.scenes[i].dialogueAudioUrl;
       if (voiceUrl) {
         try {

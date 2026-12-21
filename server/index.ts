@@ -4,6 +4,7 @@ import connectPgSimple from "connect-pg-simple";
 import { registerRoutes } from "./routes";
 import { setupVite, serveStatic, log } from "./vite";
 import { storage } from "./storage";
+import { agentSiteBridge } from "./agentSiteBridge";
 // Telegram bot disabled — was causing 409 polling conflicts when prod and
 // dev both polled the same bot token. Re-enable by restoring this import
 // and the startTelegramBot() call in server.listen below.
@@ -18,6 +19,9 @@ app.use(express.json());
 app.use(express.urlencoded({ extended: false }));
 
 const PgSession = connectPgSimple(session);
+
+// MCP → website loopback (server/agentSiteBridge.ts): must run before express-session.
+app.use(agentSiteBridge);
 
 app.use(session({
   store: new PgSession({

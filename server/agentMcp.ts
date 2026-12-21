@@ -22,6 +22,12 @@
  *     are capped per call by MCP_MAX_CREDITS_PER_CALL. NSFW is always off.
  *   - Characters and scenes are only the token account's own; library assets
  *     marked adult are never listed or usable here.
+ *
+ * UGC short videos and 漫劇 (server/agentMcpStudio.ts) call the website's own
+ * routes as the token's account through a loopback bridge (server/agentSiteBridge.ts),
+ * so the website's prices, refunds and checks apply. Paid steps ask the route's
+ * price first (quoteOnly) and stop when it is over max_credits or the per-call cap.
+ * Finished UGC films stay "awaiting review": nothing is posted or advertised.
  */
 
 import type { Express, Request, Response } from "express";
@@ -30,6 +36,7 @@ import { z } from "zod";
 import { PARTNER_PRICING, PARTNER_TOKEN_PREFIX } from "./partnerApi";
 import { PHOTO_LOOKS, POSES } from "@shared/photosetOptions";
 import { IMAGE_RATIOS, IMAGE_TIERS } from "@shared/imageSizes";
+import { STUDIO_INSTRUCTIONS, STUDIO_TOOLS, STUDIO_TOOL_NAMES, callStudioTool, type StudioDeps } from "./agentMcpStudio";
 
 /* ───────────────────────── types ───────────────────────── */
 
@@ -55,6 +62,12 @@ export type AgentMcpDeps = {
   writeText(prompt: string, imageUrls: string[]): Promise<string>;
   maxCreditsPerCall: number;
   now?: () => number;
+  /** Calls a website route (allow-listed) as this account. Without it the UGC and drama tools are not offered. */
+  site?(userId: string, req: { method: "GET" | "POST" | "PATCH"; path: string; body?: unknown }): Promise<{ status: number; body: any }>;
+  /** Copies a public https image to our CDN (SSRF-guarded). Returns the CDN URL. */
+  importImage?(userId: string, url: string): Promise<string>;
+  /** server/dramaWriter scriptToScenes. */
+  scriptToScenes?(script: any, episodeNumber: number): any[];
 };
 
 export const MCP_PATH = "/api/mcp";
@@ -154,7 +167,7 @@ const sourceProps = {
   request_id: S.str("自訂的請求代號（8–100 字元）。網路中斷重送時帶同一個，不會重複扣款。"),
 };
 
-export const MCP_TOOLS = [
+const BASE_MCP_TOOLS = [
   {
     name: "list_characters",
     title: "列出角色",
@@ -287,6 +300,13 @@ export const MCP_TOOLS = [
   },
 ] as const;
 
+export const MCP_TOOLS = [...BASE_MCP_TOOLS, ...STUDIO_TOOLS];
+const studioReady = (deps: AgentMcpDeps) => !!(deps.site && deps.importImage && deps.scriptToScenes);
+/** Tools this server offers (UGC and drama only when the site bridge is wired). */
+export function toolsFor(deps: AgentMcpDeps) {
+  return studioReady(deps) ? MCP_TOOLS : [...BASE_MCP_TOOLS];
+}
+
 const SERVER_INSTRUCTIONS = `AI 創意工坊的生成工具。一般流程：
 1. list_characters／search_library 找人物，search_library library=costume 找服裝，list_scenes 找背景，list_options 看姿勢與風格。
 2. quote 報價，確認在預算內。
@@ -380,6 +400,10 @@ function checkBudget(deps: AgentMcpDeps, cost: number, max: number) {
 }
 
 export async function callTool(deps: AgentMcpDeps, ctx: Ctx, name: string, args: unknown): Promise<unknown> {
+  if (STUDIO_TOOL_NAMES.has(name)) {
+    if (!studioReady(deps)) throw new McpToolError("unavailable", "這個伺服器沒有開放 UGC 與漫劇工具。");
+    return callStudioTool(deps as StudioDeps, ctx, name, args, McpToolError);
+  }
   switch (name) {
     case "list_characters": {
       parse(empty, args);
@@ -545,17 +569,17 @@ export async function handleRpc(deps: AgentMcpDeps, ctx: Ctx, msg: RpcMessage): 
         protocolVersion: PROTOCOL_VERSIONS.includes(asked) ? asked : PROTOCOL_VERSIONS[0],
         capabilities: { tools: { listChanged: false } },
         serverInfo: MCP_SERVER_INFO,
-        instructions: SERVER_INSTRUCTIONS,
+        instructions: SERVER_INSTRUCTIONS + (studioReady(deps) ? STUDIO_INSTRUCTIONS : ""),
       });
     }
     case "ping":
       return rpcResult(msg.id, {});
     case "tools/list":
-      return rpcResult(msg.id, { tools: MCP_TOOLS });
+      return rpcResult(msg.id, { tools: toolsFor(deps) });
     case "tools/call": {
       const name = msg.params?.name;
       if (typeof name !== "string") return rpcError(msg.id, -32602, "Invalid params: name is required");
-      if (!MCP_TOOLS.some(t => t.name === name)) return rpcError(msg.id, -32602, `Unknown tool: ${name}`);
+      if (!toolsFor(deps).some(t => t.name === name)) return rpcError(msg.id, -32602, `Unknown tool: ${name}`);
       try {
         return rpcResult(msg.id, toolResult(await callTool(deps, ctx, name, msg.params?.arguments)));
       } catch (e) {

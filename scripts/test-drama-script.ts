@@ -29,18 +29,19 @@ assert.deepEqual(s.scenes[1].locks?.map(l => l.id), ["S2", "S1", "G1", "L1"]);
 assert.equal(s.scenes[1].dialogueEmotion, "驚訝");
 assert.equal(s.scenes[0].dialogueEmotion, undefined, "no emotion without a line");
 // 聲線：合法的保留，不合法的猜（男性 → 男聲）
-assert.equal(s.assets.find(a => a.id === "S1")?.voice, "Kore");
+// 舊的 Gemini 聲線換成同性別的 ElevenLabs 聲線
+assert.equal(s.assets.find(a => a.id === "S1")?.voice, "River");
 const v2 = s.assets.find(a => a.id === "S2")?.voice;
-assert.ok(isDramaVoice(v2) && ["Puck", "Charon"].includes(v2!), `guessed male voice, got ${v2}`);
+assert.ok(isDramaVoice(v2) && ["Charlie", "Brian"].includes(v2!), `guessed male voice, got ${v2}`);
 
 // 沒有角色圖對應時沿用模型給的旗標
 const loose = parseDramaScript({ ...raw, scenes: [{ ...raw.scenes[2], useCharA: true }] }, 1);
 assert.equal(loose.scenes[0].useCharA, true);
 
 // 系列沿用：模型漏了 G1 與聲線，從前幾集補回
-const series = [{ id: "G1", name: "畫風", lock: "日系動畫" }, { id: "S1", name: "小雨", lock: "女子", voice: "Aoede" }];
+const series = [{ id: "G1", name: "畫風", lock: "日系動畫" }, { id: "S1", name: "小雨", lock: "女子", voice: "Jessica" }];
 const s2 = parseDramaScript({ intent: "鉤子｜x", assets: [{ id: "S1", name: "小雨", lock: "女子" }], scenes: [{ description: "a", assetIds: ["S1"] }] }, 1, series, { castMapped: true });
-assert.equal(s2.assets.find(a => a.id === "S1")?.voice, "Aoede");
+assert.equal(s2.assets.find(a => a.id === "S1")?.voice, "Jessica");
 assert.ok(s2.scenes[0].locks?.some(l => l.id === "G1"));
 
 // 自檢提醒

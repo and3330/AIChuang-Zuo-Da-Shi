@@ -2,7 +2,7 @@ import { tr } from "@/lib/i18n";
 import { EnhancePromptButton, type EnhanceKind } from "@/components/EnhancePromptButton";
 import { IMAGE_COST } from "@shared/pricing";
 import { DRAMA_SECONDS, DIALOGUE_MAX_CHARS, dialogueChars, dialogueSeconds, dramaSceneSeconds, dramaVideoCost, dramaFinishCost, type DramaQuality } from "@shared/dramaMotion";
-import { DRAMA_VOICES, DRAMA_VOICE_COST, needsDramaVoice } from "@shared/dramaVoices";
+import { PICKABLE_VOICES, DRAMA_VOICE_COST, needsDramaVoice, upgradeVoice } from "@shared/dramaVoices";
 import { VaultPicker } from "@/components/VaultPicker";
 import { useState, useRef, useCallback, useEffect } from "react";
 import { Link } from "wouter";
@@ -2079,11 +2079,29 @@ function EpisodeView({
     },
     onError: (e: any) => toast({ title: tr("配音失敗"), description: e.message, variant: "destructive" }),
   });
-  /** Save → voice the new lines → compile. Voicing failures still compile (those lines keep subtitles only). */
-  const compileWithVoice = (cb?: { onSuccess?: () => void; onError?: () => void }) => {
+  // 無聲片段補音效：Kling 做的動畫沒有聲音，剪接前用 AI 看畫面補環境音與動作音效（有聲音的幕會跳過）
+  const sfxMutation = useMutation({
+    mutationFn: () => apiRequest("POST", `/api/drama/episodes/${episodeId}/sound-fx`, { wait: true }).then(r => r.json()),
+    onSuccess: (data: any) => {
+      queryClient.invalidateQueries({ queryKey: ["/api/drama/episodes", episodeId] });
+      queryClient.invalidateQueries({ queryKey: ["/api/user"] });
+      if (data?.failed) toast({ title: tr("有 {0} 幕音效沒成功，積分已退回", { 0: data.failed }), variant: "destructive" });
+      else if (data?.scenes) toast({ title: tr("已為 {0} 幕補上音效", { 0: data.scenes }) });
+    },
+    onError: (e: any) => toast({ title: tr("補音效失敗"), description: e.message, variant: "destructive" }),
+  });
+  const quoteSoundFx = async (): Promise<{ creditCost: number; scenes: number }> => {
+    try {
+      const q = await apiRequest("POST", `/api/drama/episodes/${episodeId}/sound-fx`, { quoteOnly: true }).then(r => r.json());
+      return { creditCost: Number(q?.creditCost) || 0, scenes: Number(q?.scenes) || 0 };
+    } catch { return { creditCost: 0, scenes: 0 }; }
+  };
+  /** Save → voice the new lines → (optional) sound for silent clips → compile. Failures still compile. */
+  const compileWithVoice = (cb?: { onSuccess?: () => void; onError?: () => void }, opts: { soundFx?: boolean } = {}) => {
     const compile = () => compileMutation.mutate(compileCrossfadeMs, cb);
+    const sfxThenCompile = () => (opts.soundFx ? sfxMutation.mutate(undefined, { onSettled: compile }) : compile());
     saveScenesMutation.mutate(localScenes, {
-      onSuccess: () => (localScenes.some(needsDramaVoice) ? voiceMutation.mutate(undefined, { onSettled: compile }) : compile()),
+      onSuccess: () => (localScenes.some(needsDramaVoice) ? voiceMutation.mutate(undefined, { onSettled: sfxThenCompile }) : sfxThenCompile()),
       onError: () => cb?.onError?.(),
     });
   };
@@ -2834,19 +2852,21 @@ function EpisodeView({
                 </span>
               </div>
               <DarkButton
-                onClick={() => {
+                onClick={async () => {
+                  const sfx = await quoteSoundFx();
+                  const soundFx = sfx.scenes > 0 && confirm(tr("有 {0} 幕影片沒有聲音（Kling 做的動畫不含聲音）。要用 AI 看畫面補上環境音與動作音效嗎？共 {1} 積分。按「取消」就維持無聲。", { 0: sfx.scenes, 1: sfx.creditCost }));
                   const fadeNote = compileCrossfadeMs > 0
                     ? tr("（含 {0}ms 轉場淡入淡出）", { 0: compileCrossfadeMs })
                     : tr("（硬切）");
                   const voiceNote = unvoicedCount > 0 ? tr("，並先為 {0} 句台詞配音（{1} 積分）", { 0: unvoicedCount, 1: unvoicedCount * DRAMA_VOICE_COST }) : "";
                   if (!confirm(tr("即將剪接合併 {0} 幕影片並燒入字幕{1}{2}，約需 1-3 分鐘。確定？", { 0: serverScenes.length, 1: fadeNote, 2: voiceNote }))) return;
-                  compileWithVoice();
+                  compileWithVoice(undefined, { soundFx });
                 }}
                 disabled={fadeDisabled}
                 style={{ background: "#10b981", borderColor: "#10b981" }}
                 data-testid="btn-compile-episode"
               >
-                {voiceMutation.isPending ? tr("🎙 配音中...") : isCompiling ? tr("⏳ 剪接中...") : episode.compiledVideoUrl ? tr("🎞 重新剪接") : tr("🎞 剪接合併＋配音＋字幕")}
+                {voiceMutation.isPending ? tr("🎙 配音中...") : sfxMutation.isPending ? tr("🔊 補音效中...") : isCompiling ? tr("⏳ 剪接中...") : episode.compiledVideoUrl ? tr("🎞 重新剪接") : tr("🎞 剪接合併＋配音＋字幕")}
               </DarkButton>
             </div>
           );
@@ -3584,10 +3604,10 @@ function EpisodeView({
                     <div className="flex items-center justify-between gap-2">
                       <span className="text-[11px] font-semibold text-indigo-600">{a.id}・{a.name}</span>
                       {a.id.startsWith("S") && (
-                        <select value={a.voice ?? ""} onChange={e => updateVoice(a.id, e.target.value)} aria-label={tr("{0} 的配音聲線", { 0: a.name })}
+                        <select value={a.voice ? upgradeVoice(a.voice, a.lock) : ""} onChange={e => updateVoice(a.id, e.target.value)} aria-label={tr("{0} 的配音聲線", { 0: a.name })}
                           className="text-[11px] border border-[#e2e8f0] rounded-md px-1.5 py-0.5 bg-white" data-testid={`select-voice-${a.id}`}>
                           <option value="">{tr("配音：自動")}</option>
-                          {DRAMA_VOICES.map(v => <option key={v.id} value={v.id}>{tr("配音：{0}", { 0: tr(v.label) })}</option>)}
+                          {PICKABLE_VOICES.map(v => <option key={v.id} value={v.id}>{tr("配音：{0}", { 0: tr(v.label) })}</option>)}
                         </select>
                       )}
                     </div>

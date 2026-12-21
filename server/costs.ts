@@ -17,7 +17,7 @@ import { and, gte, sql } from "drizzle-orm";
 import { db } from "./db";
 import { providerCosts, creditTransactions } from "@shared/schema";
 import { ATLAS_LIBRARY_PRICE_USD } from "./atlasProvider";
-import { FOUR_VIEW_COST, IMAGE_COST, WATERMARK_REMOVAL_COST, VIDEO_COST_PER_SECOND, VIDEO_MODELS, MEMBERSHIP, SIGNUP_CREDITS, KLING45, UGC_FINISH_COST } from "@shared/pricing";
+import { FOUR_VIEW_COST, IMAGE_COST, WATERMARK_REMOVAL_COST, VIDEO_COST_PER_SECOND, VIDEO_MODELS, MEMBERSHIP, SIGNUP_CREDITS, KLING45, UGC_FINISH_COST, soundFxCost } from "@shared/pricing";
 import { DRAMA_VOICE_COST } from "@shared/dramaVoices";
 
 const num = (name: string, fallback: number): number => {
@@ -39,9 +39,11 @@ export function costSettings() {
     kling45SecondUsd: { "480p": num("COST_KLING45_480P_SECOND_USD", 0.06), "1080p": num("COST_KLING45_1080P_SECOND_USD", 0.224) } as Record<string, number>,
     seedanceSecondUsd: { "720p": num("COST_SEEDANCE_720P_SECOND_USD", 0.3), "1080p": num("COST_SEEDANCE_1080P_SECOND_USD", 0.744) } as Record<string, number>,
     /** Text-to-speech, one dialogue line (Gemini 3.1 Flash TTS quoted about 0.0026). */
-    ttsLineUsd: num("COST_TTS_LINE_USD", 0.003),
+    ttsLineUsd: num("COST_TTS_LINE_USD", 0.006), // ElevenLabs v4 一句約 60 字
     /** ElevenLabs Music v2.5, per second (30 s quoted 0.089 on 2026-12-21). */
     musicSecondUsd: num("COST_MUSIC_SECOND_USD", 0.003),
+    // Mirelo SFX 2.0 video-to-audio：US$0.495／30 秒（2026-12 Atlas 報價）
+    sfxSecondUsd: num("COST_SFX_SECOND_USD", 0.0165),
     /** Asset-library image: Seedream text-to-image by default, GPT Image 2.5 Flare if switched back. */
     libraryImageUsd: num("COST_LIBRARY_IMAGE_USD", ATLAS_LIBRARY_PRICE_USD),
     /** What one credit sells for when topped up. */
@@ -57,7 +59,8 @@ export type ProviderUsage =
   | { kind: "video"; model: string; seconds: number; resolution: string }
   | { kind: "library"; model: string; images: number }
   | { kind: "audio"; model: string; lines: number }
-  | { kind: "music"; model: string; seconds: number };
+  | { kind: "music"; model: string; seconds: number }
+  | { kind: "sfx"; model: string; seconds: number };
 
 export function estimateUsd(u: ProviderUsage): number {
   const s = costSettings();
@@ -68,18 +71,19 @@ export function estimateUsd(u: ProviderUsage): number {
   }
   if (u.kind === "audio") return u.lines * s.ttsLineUsd;
   if (u.kind === "music") return u.seconds * s.musicSecondUsd;
+  if (u.kind === "sfx") return u.seconds * s.sfxSecondUsd;
   return u.images * s.libraryImageUsd;
 }
 
 /** Best effort: a failure to record must never fail a generation. */
 export function recordProviderUsage(u: ProviderUsage): void {
-  const units = u.kind === "video" || u.kind === "music" ? u.seconds : u.kind === "audio" ? u.lines : u.images;
+  const units = u.kind === "video" || u.kind === "music" || u.kind === "sfx" ? u.seconds : u.kind === "audio" ? u.lines : u.images;
   db.insert(providerCosts).values({
     provider: "atlascloud",
     model: u.model,
     kind: u.kind,
     units,
-    unit: u.kind === "video" || u.kind === "music" ? "second" : u.kind === "audio" ? "line" : "image",
+    unit: u.kind === "video" || u.kind === "music" || u.kind === "sfx" ? "second" : u.kind === "audio" ? "line" : "image",
     inputImages: u.kind === "image" ? u.inputImages : 0,
     detail: u.kind === "video" ? u.resolution : null,
     costUsd: Number(estimateUsd(u).toFixed(6)),
@@ -149,6 +153,7 @@ export function unitEconomics() {
       row("漫劇草稿轉 1080p 30 秒", 30 * KLING45.finalPerSecond, 30 * s.kling45SecondUsd["1080p"]),
       row("配音 1 句（漫劇台詞／UGC 旁白）", DRAMA_VOICE_COST, s.ttsLineUsd),
       row("UGC 配樂 1 支（最長 40 秒）", UGC_FINISH_COST.music, 40 * s.musicSecondUsd, "片長 30 秒的片約 31 秒"),
+      row("無聲片段補音效 30 秒（Kling 影片）", soundFxCost(30), 30 * s.sfxSecondUsd),
     ],
     freebies: {
       signupCredits: SIGNUP_CREDITS,

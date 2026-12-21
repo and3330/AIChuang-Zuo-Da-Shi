@@ -1,4 +1,4 @@
-import { IMAGE_COST } from "@shared/pricing";
+import { IMAGE_COST, VIDEO_COST_PER_SECOND } from "@shared/pricing";
 import TelegramBot from "node-telegram-bot-api";
 import { atlasGenerateImage, atlasGenerateTextVideo } from "./atlasProvider";
 import { storage } from "./storage";
@@ -196,8 +196,8 @@ export function startTelegramBot() {
       `💰 積分餘額：${freshUser?.credits || 0}\n\n` +
       `📊 計費標準：\n` +
       `• 圖片：${IMAGE_COST} 積分/張\n` +
-      `• 影片 720P：8 積分/秒\n` +
-      `• 影片 1080P：15 積分/秒\n\n` +
+      `• 影片 720P：${VIDEO_COST_PER_SECOND["720p"]} 積分/秒\n` +
+      `• 影片 1080P：${VIDEO_COST_PER_SECOND["1080p"]} 積分/秒\n\n` +
       `需要儲值？請到網站：https://cmai-marker.com/account`
     );
   });

@@ -10,7 +10,7 @@
 // 這裡只組文字與整理 AI 的回覆，不呼叫任何服務。
 
 import { DRAMA_SECONDS, DIALOGUE_MAX_CHARS, dialogueChars, dialogueSeconds, finishMotionPrompt } from "@shared/dramaMotion";
-import { dramaVoiceMenu, guessDramaVoice, isDramaVoice } from "@shared/dramaVoices";
+import { dramaVoiceMenu, guessDramaVoice, isDramaVoice, upgradeVoice } from "@shared/dramaVoices";
 import type { DramaLock } from "@shared/schema";
 
 export const DRAMA_CAMERAS = ["push_in", "pull_out", "pan_left", "pan_right", "tilt_up", "tilt_down", "orbit", "zoom_in", "zoom_out", "static"] as const;
@@ -168,7 +168,7 @@ export function parseDramaScript(raw: any, count: number, seriesAssets: DramaLoc
     const asset: DramaLock = { id, name: str(a?.name, 30) || id, lock };
     if (id[0] === "S") {
       const prior = series.get(id)?.voice;
-      asset.voice = isDramaVoice(a?.voice) ? a.voice : prior && isDramaVoice(prior) ? prior : guessDramaVoice(lock, assets.filter(x => x.id[0] === "S").length);
+      asset.voice = isDramaVoice(a?.voice) ? upgradeVoice(a.voice, lock) : prior && isDramaVoice(prior) ? upgradeVoice(prior, lock) : guessDramaVoice(lock, assets.filter(x => x.id[0] === "S").length);
     }
     assets.push(asset);
     if (assets.length >= 16) break;

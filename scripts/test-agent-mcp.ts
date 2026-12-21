@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import express from "express";
 import type { AddressInfo } from "net";
 import { registerAgentMcp, handleRpc, callTool, parsePosts, MCP_TOOLS, McpToolError, type AgentMcpDeps } from "../server/agentMcp";
+import { STUDIO_TOOLS } from "../server/agentMcpStudio";
 
 const TOKEN = "ptk_" + "a".repeat(43);
 const calls: { path: string; method: string; body?: any; key?: string }[] = [];
@@ -46,7 +47,8 @@ const ctx = { token: TOKEN, tokenId: "tok1", userId: "u1" };
   assert.equal(init2.result.protocolVersion, "2025-06-18");
   assert.equal(await handleRpc(deps, ctx, { jsonrpc: "2.0", method: "notifications/initialized" }), null);
   const list: any = await handleRpc(deps, ctx, { jsonrpc: "2.0", id: 3, method: "tools/list" });
-  assert.equal(list.result.tools.length, MCP_TOOLS.length);
+  // Without the site bridge only the photo tools are offered (UGC/drama are tested in test-agent-mcp-studio.ts).
+  assert.equal(list.result.tools.length, MCP_TOOLS.length - STUDIO_TOOLS.length);
   assert.ok(list.result.tools.every((t: any) => t.inputSchema?.type === "object" && t.description));
   const unknown: any = await handleRpc(deps, ctx, { jsonrpc: "2.0", id: 4, method: "nope" });
   assert.equal(unknown.error.code, -32601);

@@ -16,12 +16,12 @@ import { byLang, outputLanguageNote, requestLang } from "./lang";
 import { ObjectStorageService } from "./objectStorage";
 import { BunnyStorageService, addWatermark } from "./bunnyStorage";
 import { enhanceImagePrompt, enhanceVideoPrompt, plainImagePrompt } from "./promptEnhancer";
-import { GOLD_MEMBERSHIP, IMAGE_COST, MEMBERSHIP, MIN_TOPUP, TRIAL, topupCredits, SIGNUP_CREDITS, VIDEO_COST_PER_SECOND, VIDEO_MODELS, clampVideoSeconds, imageCost, videoCostPerSecond, videoModelKey, UGC_FINISH_COST } from "@shared/pricing";
+import { GOLD_MEMBERSHIP, IMAGE_COST, MEMBERSHIP, MIN_TOPUP, TRIAL, topupCredits, SIGNUP_CREDITS, VIDEO_COST_PER_SECOND, VIDEO_MODELS, clampVideoSeconds, imageCost, videoCostPerSecond, videoModelKey, UGC_FINISH_COST, soundFxCost } from "@shared/pricing";
 import { ADULT_AGE, GOLD_ZONE_HEADER, GOLD_ZONE_VALUE, ageFromBirthDate, canUseNsfw, containsMinorTerms, containsNsfw, goldApplicationDone, hasAdultConsent } from "@shared/safety";
 import sharp from "sharp";
 import { registerDramaLibraryRoutes, writeDramaMotionPrompt } from "./dramaLibrary";
 import { makeImageLoader, writeDramaScript, dramaDirections, planNextEpisode, scriptToScenes } from "./dramaWriter";
-import { DRAMA_TTS_MODEL, DRAMA_VOICE_COST, dramaSpeechText, dramaSceneVoice, needsDramaVoice, isDramaVoice } from "@shared/dramaVoices";
+import { DRAMA_VOICE_COST, speechRequest, dramaSceneVoice, needsDramaVoice, isDramaVoice } from "@shared/dramaVoices";
 import { ugcFinishCost } from "@shared/ugcFinish";
 import { registerPhotosetRoutes, createPhotosetPlanner } from "./photoset";
 import { registerEnhanceRoutes } from "./enhancePrompt";
@@ -33,7 +33,8 @@ import { registerAssetLibraryRoutes } from "./assetLibrary";
 import { registerVaultRoutes } from "./vault";
 import { registerShowcaseRoutes } from "./showcase";
 import { registerCostRoutes, recordProviderUsage } from "./costs";
-import { setAtlasUsageListener, atlasGenerateSpeech, atlasFinishKlingDraft } from "./atlasProvider";
+import { registerSubscriptionRoutes } from "./subscriptions";
+import { setAtlasUsageListener, atlasGenerateSpeech, atlasFinishKlingDraft, atlasGenerateSoundFx } from "./atlasProvider";
 import { partnerStore, embedWalletAccount, createPartnerImageIngestor, createPartnerUploadStore } from "./partnerStore";
 import { atlasSizeDimensions } from "./atlasProvider";
 import { assertAllowedRemoteUrl as ssrfAssertAllowedRemoteUrl, assertPublicHttpsUrl, fetchImageWithLimits } from "./ssrfGuard";
@@ -883,6 +884,9 @@ Sitemap: ${CANONICAL_URL}/sitemap.xml`;
     }
   });
 
+  // 月費方案（server/subscriptions.ts）：訂閱付款頁、回站補發、取消／恢復；續訂積分由 webhook 的 invoice.paid 發。
+  const subscriptions = registerSubscriptionRoutes(app, { stripe, storage, requireAuth, byLang });
+
   app.post("/api/stripe/webhook", async (req, res) => {
     const webhookSecret = process.env.STRIPE_WEBHOOK_SECRET;
     let event: Stripe.Event;
@@ -898,6 +902,13 @@ Sitemap: ${CANONICAL_URL}/sitemap.xml`;
     } catch (err: any) {
       console.error("Webhook signature verification failed:", err.message);
       return res.status(400).send(`Webhook Error: ${err.message}`);
+    }
+
+    try {
+      if (await subscriptions.handleEvent(event)) return res.json({ received: true });
+    } catch (e: any) {
+      console.error("Stripe webhook: subscription event failed:", e?.message);
+      return res.status(500).json({ error: "subscription event failed" });
     }
 
     if (event.type === "checkout.session.completed") {
@@ -3364,6 +3375,79 @@ ${Array.from({ length: total }, (_, i) => `第 ${i + 1} 幕：${getNarrativeRole
     }
   });
 
+  // 無聲片段補音效：Kling 做的動畫沒有聲音。用 Mirelo SFX 看畫面生成環境音與動作音效，剪接時當作那一幕的現場音。
+  // 每秒 SOUND_FX_PER_SECOND 積分，先扣、失敗的幕退。已經有聲音的幕會跳過。
+  app.post("/api/drama/episodes/:episodeId/sound-fx", requireAuth, async (req, res) => {
+    const userId = req.session.userId!;
+    try {
+      const episode = await storage.getDramaEpisode(req.params.episodeId);
+      if (!episode || episode.userId !== userId) return res.status(404).json({ error: "找不到集數" });
+      const scenes: any[] = JSON.parse(episode.scenes || "[]");
+      const { hasAudioStream, probeDuration } = await import("./dramaCompiler");
+      const todo: Array<{ i: number; url: string; seconds: number }> = [];
+      for (let i = 0; i < scenes.length; i++) {
+        const s = scenes[i];
+        const url = String(s.videoBunnyUrl || s.videoUrl || "").split("?")[0];
+        if (s.videoStatus !== "completed" || !/^https:\/\/[^/]+\.(b-cdn\.net|bunnycdn\.com)\//i.test(url)) continue;
+        if (s.sfxStatus === "generating" || (s.sfxUrl && s.sfxFor === (s.videoBunnyUrl || s.videoUrl))) continue;
+        if (await hasAudioStream(url)) continue;
+        const seconds = Math.max(1, Math.min(60, Math.round((await probeDuration(url)) ?? (Number(s.videoDuration) || 5))));
+        todo.push({ i, url, seconds });
+      }
+      const costOf = (t: { seconds: number }) => soundFxCost(t.seconds);
+      const cost = todo.reduce((t, x) => t + costOf(x), 0);
+      if (req.body?.quoteOnly === true) return res.json({ quote: true, creditCost: cost, scenes: todo.length, seconds: todo.reduce((t, x) => t + x.seconds, 0) });
+      if (todo.length === 0) return res.json({ ok: true, scenes: 0, creditCost: 0 });
+      if (!atlasIsConfigured()) return res.status(500).json({ error: "ATLASCLOUD_API_KEY 未設定" });
+      try {
+        await storage.atomicDeductCredits(userId, cost, `漫劇第 ${episode.episodeNumber} 集補音效 ${todo.length} 幕`);
+      } catch (e: any) {
+        return res.status(400).json({ error: e.message || `積分不足，需要 ${cost} 積分` });
+      }
+      for (const t of todo) Object.assign(scenes[t.i], { sfxStatus: "generating" });
+      await storage.updateDramaEpisode(episode.id, { scenes: JSON.stringify(scenes) });
+      // wait=true（網站剪接前用）：做完才回應；不帶（MCP）：先回應，背景做，用集數的 sfxStatus 看進度。
+      const wait = req.body?.wait === true;
+      if (!wait) res.json({ ok: true, scenes: todo.length, creditCost: cost });
+
+      const user = await storage.getUser(userId);
+      const folder = user?.username || userId;
+      const results: Array<{ i: number; for: string; url?: string }> = [];
+      for (let k = 0; k < todo.length; k += 3) {
+        results.push(...await Promise.all(todo.slice(k, k + 3).map(async t => {
+          try {
+            let url = await atlasGenerateSoundFx({ videoUrl: t.url, seconds: t.seconds, prompt: typeof scenes[t.i].sound === "string" ? scenes[t.i].sound : undefined });
+            if (bunnyStorage.isConfigured()) {
+              const r = await fetch(assertPublicHttpsUrl(url).toString(), { redirect: "error" });
+              if (!r.ok) throw new Error(`下載音效失敗 (${r.status})`);
+              url = await bunnyStorage.uploadBuffer(Buffer.from(await r.arrayBuffer()), `users/${folder}/drama/${episode.projectId}_ep${episode.episodeNumber}_scene${t.i}_sfx_${Date.now()}.mp3`);
+            }
+            return { i: t.i, for: t.url, url };
+          } catch (e: any) {
+            console.error(`[Drama] sound fx scene ${t.i + 1} failed:`, e?.message?.slice(0, 160));
+            return { i: t.i, for: t.url };
+          }
+        })));
+      }
+      const latest = await storage.getDramaEpisode(episode.id);
+      const fresh: any[] = JSON.parse(latest?.scenes || "[]");
+      let refund = 0;
+      for (const r of results) {
+        const sc = fresh[r.i];
+        const same = sc && String(sc.videoBunnyUrl || sc.videoUrl || "").split("?")[0] === r.for;
+        if (sc) delete sc.sfxStatus;
+        if (r.url && same) { sc.sfxUrl = r.url; sc.sfxFor = sc.videoBunnyUrl || sc.videoUrl; }
+        else refund += costOf(todo.find(t => t.i === r.i)!);
+      }
+      await storage.updateDramaEpisode(episode.id, { scenes: JSON.stringify(fresh) });
+      if (refund > 0) await storage.atomicAddCredits(userId, refund, `漫劇補音效失敗退還 ${refund} 積分`).catch(console.error);
+      if (wait) res.json({ ok: true, scenes: todo.length, failed: results.filter(r => !r.url).length, creditCost: cost - refund });
+    } catch (e: any) {
+      console.error("[Drama] sound fx failed:", e?.message);
+      if (!res.headersSent) res.status(500).json({ error: e.message || "補音效失敗" });
+    }
+  });
+
   // 台詞配音：每一句有台詞、還沒配過（或台詞、聲線改過）的幕，用說話角色的聲線生成配音，合成時疊在影片上。
   app.post("/api/drama/episodes/:episodeId/voice-lines", requireAuth, async (req, res) => {
     const userId = req.session.userId!;
@@ -3377,6 +3461,8 @@ ${Array.from({ length: total }, (_, i) => `第 ${i + 1} 幕：${getNarrativeRole
       if (todo.length === 0) return res.json({ ok: true, voiced: 0, creditCost: 0 });
       if (!atlasIsConfigured()) return res.status(500).json({ error: "ATLASCLOUD_API_KEY 未設定" });
       const cost = todo.length * DRAMA_VOICE_COST;
+      // quoteOnly：只報價，不扣款（MCP 先查價再送出）
+      if (req.body?.quoteOnly === true) return res.json({ quote: true, creditCost: cost, lines: todo.length });
       try {
         await storage.atomicDeductCredits(userId, cost, `漫劇第 ${episode.episodeNumber} 集台詞配音 ${todo.length} 句`);
       } catch (e: any) {
@@ -3389,7 +3475,7 @@ ${Array.from({ length: total }, (_, i) => `第 ${i + 1} 幕：${getNarrativeRole
       for (let k = 0; k < todo.length; k += 3) {
         results.push(...await Promise.all(todo.slice(k, k + 3).map(async ({ s, i, voice }) => {
           try {
-            let url = await atlasGenerateSpeech({ model: DRAMA_TTS_MODEL, text: dramaSpeechText(s.dialogue, s.dialogueEmotion), voice });
+            let url = await atlasGenerateSpeech(speechRequest(voice, s.dialogue, { emotion: s.dialogueEmotion, style: "drama" }));
             if (bunnyStorage.isConfigured()) {
               const r = await fetch(assertPublicHttpsUrl(url).toString(), { redirect: "error" });
               if (!r.ok) throw new Error(`下載配音失敗 (${r.status})`);
@@ -3435,6 +3521,7 @@ ${Array.from({ length: total }, (_, i) => `第 ${i + 1} 幕：${getNarrativeRole
       const scenes: any[] = JSON.parse(episode.scenes);
       const pendingScenes = scenes.filter(s => s.imageStatus !== "completed");
       const creditCost = pendingScenes.length * IMAGE_COST;
+      if (req.body?.quoteOnly === true) return res.json({ quote: true, creditCost: creditCost, scenes: pendingScenes.length });
 
       const user = await storage.getUser(req.session.userId!);
       if (!user || (user.credits ?? 0) < creditCost) {
@@ -3755,6 +3842,7 @@ ${Array.from({ length: total }, (_, i) => `第 ${i + 1} 幕：${getNarrativeRole
         costOf[i] = dramaVideoCost(secondsOf[i], resolution);
       }
       const totalCost = targets.reduce((t, i) => t + costOf[i], 0);
+      if (req.body?.quoteOnly === true) return res.json({ quote: true, creditCost: totalCost, scenes: targets.length, seconds: targets.reduce((t, i) => t + secondsOf[i], 0) });
 
       const user = await storage.getUser(req.session.userId!);
       if (!user || (user.credits ?? 0) < totalCost) {
@@ -3953,6 +4041,8 @@ ${Array.from({ length: total }, (_, i) => `第 ${i + 1} 幕：${getNarrativeRole
             dialogue: s.dialogue || "",
             // 配過音、而且台詞沒改過才疊上去
             ...(s.dialogueAudioUrl && s.dialogueAudioText === s.dialogue ? { dialogueAudioUrl: s.dialogueAudioUrl } : {}),
+            // 補過音效、而且影片沒換過才用
+            ...(s.sfxUrl && s.sfxFor === (s.videoBunnyUrl || s.videoUrl) ? { sfxUrl: s.sfxUrl } : {}),
           }));
 
           const result = await compileEpisode({
@@ -4056,6 +4146,7 @@ ${Array.from({ length: total }, (_, i) => `第 ${i + 1} 幕：${getNarrativeRole
       if (!scene.videoDraftId || scene.videoResolution !== "draft") return res.status(400).json({ error: "這一幕不是長鏡頭草稿，不能轉 1080p" });
       const seconds = Math.max(3, Math.min(DRAMA_SECONDS.draftMax, Math.round(Number(scene.videoDuration) || 5)));
       const cost = dramaFinishCost(seconds);
+      if (req.body?.quoteOnly === true) return res.json({ quote: true, creditCost: cost, seconds });
       try {
         await storage.atomicDeductCredits(userId, cost, `漫劇第 ${sceneIdx + 1} 幕長鏡頭草稿轉 1080p（${seconds}秒）`);
       } catch (e: any) {
@@ -4112,6 +4203,7 @@ ${Array.from({ length: total }, (_, i) => `第 ${i + 1} 幕：${getNarrativeRole
     music: z.boolean().optional(),
     musicPrompt: z.string().max(300).optional(),
     coverTitle: z.string().max(30).optional(),
+    soundFx: z.boolean().optional(),
   });
   app.post("/api/ugc/finish", requireAuth, async (req, res) => {
     const userId = req.session.userId!;
@@ -4123,11 +4215,15 @@ ${Array.from({ length: total }, (_, i) => `第 ${i + 1} 幕：${getNarrativeRole
     // 只收自家 CDN 的影片（生成後都會轉存 Bunny）
     if (body.videoUrls.some(u => !/^https:\/\/[^/]+\.(b-cdn\.net|bunnycdn\.com)\//i.test(u))) return res.status(400).json({ error: "影片網址必須是本站轉存後的網址" });
     if (!bunnyStorage.isConfigured()) return res.status(500).json({ error: "Bunny 未設定，無法輸出成片" });
-    if ((body.voice || body.music) && !atlasIsConfigured()) return res.status(500).json({ error: "ATLASCLOUD_API_KEY 未設定" });
+    if ((body.voice || body.music || body.soundFx) && !atlasIsConfigured()) return res.status(500).json({ error: "ATLASCLOUD_API_KEY 未設定" });
     if (Array.from(ugcJobs.values()).some(j => j.userId === userId && j.status === "running")) return res.status(409).json({ error: "已經有一支在後製中，請稍候" });
-    const cost = ugcFinishCost(body.shots, { voiceover: !!voice, music: !!body.music });
+    // 無聲片段補音效：先以整支片長收，做完依實際補到的秒數退差額
+    const filmSeconds = Math.ceil(Math.max(...body.shots.map(s => s.start + s.seconds)));
+    const sfxMax = body.soundFx ? soundFxCost(filmSeconds) : 0;
+    const cost = ugcFinishCost(body.shots, { voiceover: !!voice, music: !!body.music }) + sfxMax;
+    if (req.body?.quoteOnly === true) return res.json({ quote: true, creditCost: cost });
     if (cost > 0) {
-      try { await storage.atomicDeductCredits(userId, cost, `UGC 完片後製（旁白與配樂）`); }
+      try { await storage.atomicDeductCredits(userId, cost, `UGC 完片後製（旁白、配樂與音效）`); }
       catch (e: any) { return res.status(400).json({ error: e.message || `積分不足，需要 ${cost} 積分` }); }
     }
     const jobId = randomUUID();
@@ -4140,14 +4236,15 @@ ${Array.from({ length: total }, (_, i) => `第 ${i + 1} 幕：${getNarrativeRole
         const user = await storage.getUser(userId);
         const { finishUgcVideo } = await import("./ugcFinish");
         const result = await finishUgcVideo({
-          videoUrls: body.videoUrls, shots: body.shots, voice,
+          videoUrls: body.videoUrls, shots: body.shots, voice, soundFx: !!body.soundFx,
           music: body.music ? { prompt: body.musicPrompt?.trim() || "Light upbeat lifestyle background music, warm acoustic guitar and soft claps, social media product video" } : null,
           coverTitle: body.coverTitle?.trim() || "", userFolder: user?.username || userId, bunny: bunnyStorage,
           onProgress: s => { job.step = s; },
         });
         // 沒成功的旁白、配樂退回
-        const refund = result.narrationFailed * UGC_FINISH_COST.voiceLine + (body.music && !result.musicAdded ? UGC_FINISH_COST.music : 0);
-        if (refund > 0) await storage.atomicAddCredits(userId, refund, `UGC 完片部分失敗退還 ${refund} 積分`).catch(console.error);
+        const sfxUsed = result.soundFxSeconds > 0 ? Math.min(sfxMax, soundFxCost(result.soundFxSeconds)) : 0;
+        const refund = result.narrationFailed * UGC_FINISH_COST.voiceLine + (body.music && !result.musicAdded ? UGC_FINISH_COST.music : 0) + (sfxMax - sfxUsed);
+        if (refund > 0) await storage.atomicAddCredits(userId, refund, `UGC 完片未用到的部分退還 ${refund} 積分`).catch(console.error);
         const spent = cost - refund;
         job.result = { ...result, creditCost: spent, qaMarkdown: result.qaMarkdown.replace("後製花費：0 積分", `後製花費：${spent} 積分`) };
         job.status = "completed";
@@ -4854,7 +4951,7 @@ ${Array.from({ length: total }, (_, i) => `第 ${i + 1} 幕：${getNarrativeRole
 
   // ─── MCP 端點（/api/mcp）：讓經營社群的 AI Agent 取用角色、服裝、場景並生成套圖 ───
   // Same service tokens as the partner API; generations go through it. See server/agentMcp.ts.
-  registerAgentMcp(app, createAgentMcpDeps({ cdnUrl: fixBunnyCdnUrl, isCdnUrl: (url) => bunnyStorage.isOwnCdnUrl(url) }));
+  registerAgentMcp(app, createAgentMcpDeps({ cdnUrl: fixBunnyCdnUrl, isCdnUrl: (url) => bunnyStorage.isOwnCdnUrl(url), ingestImage: createPartnerImageIngestor(bunnyStorage, fixBunnyCdnUrl) }));
 
   const httpServer = createServer(app);
   return httpServer;

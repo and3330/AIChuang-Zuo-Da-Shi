@@ -15,8 +15,11 @@ export function imageCost(watermark: boolean, gold: boolean = false): number {
   return watermark ? IMAGE_COST : IMAGE_COST + (gold ? GOLD_WATERMARK_REMOVAL_COST : WATERMARK_REMOVAL_COST);
 }
 
-/** 影片每秒（預設模型 WAN 3.0）。 */
-export const VIDEO_COST_PER_SECOND = { "720p": 8, "1080p": 15 } as const;
+/**
+ * 影片每秒（預設模型 WAN 3.0）。2026-12-21 小幅降價：8→7、15→14
+ * （WAN 成本 US$0.08／0.16 每秒，扣 8% 手續費後約 2.5 倍）。
+ */
+export const VIDEO_COST_PER_SECOND = { "720p": 7, "1080p": 14 } as const;
 
 /**
  * 影片頁可以選的模型：價格，以及這個模型做得到的選項（頁面只顯示做得到的）。
@@ -30,7 +33,7 @@ export const VIDEO_COST_PER_SECOND = { "720p": 8, "1080p": 15 } as const;
 export const VIDEO_MODELS = {
   wan: {
     label: "WAN 3.0", desc: "阿里 WAN 3.0，速度快、價格低，自帶音訊。",
-    perSecond: { "720p": 8, "1080p": 15 }, ratios: ["16:9", "9:16", "1:1", "4:3", "3:4"], audio: true,
+    perSecond: VIDEO_COST_PER_SECOND, ratios: ["16:9", "9:16", "1:1", "4:3", "3:4"], audio: true,
     minSeconds: 2, maxSeconds: 30, keyframes: 1,
   },
   kling: {
@@ -72,22 +75,31 @@ export function videoCostPerSecond(model: string | null | undefined, resolution:
  * Kling 4.5 Preview（長鏡頭，最長 45 秒，無音軌）：先出 480p 草稿，滿意再轉 1080p。
  * AtlasCloud 2026-12-21 報價：480p 每秒 US$0.06、1080p（含草稿轉正）每秒 US$0.224。
  * 定價策略：跟 WAN 3.0 一樣，扣掉 8% 金流手續費後約成本 2.9 倍（1 積分＝NT$1、1 美元＝NT$32）。
- *   草稿 0.06×32＝NT$1.92 → 6 積分；1080p 0.224×32＝NT$7.17 → 21 積分。
+ *   草稿 0.06×32＝NT$1.92 → 6 積分；1080p 0.224×32＝NT$7.17 → 20 積分（2026-12-21 由 21 降到 20，約 2.57 倍）。
  */
 export const KLING45 = {
   label: "Kling 4.5（長鏡頭）",
   draftPerSecond: 6,
-  finalPerSecond: 21,
+  finalPerSecond: 20,
   minSeconds: 3,
   maxSeconds: 45,
 } as const;
 
 /**
  * UGC 完片後製：旁白配音每句、配樂每支。剪接、燒字幕、9:16 滿版、封面、品管報告不收費。
- * 成本：Gemini TTS 每句約 US$0.003（約 NT$0.1）；ElevenLabs 配樂 30 秒約 US$0.09（約 NT$2.9）、
- * 最長 40 秒約 NT$3.8。照站上倍率（扣手續費後約成本 2.9 倍以上）：旁白 1、配樂 15。
+ * 成本：ElevenLabs v4 配音每句（60 字）約 US$0.005（約 NT$0.2）；ElevenLabs 配樂 30 秒約 US$0.09（約 NT$2.9）、
+ * 最長 40 秒約 NT$3.8。扣手續費後仍在成本 2.5 倍以上：旁白 1、配樂 12（2026-12-21 由 15 降到 12，約 2.9 倍）。
  */
-export const UGC_FINISH_COST = { voiceLine: 1, music: 15 } as const;
+export const UGC_FINISH_COST = { voiceLine: 1, music: 12 } as const;
+
+/**
+ * 無聲片段補音效（Kling 4.0／4.5 做出來的影片沒有聲音）：Mirelo SFX 看畫面生成環境音與動作音效。
+ * 成本 US$0.0165／秒（30 秒 US$0.495，約 NT$15.8）。每秒 1.5 積分、整段無條件進位（扣金流手續費後約成本 2.6 倍）。
+ */
+export const SOUND_FX_PER_SECOND = 1.5;
+export function soundFxCost(seconds: number): number {
+  return Math.ceil(Math.max(1, Math.round(seconds)) * SOUND_FX_PER_SECOND);
+}
 
 /** 信箱驗證完成（或用 Google 註冊）時送的積分，每個帳號一次。 */
 export const SIGNUP_CREDITS = 10;
@@ -100,6 +112,21 @@ export const GOLD_MEMBERSHIP = { priceUsd: 22, credits: 600 } as const;
 
 /** 小試身手：還不是會員時可以買一次，不算會員、不能加購。 */
 export const TRIAL = { priceUsd: 2, credits: 40 } as const;
+
+/**
+ * 月費方案（Stripe 每月自動扣款）。每次扣款成功就加這些積分，積分不會過期；訂閱中就算會員
+ * （可以加購積分，不用另外付一次性會員費）。加贈 5%／10%／15%，和儲值包同一套思路。
+ * 一支 15 秒 WAN UGC 約 145 積分，所以大約可做 2／5／12 支。
+ */
+export const SUBSCRIPTION_PLANS = [
+  { id: "lite", name: "輕量", twd: 299, credits: 315 },
+  { id: "creator", name: "創作", twd: 699, credits: 770 },
+  { id: "pro", name: "專業", twd: 1499, credits: 1720 },
+] as const;
+export type SubscriptionPlanId = (typeof SUBSCRIPTION_PLANS)[number]["id"];
+export function subscriptionPlan(id: unknown) {
+  return SUBSCRIPTION_PLANS.find(p => p.id === id);
+}
 
 /** 加購積分的最低金額（新台幣）。 */
 export const MIN_TOPUP = 50;
