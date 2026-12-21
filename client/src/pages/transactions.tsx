@@ -13,6 +13,7 @@ const typeConfig: Record<string, { label: string; color: string; bgColor: string
   topup: { label: tr("充值"), color: "text-green-700", bgColor: "bg-green-100" },
   consume: { label: tr("消費"), color: "text-red-700", bgColor: "bg-red-100" },
   refund: { label: tr("退款"), color: "text-blue-700", bgColor: "bg-blue-100" },
+  bonus: { label: tr("活動贈點"), color: "text-amber-700", bgColor: "bg-amber-100" },
 };
 
 export default function TransactionsPage() {

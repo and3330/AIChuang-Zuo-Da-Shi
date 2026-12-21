@@ -17,6 +17,7 @@ import Home from "@/pages/home";
 import CreateHub from "@/pages/create-hub";
 import AccountPage from "@/pages/account";
 import TransactionsPage from "@/pages/transactions";
+import ClaimPage, { PENDING_CLAIM_KEY } from "@/pages/claim";
 import LandingPage from "@/pages/landing";
 import AdminPage from "@/pages/admin";
 import PrivacyPage from "@/pages/privacy";
@@ -348,7 +349,7 @@ function GoldOnly({ children }: { children: ReactNode }) {
 
 // 嵌入模式（客戶小鎮的工作區）不能儲值、改帳號或進後台。成人內容由對方平台為該工作區開啟：
 // 開啟後該子帳號就是黃金會員，一樣到黃金專區使用。
-const EMBED_HIDDEN = ["/account", "/store", "/transactions", "/admin", "/wall", "/u"];
+const EMBED_HIDDEN = ["/account", "/store", "/transactions", "/admin", "/wall", "/u", "/claim"];
 
 /** Support chat and the install prompt are for people with their own account. */
 function PersonalExtras() {
@@ -363,7 +364,16 @@ function PersonalExtras() {
 
 function Router() {
   const embed = useEmbed();
-  const [location] = useLocation();
+  const [location, navigate] = useLocation();
+  // 掃碼領點數：沒登入時按了「登入領取」，登入後回到原本的活動頁。
+  useEffect(() => {
+    let code: string | null = null;
+    try { code = localStorage.getItem(PENDING_CLAIM_KEY); } catch { /* private mode */ }
+    if (!code) return;
+    try { localStorage.removeItem(PENDING_CLAIM_KEY); } catch { /* private mode */ }
+    if (/^[a-f0-9]{16}$/.test(code) && location !== `/claim/${code}`) navigate(`/claim/${code}`);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   // Gold-zone pages are the ordinary pages in gold: the class recolours the brand palette.
   const { user } = useUser();
   const gold = inGoldZone(location) && hasGoldAccess(user);
@@ -401,6 +411,7 @@ function Router() {
       <Route path="/store" component={StorePage} />
       <Route path="/account" component={AccountPage} />
       <Route path="/transactions" component={TransactionsPage} />
+      <Route path="/claim/:code" component={ClaimPage} />
       <Route path="/admin" component={AdminPage} />
       <Route path="/privacy" component={PrivacyPage} />
       <Route path="/terms" component={TermsPage} />
@@ -428,6 +439,7 @@ function AppContent() {
     return (
       <Switch>
         <Route path="/login" component={AuthPage} />
+        <Route path="/claim/:code" component={ClaimPage} />
         {/* 作品牆不用登入也能看 */}
         <Route path="/wall" component={WallPage} />
         <Route path="/wall/:id" component={WallPostPage} />

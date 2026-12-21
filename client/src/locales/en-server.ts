@@ -226,6 +226,21 @@ export const serverEn: Record<string, string> = {
   "AI 判讀照片失敗，請再試一次。": "The AI could not read the photo. Try again.",
   "判讀太頻繁，請稍候一分鐘再試。": "Too many readings. Wait a minute and try again.",
   "照片格式不正確，請重新上傳。": "These photos could not be used. Upload them again.",
+  "找不到這個活動": "Campaign not found",
+  "活動已經結束了": "This campaign has ended",
+  "點數已經被領完了": "All the credits have been claimed",
+  "活動已經關閉": "This campaign is closed",
+  "你已經領過這個活動的點數了": "You have already claimed this campaign's credits",
+  "領取失敗，請稍後再試": "Could not claim. Please try again later.",
+  "請先到帳號頁完成 Email 認證，再回來領取": "Verify your email on the account page first, then come back to claim",
+  "點數已經被領完或活動已結束": "The credits are all claimed or the campaign has ended",
+  "這個帳號不能領取活動點數": "This account cannot claim campaign credits",
+  "讀取活動失敗": "Could not load the campaign",
+  "請填活動名稱": "Enter a campaign name",
+  "截止時間格式不對": "The deadline format is wrong",
+  "截止時間要在現在之後": "The deadline must be in the future",
+  "建立活動失敗": "Could not create the campaign",
+  "更新活動失敗": "Could not update the campaign",
 };
 
 export const serverPatterns: Array<[string, string]> = [
@@ -288,4 +303,8 @@ export const serverPatterns: Array<[string, string]> = [
   ["圖片過大 ({0} bytes > {1})", "The image is too large ({0} bytes > {1})"],
   ["圖片過大 (>{0} bytes)", "The image is too large (>{0} bytes)"],
   ["嵌入模式 {0}：{1}", "Embedded mode {0}: {1}"],
+  ["活動領點：{0}", "Campaign credits: {0}"],
+  ["活動名稱最多 {0} 個字", "Campaign name: {0} characters at most"],
+  ["每人積分要是 1 到 {0} 的整數", "Credits per person must be a whole number from 1 to {0}"],
+  ["份數要是 1 到 {0} 的整數", "Total claims must be a whole number from 1 to {0}"],
 ];

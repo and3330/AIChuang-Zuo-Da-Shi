@@ -16,6 +16,7 @@ import { LibraryAdminPanel } from "@/components/LibraryAdminPanel";
 import { CostPanel } from "@/components/CostPanel";
 import { ShowcaseAdminPanel } from "@/components/ShowcaseAdminPanel";
 import { OrderStatsPanel } from "@/components/OrderStatsPanel";
+import { ClaimCampaignsPanel } from "@/components/ClaimCampaignsPanel";
 
 interface AdminUser {
   id: string;
@@ -134,7 +135,7 @@ export default function AdminPage() {
   const [creditAmount, setCreditAmount] = useState("");
   const [creditDescription, setCreditDescription] = useState("");
   const [searchTerm, setSearchTerm] = useState("");
-  const [activeTab, setActiveTab] = useState<"users" | "orders" | "generations" | "chats" | "tokens" | "library" | "costs" | "showcase">("users");
+  const [activeTab, setActiveTab] = useState<"users" | "orders" | "generations" | "chats" | "tokens" | "library" | "costs" | "showcase" | "claims">("users");
   const [orderSearch, setOrderSearch] = useState("");
   const [promptDialog, setPromptDialog] = useState<{ open: boolean; prompt: string; type: string }>({ open: false, prompt: "", type: "" });
   const [mediaDialog, setMediaDialog] = useState<{ open: boolean; url: string; type: "image" | "video" }>({ open: false, url: "", type: "image" });
@@ -367,6 +368,17 @@ export default function AdminPage() {
             <i className="fas fa-globe mr-2"></i>{tr("作品牆")}
           </button>
           <button
+            onClick={() => setActiveTab("claims")}
+            className={`px-4 py-2 rounded-lg text-sm font-medium transition-all ${
+              activeTab === "claims"
+                ? "bg-purple-600 text-white shadow-sm"
+                : "bg-white text-gray-600 border border-gray-200 hover:bg-gray-50"
+            }`}
+            data-testid="admin-tab-claims"
+          >
+            <i className="fas fa-qrcode mr-2"></i>{tr("掃碼領點數")}
+          </button>
+          <button
             onClick={() => setActiveTab("chats")}
             className={`px-4 py-2 rounded-lg text-sm font-medium transition-all relative ${
               activeTab === "chats"
@@ -531,6 +543,8 @@ export default function AdminPage() {
         {activeTab === "costs" && <CostPanel />}
 
         {activeTab === "showcase" && <ShowcaseAdminPanel />}
+
+        {activeTab === "claims" && <ClaimCampaignsPanel />}
 
         {activeTab === "tokens" && (
           <PartnerTokensPanel users={(users ?? []).map((u: any) => ({ id: u.id, username: u.username, email: u.email ?? null, credits: u.credits ?? 0 }))} />
