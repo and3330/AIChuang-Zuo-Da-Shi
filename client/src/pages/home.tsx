@@ -1,9 +1,12 @@
 import { dateLocale, tr, trServer } from "@/lib/i18n";
 import { VaultPicker } from "@/components/VaultPicker";
-import { IMAGE_COST, VIDEO_MODELS, VIDEO_MODEL_KEYS, WATERMARK_REMOVAL_COST, imageCost, type VideoModelKey } from "@shared/pricing";
+import { IMAGE_COST, IMAGE_MODELS, IMAGE_MODEL_KEYS, VIDEO_MODELS, VIDEO_MODEL_KEYS, WATERMARK_REMOVAL_COST, imageCost, type ImageModelKey, type VideoModelKey } from "@shared/pricing";
 import { inGoldZone } from "@/lib/zone";
 /** Price of one image on the page being shown (the gold zone costs more). */
 const priceHere = (watermark: boolean) => imageCost(watermark, inGoldZone());
+/** 文字生圖的價格：一般區可以選 GPT Image（較貴），黃金專區一律 Seedream。 */
+const t2iPriceHere = (watermark: boolean, model: ImageModelKey) => imageCost(watermark, inGoldZone(), inGoldZone() ? "seedream" : model);
+const GPT_MODEL_ID = "openai/gpt-image-2.6-sunburst/text-to-image";
 /** What removing the watermark adds on this page. */
 const removalHere = () => priceHere(false) - priceHere(true);
 import { useState, useRef, useEffect } from "react";
@@ -78,6 +81,9 @@ export default function Home({ section = "image" }: { section?: "image" | "video
   const [guidanceScale, setGuidanceScale] = useState(5.5);
   const [seed, setSeed] = useState(21);
   const [watermark, setWatermark] = useState(true);
+  // 文字生圖的模型（IMAGE_MODELS）：Seedream 5.5 或 GPT Image 2.6；黃金專區不顯示，固定 Seedream。
+  const [imageModel, setImageModel] = useState<ImageModelKey>("seedream");
+  const t2iModel: ImageModelKey = inGoldZone() ? "seedream" : imageModel;
   const [showWatermarkDisclaimer, setShowWatermarkDisclaimer] = useState(false);
   const [disclaimerAgreed, setDisclaimerAgreed] = useState(false);
   const [size, setSize] = useState("2048x2048");
@@ -798,6 +804,7 @@ export default function Home({ section = "image" }: { section?: "image" | "video
         type: "text-to-image",
         prompt: textPrompt.trim(),
         guidanceScale, seed, watermark, size,
+        imageModel: t2iModel,
         sequentialGeneration: isSequentialMode,
         maxImages: isSequentialMode ? sequentialCount : undefined,
       });
@@ -1000,7 +1007,10 @@ export default function Home({ section = "image" }: { section?: "image" | "video
     }
     if (mode === "text-to-video") return Math.round(videoDuration * videoPerSec);
     const perImageCost = priceHere(watermark);
-    if (mode === "text-to-image") return isSequentialMode ? perImageCost * sequentialCount : perImageCost;
+    if (mode === "text-to-image") {
+      const t2iCost = t2iPriceHere(watermark, t2iModel);
+      return isSequentialMode ? t2iCost * sequentialCount : t2iCost;
+    }
     if (isBatchMode) return perImageCost * batchPrompts.filter(p => p.trim()).length;
     if (isI2ISequentialMode) return perImageCost * i2iSequentialCount;
     return perImageCost;
@@ -1147,7 +1157,7 @@ export default function Home({ section = "image" }: { section?: "image" | "video
                       <div className="text-left">
                         <h3 className={`font-semibold text-sm ${mode === "text-to-image" ? "text-blue-700" : "text-gray-700"}`}>{tr("文字生圖")}<InfoTooltip text={tr("輸入文字描述，AI 直接生成一張全新的圖片。例如：「一隻貓在海灘上散步」")} /></h3>
                         <p className="text-xs text-gray-500 mt-0.5">{tr("用文字描述創建圖片")}</p>
-                        <span className={`inline-block mt-1.5 text-xs font-medium px-2 py-0.5 rounded-full ${!watermark ? "bg-orange-100 text-orange-700" : "bg-blue-100 text-blue-700"}`}>{tr("{0} 積分/張", { 0: priceHere(watermark) })}</span>
+                        <span className={`inline-block mt-1.5 text-xs font-medium px-2 py-0.5 rounded-full ${!watermark ? "bg-orange-100 text-orange-700" : "bg-blue-100 text-blue-700"}`}>{t2iModel === "gpt" ? tr("{0} 積分/張", { 0: t2iPriceHere(watermark, t2iModel) }) : tr("{0} 積分/張", { 0: priceHere(watermark) })}</span>
                       </div>
                     </div>
                   </button>
@@ -1294,6 +1304,27 @@ export default function Home({ section = "image" }: { section?: "image" | "video
                   </label>
                 </div>
                 
+                {!inGoldZone() && (
+                  <div>
+                    <Label className="text-sm font-medium text-gray-700">{tr("生圖模型")}</Label>
+                    <div className="mt-1.5 grid grid-cols-2 gap-2">
+                      {IMAGE_MODEL_KEYS.map(k => (
+                        <button key={k} type="button" onClick={() => setImageModel(k)} aria-pressed={imageModel === k}
+                          className={`p-3 rounded-lg border-2 text-left transition-all ${imageModel === k ? "border-blue-500 bg-blue-50 text-blue-700" : "border-gray-200 bg-white text-gray-600 hover:border-blue-200"}`}
+                          data-testid={`t2i-model-${k}`}>
+                          <div className="font-semibold text-sm">{IMAGE_MODELS[k].label}</div>
+                          <div className="text-xs mt-0.5">{tr("{0} 積分/張", { 0: t2iPriceHere(watermark, k) })}</div>
+                        </button>
+                      ))}
+                    </div>
+                    <p className="text-xs text-gray-500 mt-1.5">
+                      {imageModel === "gpt"
+                        ? tr("GPT Image 擅長圖中文字、海報排版與複雜構圖，速度較慢；不接受成人內容，最大 2K。")
+                        : tr("Seedream 5.5 速度快、寫實質感好，適合大多數圖片。")}
+                    </p>
+                  </div>
+                )}
+
                 <div>
                   <Textarea 
                     rows={4}
@@ -1323,7 +1354,7 @@ export default function Home({ section = "image" }: { section?: "image" | "video
                         className="w-20 px-3 py-1.5 border border-blue-200 rounded-lg"
                       />
                       <span className="text-sm text-gray-500">{tr("張 (2-10)")}</span>
-                      <span className="ml-auto text-sm font-semibold text-blue-600">{tr("{0} 積分", { 0: sequentialCount * priceHere(watermark) })}</span>
+                      <span className="ml-auto text-sm font-semibold text-blue-600">{tr("{0} 積分", { 0: sequentialCount * t2iPriceHere(watermark, t2iModel) })}</span>
                     </div>
                     <p className="text-xs text-blue-600 mt-2">
                       <i className="fas fa-info-circle mr-1"></i>
@@ -2818,7 +2849,7 @@ export default function Home({ section = "image" }: { section?: "image" | "video
                     <div className="space-y-4">
                       <div className="flex items-center justify-between">
                         <span className="text-sm text-gray-600">{tr("序列生成結果 ({0} 張)", { 0: generation.generatedImageUrls.length })}</span>
-                        <span className="text-sm font-semibold text-blue-600">{tr("{0} 積分", { 0: generation.generatedImageUrls.length * priceHere(generation.watermark !== false) })}</span>
+                        <span className="text-sm font-semibold text-blue-600">{tr("{0} 積分", { 0: generation.generatedImageUrls.length * ((generation as any).model === GPT_MODEL_ID ? t2iPriceHere(generation.watermark !== false, "gpt") : priceHere(generation.watermark !== false)) })}</span>
                       </div>
                       <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3">
                         {generation.generatedImageUrls.map((url, index) => (
@@ -3003,12 +3034,12 @@ export default function Home({ section = "image" }: { section?: "image" | "video
                       <i className="fas fa-chevron-down text-xs transform group-open:rotate-180 transition-transform"></i>
                     </summary>
                     <div className="mt-3 text-sm text-gray-600 space-y-1.5 bg-gray-50 rounded-lg p-3">
-                      <div className="flex justify-between"><span>{tr("模型")}</span><span className="font-mono text-xs">Seedream 5.5</span></div>
+                      <div className="flex justify-between"><span>{tr("模型")}</span><span className="font-mono text-xs">{(generation as any).model === GPT_MODEL_ID ? "GPT Image 2.6" : "Seedream 5.5"}</span></div>
                       <div className="flex justify-between"><span>{tr("描述")}</span><span className="text-xs max-w-[60%] text-right truncate">"{generation.prompt}"</span></div>
                       <div className="flex justify-between"><span>{tr("引導強度")}</span><span>{generation.guidanceScale}</span></div>
                       <div className="flex justify-between"><span>{tr("種子值")}</span><span>{generation.seed}</span></div>
                       <div className="flex justify-between"><span>{tr("處理時間")}</span><span>{generation.processingTime?.toFixed(1)}s</span></div>
-                      <div className="flex justify-between"><span>{tr("費用")}</span><span className="font-semibold">{generation.watermark === false ? tr("{0} 積分（含去浮水印）", { 0: priceHere(false) }) : tr("{0} 積分", { 0: priceHere(true) })}</span></div>
+                      <div className="flex justify-between"><span>{tr("費用")}</span><span className="font-semibold">{(generation as any).model === GPT_MODEL_ID && generation.creditsUsed ? tr("{0} 積分", { 0: generation.creditsUsed }) : generation.watermark === false ? tr("{0} 積分（含去浮水印）", { 0: priceHere(false) }) : tr("{0} 積分", { 0: priceHere(true) })}</span></div>
                     </div>
                   </details>
                 </div>

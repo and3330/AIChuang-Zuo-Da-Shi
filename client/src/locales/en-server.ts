@@ -241,6 +241,10 @@ export const serverEn: Record<string, string> = {
   "截止時間要在現在之後": "The deadline must be in the future",
   "建立活動失敗": "Could not create the campaign",
   "更新活動失敗": "Could not update the campaign",
+  "GPT Image 只能用在文字生圖": "GPT Image can only be used for text-to-image",
+  "黃金專區不能使用 GPT Image": "GPT Image is not available in the gold zone",
+  "GPT Image 不接受成人內容，請改用 Seedream": "GPT Image does not accept adult content. Use Seedream instead.",
+  "GPT Image 只支援文字生圖": "GPT Image only supports text-to-image",
 };
 
 export const serverPatterns: Array<[string, string]> = [

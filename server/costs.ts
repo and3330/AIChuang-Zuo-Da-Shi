@@ -31,6 +31,8 @@ export function costSettings() {
   return {
     /** Seedream 5.5, one output image (2K tier). */
     seedreamImageUsd: num("COST_SEEDREAM_IMAGE_USD", 0.028),
+    /** GPT Image 2.6 Sunburst text-to-image, medium quality, up to 2K (2048² quoted 0.061, 1024² 0.032 on 2026-12-22). */
+    gptImageUsd: num("COST_GPT_IMAGE_USD", 0.061),
     /** Seedream 5.5 edit, each reference image sent along (1 reference: 0.0344 in all, 3: 0.0472). */
     seedreamInputImageUsd: num("COST_SEEDREAM_INPUT_IMAGE_USD", 0.0064),
     wanSecondUsd: { "720p": num("COST_WAN_720P_SECOND_USD", 0.08), "1080p": num("COST_WAN_1080P_SECOND_USD", 0.16) } as Record<string, number>,
@@ -64,7 +66,10 @@ export type ProviderUsage =
 
 export function estimateUsd(u: ProviderUsage): number {
   const s = costSettings();
-  if (u.kind === "image") return u.images * s.seedreamImageUsd + u.inputImages * s.seedreamInputImageUsd;
+  if (u.kind === "image") {
+    if (u.model.includes("gpt-image")) return u.images * s.gptImageUsd;
+    return u.images * s.seedreamImageUsd + u.inputImages * s.seedreamInputImageUsd;
+  }
   if (u.kind === "video") {
     const table = u.model.includes("kling-v4.5") ? s.kling45SecondUsd : u.model.includes("kling") ? s.klingSecondUsd : u.model.includes("seedance") ? s.seedanceSecondUsd : s.wanSecondUsd;
     return u.seconds * (table[u.resolution] ?? table["1080p"]);

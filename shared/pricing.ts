@@ -10,9 +10,26 @@ export const WATERMARK_REMOVAL_COST = 1;
 /** 去除浮水印的加價，每張：黃金專區。 */
 export const GOLD_WATERMARK_REMOVAL_COST = 3;
 
-/** 一般區：有浮水印 5、去浮水印 6。黃金專區：有浮水印 5、去浮水印 8。 */
-export function imageCost(watermark: boolean, gold: boolean = false): number {
-  return watermark ? IMAGE_COST : IMAGE_COST + (gold ? GOLD_WATERMARK_REMOVAL_COST : WATERMARK_REMOVAL_COST);
+/**
+ * 文字生圖選 GPT Image 2.6（medium 畫質、最大 2K）每張的價格。
+ * 2026-12-22 Atlas 報價：2048×2048 約 US$0.061（原價 0.093），1024 級約 0.03；
+ * 2026-12-22 老闆定價 5 積分（與 Seedream 同價）：扣 8% 手續費後，1024 級約 4.6 倍，
+ * 2K 約 2.37 倍（低於 2.5 倍原則，老闆決定）；Atlas 若恢復原價，2K 約 1.54 倍。
+ */
+export const GPT_IMAGE_COST = 5;
+
+/** 文字生圖可選的模型。只有文字生圖、一般區能選 GPT；圖片編輯、寫真、漫劇、黃金專區都用 Seedream。 */
+export const IMAGE_MODELS = {
+  seedream: { label: "Seedream 5.5", cost: IMAGE_COST },
+  gpt: { label: "GPT Image 2.6", cost: GPT_IMAGE_COST },
+} as const;
+export type ImageModelKey = keyof typeof IMAGE_MODELS;
+export const IMAGE_MODEL_KEYS = Object.keys(IMAGE_MODELS) as ImageModelKey[];
+
+/** 一般區：有浮水印 5、去浮水印 6。黃金專區：有浮水印 5、去浮水印 8。GPT 底價 8，去浮水印加價相同。 */
+export function imageCost(watermark: boolean, gold: boolean = false, model: ImageModelKey = "seedream"): number {
+  const base = IMAGE_MODELS[model]?.cost ?? IMAGE_COST;
+  return watermark ? base : base + (gold ? GOLD_WATERMARK_REMOVAL_COST : WATERMARK_REMOVAL_COST);
 }
 
 /**
