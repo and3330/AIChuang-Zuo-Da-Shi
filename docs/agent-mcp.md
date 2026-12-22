@@ -4,12 +4,26 @@
 
 - 網址：`https://你的網域/api/mcp`
 - 協定：MCP Streamable HTTP（無狀態，只用 POST，回 JSON）
-- 驗證：`Authorization: Bearer ptk_…`，和對外 API（`docs/partner-api.md`）是同一種權杖，到後台「對外 API 權杖」建立
-- 扣的是權杖綁定帳號的積分；價格和對外 API 相同（圖片每張 6 積分，加浮水印每張 5 積分）
+- 驗證：OAuth 2.1 授權連線（一般人用），或 `Authorization: Bearer ptk_…` 權杖（進階用戶在帳號頁自己建立，或管理員在後台「對外 API 權杖」建立）
+- 扣的是授權帳號的積分；價格和網站完全相同（文字生圖每張 3 積分起、帶參考圖每張 5、不要浮水印 +1，詳見 `quote` 與 `docs/partner-api.md` 的 `/pricing`）
 
-## 連線設定
+## 一般人：授權連線（OAuth）
 
-權杖只放在環境變數，不要寫進設定檔。
+1. 在 Claude（設定 → 連接器 → 新增自訂連接器）、ChatGPT（設定 → 連接器 → 建立）或其他支援 MCP 的 Agent，貼上 `https://你的網域/api/mcp`。
+2. Agent 會打開本站的授權頁（`/oauth/consent`），登入後選「每次最多花多少積分」「每天最多幾張圖」，按「允許」。
+3. 完成。之後在帳號頁「AI Agent 連線」可以看到並隨時取消。
+
+技術細節（`server/oauth.ts`）：
+- 說明文件：`/.well-known/oauth-protected-resource`、`/.well-known/oauth-authorization-server`；MCP 沒帶權杖時回 401，`WWW-Authenticate` 帶 `resource_metadata`。
+- 動態登記 `POST /oauth/register`（公開用戶端，`token_endpoint_auth_method=none`）；回呼網址只收 https、本機 http、App 專用網址。
+- `GET /oauth/authorize` → 授權頁；必須 PKCE S256。授權碼 10 分鐘、只能用一次。
+- `POST /oauth/token`：存取權杖 1 小時（就是 `ptk_…` 權杖），更新權杖 60 天、每次換發都換新，舊的立刻失效。`POST /oauth/revoke` 撤銷。
+- 只有已認證 Email 或 Google 登入的帳號能授權；授權頁只接受本站送出（檢查 Origin）。
+- 資料庫只存 SHA-256；權杖明文只在換發時回給 Agent 一次。
+
+## 進階：用權杖連線
+
+權杖只放在環境變數，不要寫進設定檔。帳號頁「AI Agent 連線 → 進階：自己建立權杖」可以建立（最多 5 組，明文只顯示一次）。
 
 Claude Code：
 
@@ -36,7 +50,7 @@ bearer_token_env_var = "AICHUANG_MCP_TOKEN"
 | `get_balance` | 否 | 積分餘額 |
 | `quote` | 否 | 先算要花多少積分、夠不夠 |
 | `create_photoset` | 是 | 2–10 張風格一致的套圖（角色或人像＋服裝＋場景＋姿勢＋風格） |
-| `create_image` | 是 | 依提示詞生成 1–4 張，可帶角色、人像、服裝、場景 |
+| `create_image` | 是 | 依提示詞生成 1–4 張，可帶角色、人像、服裝、場景；純文字時可選 `model: "gpt"`（GPT Image） |
 | `get_job` | 否 | 查進度；`status` 為 `succeeded` 時回傳每張圖的永久 CDN 網址 |
 | `write_post` | 否 | 依平台寫文案與 hashtag，可看圖寫（只接受本站圖片網址） |
 
@@ -50,7 +64,7 @@ bearer_token_env_var = "AICHUANG_MCP_TOKEN"
 
 ## 規則
 
-- 生成類工具一定要帶 `max_credits`；實際花費超過就不送出。另外每次呼叫最多 `MCP_MAX_CREDITS_PER_CALL` 積分（環境變數，預設 300）。
+- 生成類工具一定要帶 `max_credits`；實際花費超過就不送出。另外每次呼叫最多 `MCP_MAX_CREDITS_PER_CALL` 積分（環境變數，預設 300），授權或建立權杖時選的上限更小就用那個。
 - 每日張數上限、每分鐘次數上限沿用權杖在後台的設定。
 - 成人內容一律關閉；角色與場景只能用權杖帳號自己的；真人樣貌只用已取得同意的角色。
 - 生成失敗自動退回積分；結果網址都是已轉存的 CDN https 網址。

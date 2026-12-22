@@ -34,6 +34,7 @@ import type { Express, Request, Response } from "express";
 import { randomUUID } from "crypto";
 import { z } from "zod";
 import { PARTNER_PRICING, PARTNER_TOKEN_PREFIX } from "./partnerApi";
+import { apiImageCost, imageCost, GPT_IMAGE_COST, GPT_IMAGE_2K_COST, TEXT_IMAGE_COST, IMAGE_COST, WATERMARK_REMOVAL_COST } from "@shared/pricing";
 import { PHOTO_LOOKS, POSES } from "@shared/photosetOptions";
 import { IMAGE_RATIOS, IMAGE_TIERS } from "@shared/imageSizes";
 import { STUDIO_INSTRUCTIONS, STUDIO_TOOLS, STUDIO_TOOL_NAMES, callStudioTool, type StudioDeps } from "./agentMcpStudio";
@@ -47,7 +48,9 @@ export type McpLibrary = McpAsset["library"];
 
 export type AgentMcpDeps = {
   /** Looks a token up by its hash. Undefined when unknown. */
-  findToken(rawToken: string): Promise<{ id: string; userId: string; revokedAt: Date | null } | undefined>;
+  findToken(rawToken: string): Promise<{ id: string; userId: string; revokedAt: Date | null; expiresAt?: Date | null; maxCreditsPerCall?: number | null } | undefined>;
+  /** OAuth 授權連線的說明網址（401 回應的 WWW-Authenticate 會帶上，Agent 據此開授權頁）。 */
+  resourceMetadataUrl?(req: Request): string;
   /** Calls /api/v1/partner{path} with this token. */
   partner(rawToken: string, req: { method: "GET" | "POST"; path: string; body?: unknown; idempotencyKey?: string }): Promise<{ status: number; body: any }>;
   listCharacters(userId: string): Promise<McpCharacter[]>;
@@ -129,13 +132,26 @@ const imageInput = z.object({
   prompt: z.string().trim().min(1, "prompt 不可為空").max(3000),
   count: z.number().int().min(PARTNER_PRICING.imageCount.min).max(PARTNER_PRICING.imageCount.max).optional().default(1),
   size: z.string().refine(v => SIZE_VALUES.includes(v), "size 必須是 list_options 列出的尺寸之一").optional().default("2048x2048"),
-}).strict();
+  model: z.enum(["seedream", "gpt"]).optional().default("seedream"),
+}).strict().superRefine((v, ctx) => {
+  if (v.model === "gpt" && hasSources(v)) {
+    ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["model"], message: "model=gpt 只能純文字生圖，不能帶角色、人像、服裝或場景" });
+  }
+});
 
 const quoteInput = z.object({
   kind: z.enum(["photoset", "image"]),
   count: z.number().int().min(1).max(PARTNER_PRICING.photosetCount.max),
   watermark: z.boolean().optional().default(false),
+  text_only: z.boolean().optional().default(false),
+  model: z.enum(["seedream", "gpt"]).optional().default("seedream"),
+  size: z.string().refine(v => SIZE_VALUES.includes(v), "size 必須是 list_options 列出的尺寸之一").optional(),
 }).strict();
+
+/** 有沒有帶參考圖（角色、人像、服裝、場景）。沒有＝文字生圖價，有＝圖片修改價，跟網站一樣。 */
+function hasSources(v: { character_id?: string; portrait_id?: string; costume_ids?: string[]; scene_id?: string }) {
+  return !!(v.character_id || v.portrait_id || (v.costume_ids?.length ?? 0) > 0 || v.scene_id);
+}
 
 const jobInput = z.object({ job_id: z.string().regex(/^[0-9a-fA-F-]{8,64}$/, "job_id 格式不正確") }).strict();
 
@@ -162,7 +178,7 @@ const sourceProps = {
   portrait_id: S.str("人像圖庫的 id（search_library library=portrait）。沒有自己的角色時，用它當人物。"),
   costume_ids: { type: "array", items: { type: "string" }, maxItems: 2, description: "服裝圖庫的 id（search_library library=costume），最多 2 套。" },
   scene_id: S.str("網站場景庫的 id（list_scenes）。指定時以這個場景為背景。"),
-  watermark: S.bool("要不要浮水印。不要浮水印每張多 1 積分。預設 false。"),
+  watermark: S.bool(`要不要浮水印。不要浮水印每張多 ${WATERMARK_REMOVAL_COST} 積分。預設 false。`),
   max_credits: S.int("這次最多願意花的積分。實際花費超過就不會送出，請先用 quote 查價。", 1, 100000),
   request_id: S.str("自訂的請求代號（8–100 字元）。網路中斷重送時帶同一個，不會重複扣款。"),
 };
@@ -224,6 +240,9 @@ const BASE_MCP_TOOLS = [
         kind: { type: "string", enum: ["photoset", "image"], description: "photoset 套圖；image 單張或少量圖片" },
         count: S.int("張數。套圖 2–10，圖片 1–4。", 1, PARTNER_PRICING.photosetCount.max),
         watermark: S.bool("要不要浮水印，預設 false。"),
+        text_only: S.bool("image 且不帶任何角色、人像、服裝、場景時填 true（文字生圖價較便宜）。"),
+        model: { type: "string", enum: ["seedream", "gpt"], description: "text_only 時可選 gpt（GPT Image，擅長圖中文字與海報），2K 較貴。" },
+        size: S.str("尺寸（list_options）。GPT 的 2K 和 1K／1.5K 價格不同。"),
       },
       required: ["kind", "count"],
       additionalProperties: false,
@@ -252,7 +271,7 @@ const BASE_MCP_TOOLS = [
   {
     name: "create_image",
     title: "生成圖片",
-    description: "依提示詞生成 1–4 張圖，可帶入角色、人像、服裝與場景當參考圖。會扣積分，失敗自動退回。回傳 job_id，再用 get_job 取圖。",
+    description: `依提示詞生成 1–4 張圖，可帶入角色、人像、服裝與場景當參考圖。價格跟網站一樣：純文字每張 ${TEXT_IMAGE_COST} 積分（GPT 1K／1.5K ${GPT_IMAGE_COST}、2K ${GPT_IMAGE_2K_COST}），帶參考圖每張 ${IMAGE_COST}，不要浮水印各加 ${WATERMARK_REMOVAL_COST}。會扣積分，失敗自動退回。回傳 job_id，再用 get_job 取圖。`,
     inputSchema: {
       type: "object",
       properties: {
@@ -260,6 +279,7 @@ const BASE_MCP_TOOLS = [
         prompt: S.str("畫面描述（繁體中文或英文皆可）。"),
         count: S.int("張數，預設 1。", PARTNER_PRICING.imageCount.min, PARTNER_PRICING.imageCount.max),
         size: S.str("尺寸（list_options），預設 2048x2048。"),
+        model: { type: "string", enum: ["seedream", "gpt"], description: `預設 seedream。gpt＝GPT Image，擅長圖中文字、海報排版，只能純文字生圖（不能帶角色、人像、服裝、場景）。` },
       },
       required: ["prompt", "max_credits"],
       additionalProperties: false,
@@ -328,8 +348,9 @@ function parse<T>(schema: z.ZodType<T, any, any>, args: unknown): T {
   return r.data;
 }
 
+/** 套圖與帶參考圖的圖片：跟網站的圖片修改同價。 */
 function perImage(watermark: boolean) {
-  return watermark ? PARTNER_PRICING.imageWithWatermark : PARTNER_PRICING.imageWithoutWatermark;
+  return imageCost(watermark);
 }
 
 async function partnerOrThrow(deps: AgentMcpDeps, ctx: Ctx, req: Parameters<AgentMcpDeps["partner"]>[1]) {
@@ -441,10 +462,13 @@ export async function callTool(deps: AgentMcpDeps, ctx: Ctx, name: string, args:
       const v = parse(quoteInput, args);
       const range = v.kind === "photoset" ? PARTNER_PRICING.photosetCount : PARTNER_PRICING.imageCount;
       if (v.count < range.min || v.count > range.max) throw new McpToolError("invalid_arguments", `count：${v.kind} 的張數是 ${range.min}–${range.max}`);
-      const credits = perImage(v.watermark) * v.count;
+      const each = v.kind === "image" && v.text_only
+        ? apiImageCost({ watermark: v.watermark, hasReferences: false, model: v.model, size: v.size ?? "2048x2048" })
+        : perImage(v.watermark);
+      const credits = each * v.count;
       const bal = await partnerOrThrow(deps, ctx, { method: "GET", path: "/balance" });
       const balance = Number(bal?.credits) || 0;
-      return { credits, per_image: perImage(v.watermark), balance, enough: balance >= credits, max_credits_per_call: deps.maxCreditsPerCall };
+      return { credits, per_image: each, balance, enough: balance >= credits, max_credits_per_call: deps.maxCreditsPerCall };
     }
     case "create_photoset": {
       const v = parse(photosetInput, args);
@@ -475,7 +499,7 @@ export async function callTool(deps: AgentMcpDeps, ctx: Ctx, name: string, args:
     }
     case "create_image": {
       const v = parse(imageInput, args);
-      const cost = perImage(v.watermark) * v.count;
+      const cost = apiImageCost({ watermark: v.watermark, hasReferences: hasSources(v), model: v.model, size: v.size }) * v.count;
       checkBudget(deps, cost, v.max_credits);
       const src = await gatherSources(deps, ctx, v);
       const refs = [...src.refs];
@@ -484,6 +508,7 @@ export async function callTool(deps: AgentMcpDeps, ctx: Ctx, name: string, args:
       const body = {
         prompt, size: v.size, reference_image_urls: refs.slice(0, PARTNER_PRICING.maxReferenceImages),
         count: v.count, watermark: v.watermark, nsfw: false, external_ref: "mcp",
+        ...(v.model === "gpt" ? { model: "gpt" } : {}),
       };
       const job = await partnerOrThrow(deps, ctx, { method: "POST", path: "/images", body, idempotencyKey: v.request_id ?? randomUUID() });
       return accepted(job, cost, v.count);
@@ -602,8 +627,9 @@ export function registerAgentMcp(app: Express, deps: AgentMcpDeps) {
   const now = deps.now ?? Date.now;
   const failed = new Map<string, number[]>();
 
-  const unauthorized = (res: Response, status: number, message: string) => {
-    res.setHeader("WWW-Authenticate", 'Bearer realm="aichuang-mcp"');
+  const unauthorized = (req: Request, res: Response, status: number, message: string, hadToken: boolean) => {
+    const meta = deps.resourceMetadataUrl ? `, resource_metadata="${deps.resourceMetadataUrl(req)}"` : "";
+    res.setHeader("WWW-Authenticate", `Bearer realm="aichuang-mcp"${hadToken ? ', error="invalid_token"' : ""}${meta}`);
     return res.status(status).json(rpcError(null, -32001, message));
   };
 
@@ -621,13 +647,18 @@ export function registerAgentMcp(app: Express, deps: AgentMcpDeps) {
       }
       const token = /^Bearer\s+(\S+)$/i.exec(req.headers.authorization || "")?.[1];
       const record = token && token.startsWith(PARTNER_TOKEN_PREFIX) ? await deps.findToken(token) : undefined;
-      if (!token || !record || record.revokedAt) {
-        recent.push(now());
-        failed.set(ip, recent);
-        if (failed.size > 5000) failed.clear();
-        return unauthorized(res, 401, "權杖無效或已撤銷。");
+      if (!token || !record || record.revokedAt || (record.expiresAt && record.expiresAt.getTime() <= now())) {
+        if (token) {
+          recent.push(now());
+          failed.set(ip, recent);
+          if (failed.size > 5000) failed.clear();
+        }
+        return unauthorized(req, res, 401, token ? "權杖無效、已過期或已撤銷。" : "需要授權：請在 Agent 裡完成登入授權，或帶 Bearer 權杖。", !!token);
       }
       const ctx: Ctx = { token, tokenId: record.id, userId: record.userId };
+      // 使用者授權時選的「每次最多花多少積分」比全站上限小時，用使用者選的。
+      const callDeps = record.maxCreditsPerCall && record.maxCreditsPerCall < deps.maxCreditsPerCall
+        ? { ...deps, maxCreditsPerCall: record.maxCreditsPerCall } : deps;
 
       const body = req.body;
       const batch = Array.isArray(body);
@@ -637,7 +668,7 @@ export function registerAgentMcp(app: Express, deps: AgentMcpDeps) {
       }
       const replies: object[] = [];
       for (const m of messages) {
-        const r = await handleRpc(deps, ctx, m);
+        const r = await handleRpc(callDeps, ctx, m);
         if (r) replies.push(r);
       }
       if (replies.length === 0) return res.status(202).end();

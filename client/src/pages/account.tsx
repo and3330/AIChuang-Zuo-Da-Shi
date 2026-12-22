@@ -14,6 +14,7 @@ export { NavigationHeader } from "@/components/AppNav";
 import { NavigationHeader } from "@/components/AppNav";
 import { hasGoldAccess } from "@/lib/zone";
 import { GoldApplyDialog } from "@/components/GoldApplyDialog";
+import { AgentConnectionsPanel } from "@/components/AgentConnectionsPanel";
 
 // 帳戶設定：餘額摘要、安全與隱私（生日）、計價。
 // 所有付費（小試身手、開通會員、儲值包、黃金會員）都在會員商城 /store。
@@ -185,6 +186,11 @@ export default function AccountPage() {
               <p className="text-[11px] text-slate-400 mt-1.5">{tr("用來確認年齡，不會公開。生日只能設定一次，請填寫正確。")}</p>
             </>
           )}
+        </Card>
+
+        {/* AI Agent 連線（MCP 授權與權杖） */}
+        <Card title={tr("AI Agent 連線")} icon="fa-robot" id="agents">
+          <AgentConnectionsPanel />
         </Card>
 
         {/* 計價 */}

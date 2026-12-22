@@ -118,7 +118,7 @@ const deps: PartnerDeps = {
     },
     async getImageGeneration(id) { return images.get(id); },
     async createVideoGeneration(d) {
-      const perSec = d.resolution === "720p" ? 8 : 15;
+      const perSec = d.resolution === "720p" ? 7 : 14;
       const row = { id: randomUUID(), status: "pending", bunnyVideoUrl: null, errorMessage: null, updatedAt: new Date(clock), creditsUsed: Math.round(d.duration * perSec), ...d };
       videos.set(row.id, row); return row as any;
     },
@@ -224,7 +224,7 @@ async function main() {
   /* accounts + tokens (through the admin API, like a real admin would) */
   users.set("svc", { id: "svc", credits: 1000, email: "svc@example.test" });
   users.set("other", { id: "other", credits: 1000, email: "other@example.test" });
-  users.set("poor", { id: "poor", credits: 5, email: "poor@example.test" });
+  users.set("poor", { id: "poor", credits: 3, email: "poor@example.test" });
 
   section("後台：建立與列出權杖");
   const created = await call("POST", "/api/admin/partner-tokens", { body: { name: "客戶小鎮", userEmail: "svc@example.test" } });
@@ -260,7 +260,7 @@ async function main() {
   const bal = await call("GET", `${P}/balance`, { token: TOKEN });
   check("balance 回傳綁定帳號積分", bal.status === 200 && bal.json?.credits === 1000, bal.json);
   const pricing = await call("GET", `${P}/pricing`, { token: TOKEN });
-  check("pricing 列出 24 種尺寸與影片費率", pricing.status === 200 && pricing.json?.images?.sizes?.length === 24 && pricing.json?.videos?.per_second?.["1080p"] === 15 && pricing.json?.images?.per_image?.without_watermark === 6 && pricing.json?.images?.per_image?.with_watermark === 5, pricing.json?.images?.per_image);
+  check("pricing 列出 24 種尺寸與影片費率", pricing.status === 200 && pricing.json?.images?.sizes?.length === 24 && pricing.json?.videos?.per_second?.["1080p"] === 14 && pricing.json?.images?.per_image?.without_watermark === 6 && pricing.json?.images?.per_image?.with_watermark === 5, pricing.json?.images?.per_image);
   check("pricing 列出姿勢代號與畫面質感", pricing.json?.photosets?.poses?.length >= 40 && pricing.json?.photosets?.quality_styles?.length === 4);
 
   section("圖片：輸入驗證（都不應扣點）");
@@ -283,10 +283,10 @@ async function main() {
 
   section("圖片：文字生圖成功");
   const t2i = await call("POST", `${P}/images`, { token: TOKEN, body: { prompt: "一隻橘貓坐在窗邊", count: 2, size: "1776x2368", external_ref: "ws_12/post_88" } });
-  check("202 + job_id + queued + credits_charged 12", t2i.status === 202 && !!t2i.json?.job_id && t2i.json?.status === "queued" && t2i.json?.credits_charged === 12, t2i.json);
-  check("扣了 12 積分", users.get("svc")!.credits === before - 12);
+  check("202 + job_id + queued + credits_charged 8（文字生圖 2 張 × 4，與網站同價）", t2i.status === 202 && !!t2i.json?.job_id && t2i.json?.status === "queued" && t2i.json?.credits_charged === 8, t2i.json);
+  check("扣了 8 積分", users.get("svc")!.credits === before - 8);
   const t2iRow = [...images.values()].at(-1);
-  check("建立的是 text-to-image、無浮水印、2 張", t2iRow.type === "text-to-image" && t2iRow.watermark === false && t2iRow.maxImages === 2 && t2iRow.creditsUsed === 12, t2iRow);
+  check("建立的是 text-to-image、無浮水印、2 張", t2iRow.type === "text-to-image" && t2iRow.watermark === false && t2iRow.maxImages === 2 && t2iRow.creditsUsed === 8, t2iRow);
   check("預設不套用提示詞強化（rawPrompt=true）", calls.runImage.at(-1)?.rawPrompt === true);
   const t2iDone = await waitForJob(TOKEN, t2i.json.job_id);
   check("任務 succeeded，2 筆結果", t2iDone.json?.status === "succeeded" && t2iDone.json?.results?.length === 2, t2iDone.json);
@@ -317,7 +317,7 @@ async function main() {
   const idem1 = await call("POST", `${P}/images`, { token: TOKEN, body: { prompt: "重送測試" }, headers: { "Idempotency-Key": "post-88-img-1" } });
   const idem2 = await call("POST", `${P}/images`, { token: TOKEN, body: { prompt: "重送測試" }, headers: { "Idempotency-Key": "post-88-img-1" } });
   check("同 key 重送回同一個 job_id", idem1.status === 202 && idem2.status === 202 && idem1.json.job_id === idem2.json.job_id, [idem1.json, idem2.json]);
-  check("只扣一次、只生成一次", users.get("svc")!.credits === credBefore - 6 && calls.runImage.length === runsBefore + 1);
+  check("只扣一次、只生成一次", users.get("svc")!.credits === credBefore - 4 && calls.runImage.length === runsBefore + 1);
   const idem3 = await call("POST", `${P}/images`, { token: TOKEN, body: { prompt: "內容不同" }, headers: { "Idempotency-Key": "post-88-img-1" } });
   check("同 key 不同內容 → 409 idempotency_key_conflict", idem3.status === 409 && idem3.json?.code === "idempotency_key_conflict", idem3.json);
   const idemOther = await call("POST", `${P}/images`, { token: OTHER, body: { prompt: "重送測試" }, headers: { "Idempotency-Key": "post-88-img-1" } });
@@ -337,12 +337,12 @@ async function main() {
   const failing = await call("POST", `${P}/images`, { token: TOKEN, body: { prompt: "會失敗" } });
   const failed = await waitForJob(TOKEN, failing.json.job_id);
   check("任務 failed，results 為空", failed.json?.status === "failed" && failed.json?.results?.length === 0, failed.json);
-  check("credits_refunded 等於扣的積分，餘額還原", failed.json?.credits_refunded === 6 && failed.json?.credits_charged === 6 && users.get("svc")!.credits === credBeforeFail, { json: failed.json, credits: users.get("svc")!.credits });
+  check("credits_refunded 等於扣的積分，餘額還原", failed.json?.credits_refunded === 4 && failed.json?.credits_charged === 4 && users.get("svc")!.credits === credBeforeFail, { json: failed.json, credits: users.get("svc")!.credits });
   check("錯誤是中文說明＋代碼，且不洩漏內部訊息", failed.json?.code === "content_rejected" && /[一-鿿]/.test(failed.json?.error) && !/sk-SECRET|internal\/path|AtlasCloud/.test(failed.text), failed.json);
   behaviour.image = "partial";
   const part = await call("POST", `${P}/images`, { token: TOKEN, body: { prompt: "部分成功", count: 3 } });
   const partDone = await waitForJob(TOKEN, part.json.job_id);
-  check("部分成功：succeeded、2 筆結果、退 1 張的積分", partDone.json?.status === "succeeded" && partDone.json?.results?.length === 2 && partDone.json?.credits_refunded === 6 && partDone.json?.credits_charged === 18, partDone.json);
+  check("部分成功：succeeded、2 筆結果、退 1 張的積分", partDone.json?.status === "succeeded" && partDone.json?.results?.length === 2 && partDone.json?.credits_refunded === 4 && partDone.json?.credits_charged === 12, partDone.json);
   behaviour.image = "hang";
   const hang = await call("POST", `${P}/images`, { token: TOKEN, body: { prompt: "進行中" } });
   await sleep(40);
@@ -365,17 +365,17 @@ async function main() {
   check("duration 超出範圍 → 400", vBad2.status === 400);
   const credBeforeVid = users.get("svc")!.credits;
   const t2v = await call("POST", `${P}/videos`, { token: TOKEN, body: { type: "text-to-video", prompt: "海浪", duration: 5, quality: "1080p", ratio: "9:16", external_ref: "post_9" } });
-  check("text-to-video：202，扣 75（5 秒 × 15）", t2v.status === 202 && t2v.json?.credits_charged === 75 && users.get("svc")!.credits === credBeforeVid - 75, t2v.json);
+  check("text-to-video：202，扣 70（5 秒 × 14，與網站同價）", t2v.status === 202 && t2v.json?.credits_charged === 70 && users.get("svc")!.credits === credBeforeVid - 70, t2v.json);
   const t2vDone = await waitForJob(TOKEN, t2v.json.job_id);
   check("影片 succeeded，結果是 CDN mp4 且帶寬高", t2vDone.json?.status === "succeeded" && t2vDone.json?.type === "video" && t2vDone.json?.results?.[0]?.url.startsWith(CDN) && t2vDone.json?.results?.[0]?.type === "video" && t2vDone.json?.results?.[0]?.width === 1080 && t2vDone.json?.results?.[0]?.height === 1920, t2vDone.json);
   const i2v = await call("POST", `${P}/videos`, { token: TOKEN, body: { type: "image-to-video", prompt: "轉頭", image_url: "https://img.example/first.jpg", duration: 4, quality: "720p" } });
   const i2vRow = [...videos.values()].at(-1);
-  check("image-to-video：首幀已轉存 CDN，扣 32（4 秒 × 8）", i2v.status === 202 && i2v.json?.credits_charged === 32 && i2vRow.originalImageUrl.startsWith(CDN), i2v.json);
+  check("image-to-video：首幀已轉存 CDN，扣 28（4 秒 × 7）", i2v.status === 202 && i2v.json?.credits_charged === 28 && i2vRow.originalImageUrl.startsWith(CDN), i2v.json);
   behaviour.video = "fail";
   const credBeforeVfail = users.get("svc")!.credits;
   const vFail = await call("POST", `${P}/videos`, { token: TOKEN, body: { type: "text-to-video", prompt: "會逾時" } });
   const vFailed = await waitForJob(TOKEN, vFail.json.job_id);
-  check("影片失敗：failed、全額退點、逾時代碼", vFailed.json?.status === "failed" && vFailed.json?.credits_refunded === 75 && vFailed.json?.code === "generation_timeout" && users.get("svc")!.credits === credBeforeVfail, vFailed.json);
+  check("影片失敗：failed、全額退點、逾時代碼", vFailed.json?.status === "failed" && vFailed.json?.credits_refunded === 70 && vFailed.json?.code === "generation_timeout" && users.get("svc")!.credits === credBeforeVfail, vFailed.json);
   behaviour.video = "succeed";
 
   section("寫真套圖");
@@ -502,9 +502,9 @@ async function main() {
   check("四視圖：owner_ref 不符 → 404，不扣點", fvWrong.status === 404 && users.get("svc")!.credits === svcBeforeChars);
   const runsBeforeFv = calls.runImage.length;
   const fv = await call("POST", `${P}/characters/${CA}/four-views`, { token: TOKEN, body: { owner_ref: A } });
-  check("四視圖：202 + job_id，扣 20（4 張 × 5）", fv.status === 202 && !!fv.json?.job_id && fv.json?.credits_charged === 20 && users.get("svc")!.credits === svcBeforeChars - 20, fv.json);
+  check("四視圖：202 + job_id，扣 30（與網站四視圖同價）", fv.status === 202 && !!fv.json?.job_id && fv.json?.credits_charged === 30 && users.get("svc")!.credits === svcBeforeChars - 30, fv.json);
   const fvAgain = await call("POST", `${P}/characters/${CA}/four-views`, { token: TOKEN, body: { owner_ref: A } });
-  check("生成中再送一次 → 409，不重複扣點", fvAgain.status === 409 && fvAgain.json?.code === "four_views_in_progress" && users.get("svc")!.credits === svcBeforeChars - 20, fvAgain.json);
+  check("生成中再送一次 → 409，不重複扣點", fvAgain.status === 409 && fvAgain.json?.code === "four_views_in_progress" && users.get("svc")!.credits === svcBeforeChars - 30, fvAgain.json);
   async function waitOwned(token: string, id: string, owner: string) {
     for (let i = 0; i < 100; i++) {
       const r = await call("GET", `${P}/jobs/${id}?owner_ref=${owner}`, { token });
@@ -526,7 +526,7 @@ async function main() {
   const fvFailDone = await waitOwned(TOKEN, fvFail.json.job_id, A);
   behaviour.image = "succeed";
   const afterFvFail = await call("GET", `${P}/characters/${charExt.json.id}?owner_ref=${A}`, { token: TOKEN });
-  check("四視圖失敗：全額退點，角色狀態為 failed", fvFailDone.json?.status === "failed" && fvFailDone.json?.credits_refunded === 20 && users.get("svc")!.credits === credBeforeFvFail && afterFvFail.json?.four_view_status === "failed" && afterFvFail.json?.four_view_urls?.length === 0, [fvFailDone.json, afterFvFail.json]);
+  check("四視圖失敗：全額退點，角色狀態為 failed", fvFailDone.json?.status === "failed" && fvFailDone.json?.credits_refunded === 30 && users.get("svc")!.credits === credBeforeFvFail && afterFvFail.json?.four_view_status === "failed" && afterFvFail.json?.four_view_urls?.length === 0, [fvFailDone.json, afterFvFail.json]);
 
   section("用角色生成");
   const credBeforeGen = users.get("svc")!.credits; const jobsBeforeGen = jobs.size;
@@ -707,7 +707,7 @@ async function main() {
   check("明文權杖只在各自的建立回應出現一次", tokenEchoes.every(n => n === 1), tokenEchoes);
   check("所有結果網址都是 CDN https，沒有 /objects/ 或供應商暫時網址", !/provider\.example|"\/objects\//.test(allText));
   const ledgerSum = calls.ledger.reduce((n, l) => n + Number(l.split(" ")[0]), 0);
-  check("積分帳目前後一致（起始 + 異動 = 目前）", 2005 + ledgerSum + mirrored === [...users.values()].reduce((n, u) => n + u.credits, 0), { ledgerSum });
+  check("積分帳目前後一致（起始 + 異動 = 目前）", 2003 + ledgerSum + mirrored === [...users.values()].reduce((n, u) => n + u.credits, 0), { ledgerSum });
 
   server.close();
   console.log(`\n${passed} passed, ${failures.length} failed`);
