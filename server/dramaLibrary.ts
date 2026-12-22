@@ -10,6 +10,7 @@
 
 import { LANGUAGE_NAME, asLang, outputLanguageNote } from "./lang";
 import { FOUR_VIEW_COST, IMAGE_COST } from "@shared/pricing";
+import { FOUR_VIEW_FAILED_REFUNDED, fourViewFailureMessage, worstFailure } from "./generationFailure";
 import type { Express, Request, Response, NextFunction } from "express";
 import { storage } from "./storage";
 import { ObjectStorageService } from "./objectStorage";
@@ -205,8 +206,9 @@ export function registerDramaLibraryRoutes(
     onView?: (soFar: FourViewUrls) => Promise<void>;
     /** Characters made with the builder: their own references and notes instead of refUrls. */
     builder?: BuilderRefs;
-  }): Promise<{ results: FourViewUrls; succeeded: number }> {
+  }): Promise<{ results: FourViewUrls; succeeded: number; errors: string[] }> {
     const { character, builder } = opts;
+    const errors: string[] = [];
     // A character pack can hold up to 30 images; the edit model uses 10.
     const refBase64s = builder ? [] : await Promise.all(opts.refUrls.slice(0, 10).map(loadAsBase64));
     const results: FourViewUrls = {};
@@ -252,9 +254,10 @@ export function registerDramaLibraryRoutes(
         console.log(`✅ Character ${character.name} 四視圖 ${preset.key} 完成`);
       } catch (viewErr: any) {
         console.error(`❌ Character ${character.name} ${preset.key} 失敗:`, viewErr.message);
+        errors.push(String(viewErr?.message ?? viewErr));
       }
     }
-    return { results, succeeded };
+    return { results, succeeded, errors };
   }
 
   // ─── Character builder (two-stage: face card first, then the body) ─────────
@@ -696,6 +699,20 @@ ${menu}
 
       // ── Async background work ────────────────────────────────────────────────
       (async () => {
+        // Give back exactly once, whichever way the background work ends.
+        let settled = false;
+        const giveBack = async () => {
+          if (settled) return;
+          settled = true;
+          if (free) {
+            // Nothing was charged: give the free generation back instead.
+            await db.update(users).set({ freeFourViewUsedAt: null }).where(eq(users.id, userId));
+          } else {
+            await refundCredits(userId, FOUR_VIEW_CREDIT_COST, `角色「${character.name}」四視圖生成失敗退款`);
+          }
+        };
+        const errors: string[] = [];
+        let madeAny = false;
         try {
           const userFolder = user?.username || userId;
           const profile = await builderProfile(character.id);
@@ -707,28 +724,26 @@ ${menu}
             description = await builderDescription(character.id, character.description, profile);
             // No face card means nothing can be drawn: counts as a failed generation (refunded below).
             try { builder = await prepareBuilder(character.id, userId, profile, userFolder); }
-            catch (e: any) { console.error("[CharLib] face card failed:", String(e?.message ?? e).slice(0, 160)); }
+            catch (e: any) { console.error("[CharLib] face card failed:", String(e?.message ?? e).slice(0, 160)); errors.push(String(e?.message ?? e)); }
           } else {
             description = await descriptionForGeneration(character.id, character.description, refUrls);
           }
           if (!profile || builder) {
-            ({ results, succeeded } = await generateViews({
+            let viewErrors: string[];
+            ({ results, succeeded, errors: viewErrors } = await generateViews({
               character, description, refUrls, userFolder, builder,
               keys: frontFirst ? ["front"] : FOUR_VIEW_PRESETS.map(p => p.key),
               onView: soFar => storage.updateCharacter(character.id, { fourViewUrls: soFar } as any).then(() => undefined),
             }));
+            errors.push(...viewErrors);
+            madeAny = succeeded > 0;
           }
 
           if (succeeded === 0) {
-            if (free) {
-              // Nothing was charged: give the free generation back instead.
-              await db.update(users).set({ freeFourViewUsedAt: null }).where(eq(users.id, userId));
-            } else {
-              await refundCredits(userId, FOUR_VIEW_CREDIT_COST, `角色「${character.name}」四視圖生成失敗退款`);
-            }
+            await giveBack();
             await storage.updateCharacter(character.id, {
               fourViewStatus: "failed",
-              fourViewError: "全部視圖生成失敗",
+              fourViewError: fourViewFailureMessage(worstFailure(errors), free ? "全部視圖生成失敗" : FOUR_VIEW_FAILED_REFUNDED, !free),
             } as any);
           } else {
             const done = !frontFirst;
@@ -741,9 +756,13 @@ ${menu}
           }
         } catch (e: any) {
           console.error("[CharLib] four-view generation failed:", e);
+          // Nothing usable came back: give the credits (or the free generation) back, and never show the raw error.
+          if (!madeAny) try { await giveBack(); } catch (refundErr) { console.error("[CharLib] four-view refund failed:", refundErr); }
           await storage.updateCharacter(req.params.id, {
             fourViewStatus: "failed",
-            fourViewError: e.message,
+            fourViewError: settled
+              ? fourViewFailureMessage(worstFailure([...errors, String(e?.message ?? e)]), free ? "全部視圖生成失敗" : FOUR_VIEW_FAILED_REFUNDED, !free)
+              : "四視圖儲存失敗，請稍後重新生成。",
           } as any);
         }
       })().catch(console.error);
@@ -804,14 +823,15 @@ ${menu}
             ? await builderDescription(character.id, character.description, profile)
             : await descriptionForGeneration(character.id, character.description, refUrls);
           const builder = profile ? await prepareBuilder(character.id, userId, profile, userFolder) : undefined;
-          const { results, succeeded } = await generateViews({
+          const { results, succeeded, errors } = await generateViews({
             character, description, refUrls, userFolder, builder,
             keys: ["threeQuarter", "side", "back"], frontUrl: front,
             onView: soFar => storage.updateCharacter(character.id, { fourViewUrls: { front, ...soFar } } as any).then(() => undefined),
           });
           if (succeeded === 0) {
             // Nothing new was made: stay on the confirmation step so it can be pressed again for free.
-            await storage.updateCharacter(character.id, { fourViewStatus: waiting, fourViewUrls: { front }, fourViewError: waiting === FRONT_ACCEPTED ? "其餘三張生成失敗，請再按一次「生成其餘三張」。" : "其餘三張生成失敗，請再按一次確認。" } as any);
+            const retry = waiting === FRONT_ACCEPTED ? "其餘三張生成失敗，請再按一次「生成其餘三張」。" : "其餘三張生成失敗，請再按一次確認。";
+            await storage.updateCharacter(character.id, { fourViewStatus: waiting, fourViewUrls: { front }, fourViewError: fourViewFailureMessage(worstFailure(errors), retry, false) } as any);
           } else {
             await storage.updateCharacter(character.id, {
               fourViewStatus: "completed", fourViewUrls: { front, ...results },
@@ -870,10 +890,10 @@ ${menu}
       res.json({ ok: true, creditsUsed: charged ? IMAGE_COST : 0, freeLeft: Math.max(0, FRONT_FREE_RETRIES - used - 1) });
 
       (async () => {
-        const giveBack = async (message: string) => {
+        const giveBack = async (message: string, errors: string[] = []) => {
           if (charged) await refundCredits(userId, IMAGE_COST, `角色「${character.name}」正面圖重新生成失敗退款`);
           await storage.updateCharacter(character.id, {
-            fourViewStatus: frontConfirmStatus(used), fourViewError: message,
+            fourViewStatus: frontConfirmStatus(used), fourViewError: fourViewFailureMessage(worstFailure(errors), message, charged),
             ...(oldFront ? { fourViewUrls: { front: oldFront } } : {}),
           } as any);
         };
@@ -899,15 +919,15 @@ ${menu}
             ? await builderDescription(character.id, character.description, profile)
             : await descriptionForGeneration(character.id, character.description, refUrls);
           const builder = profile ? await prepareBuilder(character.id, userId, profile, userFolder, redoFace) : undefined;
-          const { results, succeeded } = await generateViews({
+          const { results, succeeded, errors } = await generateViews({
             character, description, refUrls, userFolder, builder,
             keys: ["front"], fileTag: `_r${Date.now()}`,
           });
-          if (succeeded === 0 || !results.front) return await giveBack("正面圖重新生成失敗，沒有算次數，請再試一次。");
+          if (succeeded === 0 || !results.front) return await giveBack("正面圖重新生成失敗，沒有算次數，請再試一次。", errors);
           await storage.updateCharacter(character.id, { fourViewStatus: frontConfirmStatus(used + 1), fourViewUrls: { front: results.front } } as any);
         } catch (e: any) {
           console.error("[CharLib] front view retry failed:", e);
-          await giveBack("正面圖重新生成失敗，沒有算次數，請再試一次。");
+          await giveBack("正面圖重新生成失敗，沒有算次數，請再試一次。", [String(e?.message ?? e)]);
         }
       })().catch(console.error);
     } catch (e: any) {

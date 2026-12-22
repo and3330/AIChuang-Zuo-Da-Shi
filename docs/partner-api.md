@@ -274,7 +274,7 @@ curl https://你的網域/api/v1/partner/jobs/0b7a4f0e-5d0c-4c58-9d0e-2f6b3a1c9e
 | 503 | `storage_unavailable` | CDN 尚未設定，暫時無法受理 |
 | 500 | `internal_error` | 伺服器錯誤；已扣的積分會退回 |
 
-任務層級的 `code`（出現在 `GET /jobs/:id`）：`content_rejected`（未通過安全審查）、`generation_timeout`（逾時）、`generation_failed`（其他生成失敗）、`planning_failed`（寫真套圖規劃失敗）、`storage_failed`（已生成但轉存失敗，這種情況**不會自動退點**，請聯絡管理員）。
+任務層級的 `code`（出現在 `GET /jobs/:id`）：`content_rejected`（未通過安全審查）、`copyright_blocked`（參考圖疑似名人或有版權的角色，被生成服務擋下）、`generation_timeout`（逾時）、`generation_failed`（其他生成失敗）、`planning_failed`（寫真套圖規劃失敗）、`storage_failed`（已生成但轉存失敗，這種情況**不會自動退點**，請聯絡管理員）。
 
 ## AI 角色（依 owner_ref 分開）
 
