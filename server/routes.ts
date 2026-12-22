@@ -41,7 +41,7 @@ import { setAtlasUsageListener, atlasGenerateSpeech, atlasFinishKlingDraft, atla
 import { partnerStore, embedWalletAccount, createPartnerImageIngestor, createPartnerUploadStore } from "./partnerStore";
 import { atlasSizeDimensions } from "./atlasProvider";
 import { assertAllowedRemoteUrl as ssrfAssertAllowedRemoteUrl, assertPublicHttpsUrl, fetchImageWithLimits } from "./ssrfGuard";
-import { atlasGenerateImage, atlasGenerateVideo, atlasGenerateTextVideo, atlasIsConfigured, ATLAS_EDIT_MODEL, ATLAS_T2I_MODEL, ATLAS_I2V_MODEL, ATLAS_T2V_MODEL, ATLAS_KLING_I2V_MODEL, ATLAS_KLING_T2V_MODEL, ATLAS_SEEDANCE_I2V_MODEL, ATLAS_SEEDANCE_T2V_MODEL, ATLAS_MAX_REFERENCE_IMAGES } from "./atlasProvider";
+import { atlasGenerateImage, atlasGenerateVideo, atlasGenerateTextVideo, atlasIsConfigured, ATLAS_EDIT_MODEL, ATLAS_T2I_MODEL, ATLAS_GPT_T2I_MODEL, ATLAS_I2V_MODEL, ATLAS_T2V_MODEL, ATLAS_KLING_I2V_MODEL, ATLAS_KLING_T2V_MODEL, ATLAS_SEEDANCE_I2V_MODEL, ATLAS_SEEDANCE_T2V_MODEL, ATLAS_MAX_REFERENCE_IMAGES } from "./atlasProvider";
 
 const stripe = new Stripe(process.env.STRIPE_SECRET_KEY || "");
 
@@ -1172,11 +1172,20 @@ Sitemap: ${CANONICAL_URL}/sitemap.xml`;
           : insertImageToImageSchema.parse(req.body);
       }
 
-      // All image generation runs on AtlasCloud Seedream 5.5. Any legacy
-      // `provider` / `model` fields sent by an old client are ignored.
-      // Per-image credit cost honours the watermark removal premium.
+      // Image generation runs on AtlasCloud Seedream 5.5. 文字生圖 may pick GPT Image 2.6
+      // (`imageModel: "gpt"`), ordinary zone only. Legacy `provider` / `model` fields are ignored.
+      // Per-image credit cost honours the model and the watermark removal premium.
+      const imageModel = req.body.imageModel === "gpt" ? "gpt" : "seedream";
+      if (imageModel === "gpt") {
+        if (isBatch || (singleValidated as any)?.type !== "text-to-image") {
+          return res.status(400).json({ error: "GPT Image 只能用在文字生圖" });
+        }
+        if (inGoldZone(req, user)) {
+          return res.status(400).json({ error: "黃金專區不能使用 GPT Image" });
+        }
+      }
       const hasWatermark = req.body.watermark !== false;
-      const perImageCost = imageCost(hasWatermark, inGoldZone(req, user));
+      const perImageCost = imageCost(hasWatermark, inGoldZone(req, user), imageModel);
 
       // Adult prompts are accepted only from the gold zone, by a gold member
       // (18+ and terms accepted). Checked before any credits move. Everything
@@ -1187,6 +1196,9 @@ Sitemap: ${CANONICAL_URL}/sitemap.xml`;
       if (refusal) return res.status(refusal.status).json(refusal.body);
       // Also sensitive: an admin's adult prompt sent from an ordinary page.
       const sensitive = goldZone || containsNsfw(promptText);
+      if (imageModel === "gpt" && sensitive) {
+        return res.status(400).json({ error: "GPT Image 不接受成人內容，請改用 Seedream" });
+      }
 
       let creditsNeeded: number;
       if (batchValidated) {
@@ -1241,7 +1253,9 @@ Sitemap: ${CANONICAL_URL}/sitemap.xml`;
           ...(singleValidated as any),
           userId,
           provider: "atlas",
-          model: (singleValidated as any).type === "text-to-image" ? ATLAS_T2I_MODEL : ATLAS_EDIT_MODEL,
+          model: (singleValidated as any).type === "text-to-image"
+            ? (imageModel === "gpt" ? ATLAS_GPT_T2I_MODEL : ATLAS_T2I_MODEL)
+            : ATLAS_EDIT_MODEL,
           // Store the actual amount charged (which for sequential
           // generation is perImageCost × maxImages) so a failure refunds
           // exactly what was deducted.
@@ -1403,7 +1417,10 @@ Sitemap: ${CANONICAL_URL}/sitemap.xml`;
       // One Seedream 5.5 image via AtlasCloud (submit + poll). Throws on any
       // failure so the outer catch refunds the user's credits.
       const generateOneImage = (): Promise<string> =>
-        atlasGenerateImage({ prompt: finalPrompt, images: referenceImages, size: sizeValue });
+        atlasGenerateImage({
+          prompt: finalPrompt, images: referenceImages, size: sizeValue,
+          model: generation.type === "text-to-image" && generation.model === ATLAS_GPT_T2I_MODEL ? ATLAS_GPT_T2I_MODEL : null,
+        });
 
       const isSequential = generation.sequentialGeneration && generation.maxImages && generation.maxImages > 1;
       

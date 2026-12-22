@@ -2984,4 +2984,7 @@ export const en: Record<string, string> = {
   "剩餘 {0} 份 · 每個帳號限領一次": "{0} left · one per account",
   "活動贈點": "Campaign bonus",
   "下載 QR Code": "Download QR code",
+  "生圖模型": "Image model",
+  "GPT Image 擅長圖中文字、海報排版與複雜構圖，速度較慢；不接受成人內容，最大 2K。": "GPT Image is best at text in images, poster layouts and complex scenes. It is slower, refuses adult content, and goes up to 2K.",
+  "Seedream 5.5 速度快、寫實質感好，適合大多數圖片。": "Seedream 5.5 is fast and realistic, and suits most images.",
 };

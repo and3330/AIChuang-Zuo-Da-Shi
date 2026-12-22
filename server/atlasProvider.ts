@@ -25,6 +25,9 @@ const ATLAS_BASE = "https://api.atlascloud.ai";
 
 export const ATLAS_EDIT_MODEL = "bytedance/seedream-v5.5/edit";
 export const ATLAS_T2I_MODEL = "bytedance/seedream-v5.5/text-to-image";
+/** GPT Image 2.6 Sunburst text-to-image: optional model for 文字生圖 (ordinary zone only). */
+export const ATLAS_GPT_T2I_MODEL = "openai/gpt-image-2.6-sunburst/text-to-image";
+export const GPT_IMAGE_QUALITY = "medium";
 /** Friendly name for logs / UI. */
 export const ATLAS_IMAGE_MODEL_LABEL = "Seedream 5.5";
 /** The edit model accepts at most 10 reference images. */
@@ -99,6 +102,26 @@ export function toAtlasSize(size: string | null | undefined): string {
     if (score < bestScore) { bestScore = score; best = p; }
   }
   return `${best[0]}*${best[1]}`;
+}
+
+/** GPT Image 2.6 sizes up to 2K (larger ones cost much more and are not offered). */
+const GPT_SIZE_PRESETS: Array<[number, number]> = [
+  [1024, 1024], [1024, 768], [768, 1024], [1024, 1536], [1536, 1024],
+  [2048, 2048], [2048, 1152], [1152, 2048], [2560, 1088], [1088, 2560],
+];
+
+/** Map an app-level size to the closest GPT Image preset: aspect ratio first, then pixel budget. */
+export function toGptSize(size: string | null | undefined): string {
+  const [w0, h0] = toAtlasSize(size).split("*").map(Number);
+  const ratio = w0 / h0;
+  const area = Math.min(w0 * h0, 2048 * 2048);
+  let best = GPT_SIZE_PRESETS[0];
+  let bestScore = Infinity;
+  for (const p of GPT_SIZE_PRESETS) {
+    const score = Math.abs(Math.log((p[0] / p[1]) / ratio)) * 10 + Math.abs(Math.log((p[0] * p[1]) / area));
+    if (score < bestScore) { bestScore = score; best = p; }
+  }
+  return `${best[0]}x${best[1]}`;
 }
 
 /** Width / height (px) an app-level size resolves to. */
@@ -211,6 +234,8 @@ export async function atlasGenerateImage(args: {
   images?: string | string[] | null;
   /** App-level size; mapped to the nearest official preset. */
   size?: string | null;
+  /** ATLAS_GPT_T2I_MODEL for GPT Image (text only); anything else means Seedream. */
+  model?: string | null;
 }): Promise<string> {
   const refs = (Array.isArray(args.images) ? args.images : args.images ? [args.images] : [])
     .filter((x): x is string => typeof x === "string" && x.length > 0);
@@ -219,13 +244,25 @@ export async function atlasGenerateImage(args: {
   }
   const referenceImages = refs.slice(0, ATLAS_MAX_REFERENCE_IMAGES);
 
-  const payload: Record<string, any> = {
-    model: referenceImages.length > 0 ? ATLAS_EDIT_MODEL : ATLAS_T2I_MODEL,
-    prompt: args.prompt,
-    size: toAtlasSize(args.size),
-    // Results are re-hosted as .jpg and never need an alpha channel.
-    output_format: "jpeg",
-  };
+  const useGpt = args.model === ATLAS_GPT_T2I_MODEL;
+  if (useGpt && referenceImages.length > 0) throw new Error("GPT Image 只支援文字生圖");
+  const payload: Record<string, any> = useGpt
+    ? {
+        model: ATLAS_GPT_T2I_MODEL,
+        prompt: args.prompt,
+        size: toGptSize(args.size),
+        quality: GPT_IMAGE_QUALITY,
+        background: "opaque",
+        output_format: "jpeg",
+        n: 1,
+      }
+    : {
+        model: referenceImages.length > 0 ? ATLAS_EDIT_MODEL : ATLAS_T2I_MODEL,
+        prompt: args.prompt,
+        size: toAtlasSize(args.size),
+        // Results are re-hosted as .jpg and never need an alpha channel.
+        output_format: "jpeg",
+      };
   if (referenceImages.length > 0) payload.reference_images = referenceImages;
 
   const predictionId = await atlasSubmitJob(payload);

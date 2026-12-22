@@ -2966,7 +2966,10 @@
     "前往帳號頁認證 Email": "Xác minh email ở trang tài khoản",
     "剩餘 {0} 份 · 每個帳號限領一次": "Còn {0} suất · mỗi tài khoản một lần",
     "活動贈點": "Điểm thưởng sự kiện",
-    "下載 QR Code": "Tải mã QR"
+    "下載 QR Code": "Tải mã QR",
+    "生圖模型": "Mô hình tạo ảnh",
+    "GPT Image 擅長圖中文字、海報排版與複雜構圖，速度較慢；不接受成人內容，最大 2K。": "GPT Image giỏi chữ trong ảnh, bố cục poster và bố cục phức tạp; chậm hơn, không nhận nội dung người lớn, tối đa 2K.",
+    "Seedream 5.5 速度快、寫實質感好，適合大多數圖片。": "Seedream 5.5 nhanh, chân thực, phù hợp với hầu hết ảnh."
   },
   "server": {
     "（含去浮水印）": "（đã xóa hình mờ）",
@@ -3203,7 +3206,11 @@
     "截止時間格式不對": "Định dạng hạn chót không đúng",
     "截止時間要在現在之後": "Hạn chót phải ở tương lai",
     "建立活動失敗": "Không tạo được chiến dịch",
-    "更新活動失敗": "Không cập nhật được chiến dịch"
+    "更新活動失敗": "Không cập nhật được chiến dịch",
+    "GPT Image 只能用在文字生圖": "GPT Image chỉ dùng cho tạo ảnh từ văn bản",
+    "黃金專區不能使用 GPT Image": "Không dùng được GPT Image trong khu vàng",
+    "GPT Image 不接受成人內容，請改用 Seedream": "GPT Image không nhận nội dung người lớn, hãy dùng Seedream.",
+    "GPT Image 只支援文字生圖": "GPT Image chỉ hỗ trợ tạo ảnh từ văn bản"
   },
   "patterns": {
     "AtlasCloud 任務建立失敗 ({0}): {1}": "Không thể tạo tác vụ AtlasCloud ({0}): {1}",
