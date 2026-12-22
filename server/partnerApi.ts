@@ -26,6 +26,7 @@
  *   - Anything involving a character never uses the NSFW prompt enhancer.
  */
 
+import { failureKind } from "./generationFailure";
 import { IMAGE_COST } from "@shared/pricing";
 import type { Express, Request, Response, NextFunction } from "express";
 import { createHash, randomBytes, randomUUID } from "crypto";
@@ -488,6 +489,9 @@ type JobStatus = "queued" | "processing" | "succeeded" | "failed";
 /** Map an internal failure message to text that is safe to show a partner. */
 function publicFailure(message: string | null | undefined): { error: string; code: string } {
   const m = (message || "").toLowerCase();
+  if (failureKind(message) === "copyright") {
+    return { error: "參考圖可能是名人或有版權的角色，被生成服務擋下，積分已退回，請更換圖片後再試。", code: "copyright_blocked" };
+  }
   if (m.includes("sensitive") || m.includes("敏感") || m.includes("content") && m.includes("policy") || m.includes("審查") || m.includes("moderation")) {
     return { error: "內容未通過安全審查，請調整提示詞或更換圖片後再試。", code: "content_rejected" };
   }

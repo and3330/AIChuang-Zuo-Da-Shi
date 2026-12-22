@@ -1,4 +1,5 @@
 import { randomUUID } from "crypto";
+import { failureKind } from "./generationFailure";
 import { z } from "zod";
 import { fallbackMotionPrompt, dramaSceneSeconds, dramaResolution, dramaVideoCost, dramaFinishCost, DRAMA_SECONDS, sceneShotNote, sceneSpeakingNote } from "@shared/dramaMotion";
 import type { Express, Request, Response, NextFunction } from "express";
@@ -49,6 +50,9 @@ const anthropic = createAtlasSeedClient();
 
 function translateApiError(rawError: string): string {
   const lower = rawError.toLowerCase();
+  if (failureKind(rawError) === "copyright") {
+    return "參考圖片可能是名人或有版權的角色，被生成服務擋下，請更換圖片後重試";
+  }
   if (lower.includes("inputtextsensitivecontentdetected") || lower.includes("input text may contain sensitive")) {
     return "提示詞包含敏感內容被系統攔截，請修改用詞後重試（避免暴力、色情、政治、名人姓名等敏感字眼）";
   }
