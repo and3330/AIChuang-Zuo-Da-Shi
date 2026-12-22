@@ -27,7 +27,8 @@
  */
 
 import { failureKind } from "./generationFailure";
-import { IMAGE_COST } from "@shared/pricing";
+import { FOUR_VIEW_COST, IMAGE_MODEL_KEYS, apiImageCost, fourViewShares, imageCost, videoCostPerSecond, VIDEO_COST_PER_SECOND } from "@shared/pricing";
+import { ATLAS_GPT_T2I_MODEL } from "./atlasProvider";
 import type { Express, Request, Response, NextFunction } from "express";
 import { createHash, randomBytes, randomUUID } from "crypto";
 import { z } from "zod";
@@ -40,10 +41,7 @@ import { PHOTO_LOOKS, POSES, photoLookSuffix, poseById, referenceNote, type Phot
 /* ───────────────────────── pricing (keep in sync with routes.ts) ───────────────────────── */
 
 export const PARTNER_PRICING = {
-  // The partner API keeps its own prices; site price changes do not move them.
-  imageWithWatermark: 5,
-  imageWithoutWatermark: 6,
-  videoPerSecond: { "720p": 8, "1080p": 15 } as Record<string, number>,
+  // 價格跟網站一樣（2026-12-22 起）：圖片見 apiImageCost()，影片見 videoCostPerSecond()，四視圖 FOUR_VIEW_COST。
   videoDuration: { min: 4, max: 12, default: 5 },
   imageCount: { min: 1, max: 4 },
   photosetCount: { min: 2, max: 10 },
@@ -60,7 +58,7 @@ export const PARTNER_CHARACTERS = {
   maxPerRequest: 3,
   /** Reference images taken from one character per generation. */
   maxImagesPerCharacter: 4,
-  fourViewCost: FOUR_VIEW_PRESETS.length * IMAGE_COST,
+  fourViewCost: FOUR_VIEW_COST,
 };
 
 export type PartnerUploadFormat = "jpg" | "png" | "webp";
@@ -293,7 +291,15 @@ const imageBody = z.object({
   external_ref: externalRef,
   owner_ref: ownerRefField.optional(),
   character_ids: characterIdsField(PARTNER_CHARACTERS.maxPerRequest),
-}).strict().superRefine(requireOwnerForCharacters);
+  /** 文字生圖可選 GPT Image（不能帶參考圖或角色、不能 nsfw）。 */
+  model: z.enum(IMAGE_MODEL_KEYS as [string, ...string[]]).optional().default("seedream"),
+}).strict().superRefine(requireOwnerForCharacters).superRefine((v, ctx) => {
+  if (v.model !== "gpt") return;
+  if (v.reference_image_urls.length > 0 || (v.character_ids?.length ?? 0) > 0) {
+    ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["model"], message: "model=gpt 只能用在文字生圖，不能帶 reference_image_urls 或 character_ids" });
+  }
+  if (v.nsfw) ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["model"], message: "model=gpt 不接受 nsfw" });
+});
 
 const videoBody = z.object({
   type: z.enum(["image-to-video", "text-to-video"]),
@@ -622,7 +628,7 @@ export function registerPartnerRoutes(app: Express, deps: PartnerDeps) {
       const record = token && token.startsWith(PARTNER_TOKEN_PREFIX)
         ? await deps.store.findTokenByHash(hashPartnerToken(token))
         : undefined;
-      if (!record || record.revokedAt) {
+      if (!record || record.revokedAt || (record.expiresAt && record.expiresAt.getTime() <= now())) {
         const wait = failedAuthLimiter.take(ip, FAILED_AUTH_PER_MINUTE, now());
         if (wait > 0) {
           throw new PartnerError(429, "rate_limited", "驗證失敗次數過多，請稍後再試。", { "Retry-After": String(wait) });
@@ -902,7 +908,10 @@ export function registerPartnerRoutes(app: Express, deps: PartnerDeps) {
       if (replay) return await replyAccepted(res, replay);
 
       assertStorage();
-      const perImage = body.watermark ? PARTNER_PRICING.imageWithWatermark : PARTNER_PRICING.imageWithoutWatermark;
+      const perImage = apiImageCost({
+        watermark: body.watermark, nsfw: body.nsfw, size: body.size, model: body.model as any,
+        hasReferences: body.reference_image_urls.length > 0 || (body.character_ids?.length ?? 0) > 0,
+      });
       const cost = perImage * body.count;
       await assertDailyLimit(token, "image", body.count);
       await assertBalance(token.userId, cost);
@@ -935,6 +944,7 @@ export function registerPartnerRoutes(app: Express, deps: PartnerDeps) {
           sequentialGeneration: body.count > 1,
           maxImages: body.count > 1 ? body.count : undefined,
           provider: "atlas",
+          ...(body.model === "gpt" && refs.length === 0 ? { model: ATLAS_GPT_T2I_MODEL } : {}),
           creditsUsed: cost,
         });
         await deps.store.updateJob(job.id, { generationIds: [generation.id], phase: "running" });
@@ -961,7 +971,7 @@ export function registerPartnerRoutes(app: Express, deps: PartnerDeps) {
       if (replay) return await replyAccepted(res, replay);
 
       assertStorage();
-      const cost = Math.round(body.duration * PARTNER_PRICING.videoPerSecond[body.quality]);
+      const cost = Math.round(body.duration * videoCostPerSecond(null, body.quality));
       await assertDailyLimit(token, "video", 1);
       await assertBalance(token.userId, cost);
 
@@ -1019,7 +1029,7 @@ export function registerPartnerRoutes(app: Express, deps: PartnerDeps) {
       assertStorage();
       // Picked poses decide the number of shots (one each), like on the website.
       const count = body.poses.length >= 2 && body.planner === "ai" ? body.poses.length : body.count;
-      const perImage = body.watermark ? PARTNER_PRICING.imageWithWatermark : PARTNER_PRICING.imageWithoutWatermark;
+      const perImage = imageCost(body.watermark, body.nsfw);
       const cost = perImage * count;
       await assertDailyLimit(token, "image", count);
       await assertBalance(token.userId, cost);
@@ -1284,7 +1294,8 @@ export function registerPartnerRoutes(app: Express, deps: PartnerDeps) {
       try {
         const batchId = randomUUID();
         const ids: string[] = [];
-        for (const view of views) {
+        const shares = fourViewShares(views.length);
+        for (let vi = 0; vi < views.length; vi++) { const view = views[vi];
           const g = await deps.core.createImageGeneration({
             userId: token.userId,
             type: "image-to-image",
@@ -1295,7 +1306,7 @@ export function registerPartnerRoutes(app: Express, deps: PartnerDeps) {
             watermark: false,
             size: FOUR_VIEW_SIZE,
             provider: "atlas",
-            creditsUsed: IMAGE_COST,
+            creditsUsed: shares[vi],
           });
           ids.push(g.id);
         }
@@ -1347,9 +1358,19 @@ export function registerPartnerRoutes(app: Express, deps: PartnerDeps) {
     res.json({
       unit: "credits",
       images: {
-        per_image: { without_watermark: PARTNER_PRICING.imageWithoutWatermark, with_watermark: PARTNER_PRICING.imageWithWatermark },
+        // 跟網站同價。per_image＝帶參考圖或角色（圖片修改價）；text_only＝只有文字（文字生圖價）。
+        per_image: { without_watermark: imageCost(false), with_watermark: imageCost(true) },
+        text_only: {
+          seedream: { without_watermark: apiImageCost({ watermark: false, hasReferences: false }), with_watermark: apiImageCost({ watermark: true, hasReferences: false }) },
+          gpt: {
+            up_to_1_5k: { without_watermark: apiImageCost({ watermark: false, hasReferences: false, model: "gpt", size: "1024x1024" }), with_watermark: apiImageCost({ watermark: true, hasReferences: false, model: "gpt", size: "1024x1024" }) },
+            "2k": { without_watermark: apiImageCost({ watermark: false, hasReferences: false, model: "gpt", size: "2048x2048" }), with_watermark: apiImageCost({ watermark: true, hasReferences: false, model: "gpt", size: "2048x2048" }) },
+          },
+        },
+        nsfw: { without_watermark: imageCost(false, true), with_watermark: imageCost(true, true) },
+        models: ["seedream", "gpt"],
         default_watermark: false,
-        note: "所有畫質與比例的積分相同；一次請求的費用為 per_image × count。",
+        note: "價格與網站相同。帶 reference_image_urls 或 character_ids 用 per_image；只有文字用 text_only（Seedream 不分尺寸；GPT 只能文字生圖、2K 較貴）；nsfw 用 nsfw。一次請求的費用為單價 × count。",
         count: PARTNER_PRICING.imageCount,
         max_reference_images: PARTNER_PRICING.maxReferenceImages,
         sizes: IMAGE_RATIOS.flatMap(r => IMAGE_TIERS.map(t => ({
@@ -1358,13 +1379,14 @@ export function registerPartnerRoutes(app: Express, deps: PartnerDeps) {
         }))),
       },
       videos: {
-        per_second: PARTNER_PRICING.videoPerSecond,
+        per_second: VIDEO_COST_PER_SECOND,
         duration_seconds: PARTNER_PRICING.videoDuration,
         ratios: ["16:9", "9:16", "1:1"],
         note: "費用為 per_second × duration。image-to-video 的畫面比例跟隨首幀圖片，ratio 只對 text-to-video 生效。",
       },
       photosets: {
-        per_image: { without_watermark: PARTNER_PRICING.imageWithoutWatermark, with_watermark: PARTNER_PRICING.imageWithWatermark },
+        per_image: { without_watermark: imageCost(false), with_watermark: imageCost(true) },
+        nsfw_per_image: { without_watermark: imageCost(false, true), with_watermark: imageCost(true, true) },
         planning: 0,
         count: PARTNER_PRICING.photosetCount,
         max_reference_images: PARTNER_PRICING.photosetMaxReferenceImages,
@@ -1497,6 +1519,7 @@ export function registerPartnerRoutes(app: Express, deps: PartnerDeps) {
     allowNsfw: !!t.allowNsfw, rateLimitPerMinute: t.rateLimitPerMinute,
     dailyImageLimit: t.dailyImageLimit ?? null, dailyVideoLimit: t.dailyVideoLimit ?? null,
     createdAt: t.createdAt, lastUsedAt: t.lastUsedAt, revokedAt: t.revokedAt,
+    kind: t.kind ?? "manual", expiresAt: t.expiresAt ?? null, maxCreditsPerCall: t.maxCreditsPerCall ?? null,
   });
 
   const limitField = z.number().int().min(1).max(1_000_000).nullable().optional();

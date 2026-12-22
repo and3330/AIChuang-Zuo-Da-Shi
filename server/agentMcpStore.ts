@@ -34,7 +34,7 @@ export function createAgentMcpDeps(opts: {
   return {
     findToken: async (raw) => {
       const t = await partnerStore.findTokenByHash(hashPartnerToken(raw));
-      return t ? { id: t.id, userId: t.userId, revokedAt: t.revokedAt ?? null } : undefined;
+      return t ? { id: t.id, userId: t.userId, revokedAt: t.revokedAt ?? null, expiresAt: t.expiresAt ?? null, maxCreditsPerCall: t.maxCreditsPerCall ?? null } : undefined;
     },
 
     // Loopback to our own partner API so charging, refunds and checks stay in one place.

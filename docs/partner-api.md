@@ -16,7 +16,8 @@
 |---|---|
 | 扣點 | 建立任務時先扣；每個權杖綁定一個帳號，扣那個帳號的積分 |
 | 退點 | 失敗的部分自動退回，反映在任務的 `credits_refunded` |
-| 浮水印 | 預設**不加**（`watermark: false`），圖片每張 6 積分（5 + 去除浮水印 1）；設為 `true` 為每張 5 積分 |
+| 價格 | 2026-12-22 起和網站完全相同，以 `/pricing` 為準。圖片：只有文字（文字生圖）Seedream 每張 3、GPT 1K／1.5K 3、2K 5；帶參考圖或角色每張 5；`nsfw` 每張 5。影片每秒 720p 7、1080p 14。四視圖 30 |
+| 浮水印 | 預設**不加**（`watermark: false`）：一般圖片每張 +1 積分，`nsfw` 圖片每張 +3 積分；設為 `true` 不加價 |
 | NSFW 提示詞強化 | 預設**不套用**。必須權杖已開放，且該次請求帶 `"nsfw": true` 才會套用 |
 | 結果網址 | 一律是已轉存 CDN 的 https 網址，不會回暫時網址 |
 | 參考圖／首幀 | 只接受 https 公開網址；不可轉址；必須是圖片且小於 25MB；會先下載並轉存再使用 |
@@ -42,6 +43,12 @@ curl https://你的網域/api/v1/partner/pricing -H "Authorization: Bearer $TOKE
   "unit": "credits",
   "images": {
     "per_image": { "without_watermark": 6, "with_watermark": 5 },
+    "text_only": {
+      "seedream": { "without_watermark": 4, "with_watermark": 3 },
+      "gpt": { "up_to_1_5k": { "without_watermark": 4, "with_watermark": 3 }, "2k": { "without_watermark": 6, "with_watermark": 5 } }
+    },
+    "nsfw": { "without_watermark": 8, "with_watermark": 5 },
+    "models": ["seedream", "gpt"],
     "default_watermark": false,
     "count": { "min": 1, "max": 4 },
     "max_reference_images": 10,
@@ -51,7 +58,7 @@ curl https://你的網域/api/v1/partner/pricing -H "Authorization: Bearer $TOKE
     ]
   },
   "videos": {
-    "per_second": { "720p": 8, "1080p": 15 },
+    "per_second": { "720p": 7, "1080p": 14 },
     "duration_seconds": { "min": 4, "max": 12, "default": 5 },
     "ratios": ["16:9", "9:16", "1:1"]
   },
@@ -91,8 +98,9 @@ curl https://你的網域/api/v1/partner/balance -H "Authorization: Bearer $TOKE
 | `watermark` | 否 | 預設 `false` |
 | `nsfw` | 否 | 預設 `false`，需權杖已開放 |
 | `external_ref` | 否 | 最長 200 字，原樣存下並在查詢時回傳 |
+| `model` | 否 | `seedream`（預設）或 `gpt`。`gpt`＝GPT Image，擅長圖中文字與海報排版；只能純文字生圖（不能帶 `reference_image_urls`、`character_ids`），不接受 `nsfw` |
 
-費用：每張積分 × `count`。
+費用：每張積分 × `count`。沒有參考圖與角色用 `text_only` 的價格，有就用 `per_image`，`nsfw` 用 `nsfw`（都和網站相同）。
 
 ```bash
 curl -X POST https://你的網域/api/v1/partner/images \
@@ -119,7 +127,7 @@ curl -X POST https://你的網域/api/v1/partner/images \
 | `quality` | 否 | `720p` 或 `1080p`，預設 `1080p` |
 | `nsfw`、`external_ref` | 否 | 同圖片 |
 
-費用：每秒積分 × `duration`（720p 每秒 8、1080p 每秒 15）。
+費用：每秒積分 × `duration`（720p 每秒 7、1080p 每秒 14，和網站相同）。
 
 ```bash
 curl -X POST https://你的網域/api/v1/partner/videos \
@@ -292,7 +300,7 @@ curl https://你的網域/api/v1/partner/jobs/0b7a4f0e-5d0c-4c58-9d0e-2f6b3a1c9e
 | 每個 `owner_ref` 的角色數 | 最多 50 個，各 `owner_ref` 各自計算 |
 | 一次請求可帶的角色 | 圖片、寫真套圖最多 3 個；影片 1 個 |
 | 每個角色帶入的參考圖 | 最多 4 張：有四視圖用四視圖（正面第一張），沒有就用前幾張參考圖 |
-| 四視圖費用 | 20 積分（4 張 × 5） |
+| 四視圖費用 | 30 積分（和網站相同） |
 | 建立、修改、刪除角色，上傳照片 | 不收費 |
 | `owner_ref` 格式 | 1–100 個字元，英數與符號，不可有空白或中文 |
 

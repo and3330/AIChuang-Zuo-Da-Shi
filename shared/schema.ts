@@ -635,6 +635,42 @@ export const partnerTokens = pgTable("partner_tokens", {
   createdAt: timestamp("created_at").defaultNow(),
   lastUsedAt: timestamp("last_used_at"),
   revokedAt: timestamp("revoked_at"),
+  /** manual＝管理員在後台建立；personal＝使用者自己在帳號頁建立；oauth＝Agent 經授權頁取得。 */
+  kind: text("kind").notNull().default("manual"),
+  /** oauth：是哪個 Agent（oauth_clients.id）。 */
+  oauthClientId: varchar("oauth_client_id"),
+  /** 權杖到期時間（oauth 的存取權杖 1 小時）；null＝不會過期。 */
+  expiresAt: timestamp("expires_at"),
+  /** oauth：更新權杖的 SHA-256，每次換發都會換新。 */
+  refreshTokenHash: text("refresh_token_hash").unique(),
+  refreshExpiresAt: timestamp("refresh_expires_at"),
+  /** MCP 每次呼叫最多花的積分；null＝用全站預設 MCP_MAX_CREDITS_PER_CALL。 */
+  maxCreditsPerCall: integer("max_credits_per_call"),
+});
+
+/**
+ * MCP 授權連線（OAuth 2.1）：Agent 自己登記的用戶端（動態登記，公開用戶端、沒有密鑰）。
+ */
+export const oauthClients = pgTable("oauth_clients", {
+  id: varchar("id").primaryKey(),
+  name: text("name").notNull(),
+  redirectUris: text("redirect_uris").array().notNull(),
+  createdAt: timestamp("created_at").defaultNow(),
+  lastUsedAt: timestamp("last_used_at"),
+});
+
+/** 授權碼：使用者在授權頁按「允許」後產生，10 分鐘內換一次權杖就失效。只存 SHA-256。 */
+export const oauthCodes = pgTable("oauth_codes", {
+  codeHash: text("code_hash").primaryKey(),
+  clientId: varchar("client_id").notNull(),
+  userId: varchar("user_id").notNull(),
+  redirectUri: text("redirect_uri").notNull(),
+  codeChallenge: text("code_challenge").notNull(),
+  maxCreditsPerCall: integer("max_credits_per_call").notNull(),
+  dailyImageLimit: integer("daily_image_limit"),
+  expiresAt: timestamp("expires_at").notNull(),
+  usedAt: timestamp("used_at"),
+  createdAt: timestamp("created_at").defaultNow(),
 });
 
 /** One row per partner request; status is derived from its generations. */
@@ -785,6 +821,8 @@ export const libraryAssets = pgTable("library_assets", {
 
 export type LibraryAsset = typeof libraryAssets.$inferSelect;
 export type PartnerToken = typeof partnerTokens.$inferSelect;
+export type OAuthClient = typeof oauthClients.$inferSelect;
+export type OAuthCode = typeof oauthCodes.$inferSelect;
 export type PartnerJob = typeof partnerJobs.$inferSelect;
 export type PartnerCharacter = typeof partnerCharacters.$inferSelect;
 export type PartnerEmbedSession = typeof partnerEmbedSessions.$inferSelect;

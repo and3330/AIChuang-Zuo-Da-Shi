@@ -35,6 +35,8 @@ import { registerVaultRoutes } from "./vault";
 import { registerShowcaseRoutes } from "./showcase";
 import { registerCostRoutes, recordProviderUsage } from "./costs";
 import { registerSubscriptionRoutes } from "./subscriptions";
+import { registerOAuth, resourceMetadataUrl } from "./oauth";
+import { oauthStore } from "./oauthStore";
 import { registerClaimRoutes } from "./claims";
 import { claimStore } from "./claimStore";
 import { parseStripeWebhook, isProductionRuntime, fetchPaidCheckoutSession } from "./stripeWebhook";
@@ -4988,7 +4990,9 @@ ${Array.from({ length: total }, (_, i) => `第 ${i + 1} 幕：${getNarrativeRole
 
   // ─── MCP 端點（/api/mcp）：讓經營社群的 AI Agent 取用角色、服裝、場景並生成套圖 ───
   // Same service tokens as the partner API; generations go through it. See server/agentMcp.ts.
-  registerAgentMcp(app, createAgentMcpDeps({ cdnUrl: fixBunnyCdnUrl, isCdnUrl: (url) => bunnyStorage.isOwnCdnUrl(url), ingestImage: createPartnerImageIngestor(bunnyStorage, fixBunnyCdnUrl) }));
+  // 授權連線（OAuth 2.1）：一般人在 Claude、ChatGPT 貼上 /api/mcp，登入後按「允許」就能連。見 server/oauth.ts。
+  registerOAuth(app, { store: oauthStore, getUser: (id) => storage.getUser(id), requireAuth });
+  registerAgentMcp(app, { ...createAgentMcpDeps({ cdnUrl: fixBunnyCdnUrl, isCdnUrl: (url) => bunnyStorage.isOwnCdnUrl(url), ingestImage: createPartnerImageIngestor(bunnyStorage, fixBunnyCdnUrl) }), resourceMetadataUrl });
 
   const httpServer = createServer(app);
   return httpServer;

@@ -58,6 +58,20 @@ export function textToImageCost(watermark: boolean, gold: boolean = false, model
 }
 
 /**
+ * 對外 API 與 MCP 每張圖的價格：跟網站完全一樣（2026-12-22 老闆指示）。
+ * 沒有參考圖＝文字生圖價（textToImageCost）；有參考圖＝圖片修改價（imageCost）；成人內容照黃金專區價。
+ */
+export function apiImageCost(o: { watermark: boolean; nsfw?: boolean; hasReferences: boolean; model?: ImageModelKey; size?: string | null }): number {
+  return o.hasReferences ? imageCost(o.watermark, !!o.nsfw) : textToImageCost(o.watermark, !!o.nsfw, o.model ?? "seedream", o.size);
+}
+
+/** 四視圖一次 4 張的價格拆到每張（退款用），加總等於 FOUR_VIEW_COST。 */
+export function fourViewShares(views = 4): number[] {
+  const base = Math.floor(FOUR_VIEW_COST / views), extra = FOUR_VIEW_COST - base * views;
+  return Array.from({ length: views }, (_, i) => base + (i < extra ? 1 : 0));
+}
+
+/**
  * 影片每秒（預設模型 WAN 3.0）。2026-12-21 小幅降價：8→7、15→14
  * （WAN 成本 US$0.08／0.16 每秒，扣 8% 手續費後約 2.5 倍）。
  */
