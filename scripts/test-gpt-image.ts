@@ -1,6 +1,7 @@
 // GPT Image 文字生圖測試：npx tsx scripts/test-gpt-image.ts
 import assert from "node:assert/strict";
-import { imageCost, GPT_IMAGE_COST, IMAGE_COST } from "../shared/pricing";
+import { imageCost, textToImageCost, isLargeImageSize, GPT_IMAGE_COST, GPT_IMAGE_2K_COST, TEXT_IMAGE_COST, IMAGE_COST } from "../shared/pricing";
+import { IMAGE_RATIOS } from "../shared/imageSizes";
 // costs.ts 會載入資料庫模組；給一個不會真的連線的網址（測試不碰資料庫）。
 process.env.DATABASE_URL ||= "postgres://test:test@127.0.0.1:1/test";
 const { toGptSize, ATLAS_GPT_T2I_MODEL } = await import("../server/atlasProvider");
@@ -16,17 +17,32 @@ assert.equal(toGptSize("4096x4096"), "2048x2048");
 assert.equal(toGptSize("1024x1536"), "1024x1536");
 assert.equal(toGptSize(null), "2048x2048");
 
-// 價格
-assert.equal(imageCost(true, false, "gpt"), GPT_IMAGE_COST);
-assert.equal(imageCost(false, false, "gpt"), GPT_IMAGE_COST + 1);
-assert.equal(imageCost(true), IMAGE_COST);
-assert.equal(imageCost(true, false, "seedream"), IMAGE_COST);
+// 價格：一般區文字生圖 Seedream 3（不分尺寸）、GPT 1K／1.5K 3、2K 5，去浮水印 +1
+for (const r of IMAGE_RATIOS) {
+  assert.equal(isLargeImageSize(`${r.sizes["2k"][0]}x${r.sizes["2k"][1]}`), true, r.id);
+  assert.equal(isLargeImageSize(`${r.sizes["1.5k"][0]}x${r.sizes["1.5k"][1]}`), false, r.id);
+  assert.equal(isLargeImageSize(`${r.sizes["1k"][0]}x${r.sizes["1k"][1]}`), false, r.id);
+}
+assert.equal(isLargeImageSize(null), true);
+assert.equal(isLargeImageSize("1:1"), true);
+assert.equal(TEXT_IMAGE_COST, 3);
+assert.equal(textToImageCost(true, false, "seedream", "2048x2048"), 3);
+assert.equal(textToImageCost(false, false, "seedream", "1024x1024"), 4);
+assert.equal(textToImageCost(true, false, "gpt", "1024x1024"), GPT_IMAGE_COST);
+assert.equal(textToImageCost(true, false, "gpt", "1536x1536"), 3);
+assert.equal(textToImageCost(true, false, "gpt", "2048x2048"), GPT_IMAGE_2K_COST);
+assert.equal(textToImageCost(false, false, "gpt", "2048x2048"), 6);
+assert.equal(textToImageCost(true, false, "gpt"), 5);
+// 黃金專區文字生圖、圖片編輯等不變
+assert.equal(textToImageCost(true, true, "seedream", "1024x1024"), IMAGE_COST);
+assert.equal(textToImageCost(false, true), IMAGE_COST + 3);
+assert.equal(imageCost(true), 5);
+assert.equal(imageCost(false), 6);
 
-// 利潤（匯率 32、扣 8% 手續費）：老闆 2026-12-22 定 5 積分，2K 低於 2.5 倍原則是已知決定；
-// 這裡只擋「賠錢」（低於 1.5 倍），並印出 1024 級與 2K 的倍數。
+// 利潤（匯率 32、扣 8% 手續費）：只擋賠錢（低於 1.5 倍），印出倍數
 const cost = estimateUsd({ kind: "image", model: ATLAS_GPT_T2I_MODEL, images: 1, inputImages: 0 });
 assert.equal(cost, 0.061);
-const margin = (GPT_IMAGE_COST * 0.92) / (cost * 32);
-const margin1k = (GPT_IMAGE_COST * 0.92) / (0.0315 * 32);
-assert.ok(margin >= 1.5, `margin ${margin.toFixed(2)}`);
-console.log(`test-gpt-image: all good (margin ${margin1k.toFixed(2)}x at 1024, ${margin.toFixed(2)}x at 2K)`);
+const m = (credits: number, usd: number) => (credits * 0.92) / (usd * 32);
+const gpt2k = m(GPT_IMAGE_2K_COST, cost), gpt1k = m(GPT_IMAGE_COST, 0.0315), sd = m(TEXT_IMAGE_COST, 0.028);
+for (const x of [gpt2k, gpt1k, sd]) assert.ok(x >= 1.5, `margin ${x.toFixed(2)}`);
+console.log(`test-gpt-image: all good (Seedream ${sd.toFixed(2)}x, GPT 1K ${gpt1k.toFixed(2)}x, GPT 2K ${gpt2k.toFixed(2)}x)`);

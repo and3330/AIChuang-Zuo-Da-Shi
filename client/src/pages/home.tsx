@@ -1,11 +1,11 @@
 import { dateLocale, tr, trServer } from "@/lib/i18n";
 import { VaultPicker } from "@/components/VaultPicker";
-import { IMAGE_COST, IMAGE_MODELS, IMAGE_MODEL_KEYS, VIDEO_MODELS, VIDEO_MODEL_KEYS, WATERMARK_REMOVAL_COST, imageCost, type ImageModelKey, type VideoModelKey } from "@shared/pricing";
+import { GPT_IMAGE_2K_COST, GPT_IMAGE_COST, IMAGE_COST, IMAGE_MODELS, IMAGE_MODEL_KEYS, VIDEO_MODELS, VIDEO_MODEL_KEYS, WATERMARK_REMOVAL_COST, imageCost, textToImageCost, type ImageModelKey, type VideoModelKey } from "@shared/pricing";
 import { inGoldZone } from "@/lib/zone";
 /** Price of one image on the page being shown (the gold zone costs more). */
 const priceHere = (watermark: boolean) => imageCost(watermark, inGoldZone());
-/** 文字生圖的價格：一般區可以選 GPT Image（較貴），黃金專區一律 Seedream。 */
-const t2iPriceHere = (watermark: boolean, model: ImageModelKey) => imageCost(watermark, inGoldZone(), inGoldZone() ? "seedream" : model);
+/** 文字生圖的價格：一般區 Seedream 3、GPT 3（2K 5）；黃金專區一律 Seedream、照圖片價。 */
+const t2iPriceHere = (watermark: boolean, model: ImageModelKey, size?: string | null) => textToImageCost(watermark, inGoldZone(), inGoldZone() ? "seedream" : model, size);
 const GPT_MODEL_ID = "openai/gpt-image-2.6-sunburst/text-to-image";
 /** What removing the watermark adds on this page. */
 const removalHere = () => priceHere(false) - priceHere(true);
@@ -1008,7 +1008,7 @@ export default function Home({ section = "image" }: { section?: "image" | "video
     if (mode === "text-to-video") return Math.round(videoDuration * videoPerSec);
     const perImageCost = priceHere(watermark);
     if (mode === "text-to-image") {
-      const t2iCost = t2iPriceHere(watermark, t2iModel);
+      const t2iCost = t2iPriceHere(watermark, t2iModel, size);
       return isSequentialMode ? t2iCost * sequentialCount : t2iCost;
     }
     if (isBatchMode) return perImageCost * batchPrompts.filter(p => p.trim()).length;
@@ -1129,7 +1129,7 @@ export default function Home({ section = "image" }: { section?: "image" | "video
           <p className="text-sm text-slate-500 md:mt-1">
             {section === "video"
               ? tr("把一張圖變成會動的短片，或直接用文字生成影片。使用 WAN 3.0。")
-              : tr("用文字畫圖，或上傳圖片請 AI 修改。每張 {0} 積分，去除浮水印 +{1} 積分。使用 Seedream 5.5。", { 0: priceHere(true), 1: removalHere() })}
+              : tr("用文字畫圖，或上傳圖片請 AI 修改。文字生圖每張 {0} 積分起，圖片修改每張 {1} 積分，去除浮水印 +{2} 積分。", { 0: t2iPriceHere(true, "seedream"), 1: priceHere(true), 2: removalHere() })}
           </p>
         </div>
         <div className="space-y-6">
@@ -1157,7 +1157,7 @@ export default function Home({ section = "image" }: { section?: "image" | "video
                       <div className="text-left">
                         <h3 className={`font-semibold text-sm ${mode === "text-to-image" ? "text-blue-700" : "text-gray-700"}`}>{tr("文字生圖")}<InfoTooltip text={tr("輸入文字描述，AI 直接生成一張全新的圖片。例如：「一隻貓在海灘上散步」")} /></h3>
                         <p className="text-xs text-gray-500 mt-0.5">{tr("用文字描述創建圖片")}</p>
-                        <span className={`inline-block mt-1.5 text-xs font-medium px-2 py-0.5 rounded-full ${!watermark ? "bg-orange-100 text-orange-700" : "bg-blue-100 text-blue-700"}`}>{t2iModel === "gpt" ? tr("{0} 積分/張", { 0: t2iPriceHere(watermark, t2iModel) }) : tr("{0} 積分/張", { 0: priceHere(watermark) })}</span>
+                        <span className={`inline-block mt-1.5 text-xs font-medium px-2 py-0.5 rounded-full ${!watermark ? "bg-orange-100 text-orange-700" : "bg-blue-100 text-blue-700"}`}>{tr("{0} 積分/張", { 0: t2iPriceHere(watermark, t2iModel, size) })}</span>
                       </div>
                     </div>
                   </button>
@@ -1313,13 +1313,13 @@ export default function Home({ section = "image" }: { section?: "image" | "video
                           className={`p-3 rounded-lg border-2 text-left transition-all ${imageModel === k ? "border-blue-500 bg-blue-50 text-blue-700" : "border-gray-200 bg-white text-gray-600 hover:border-blue-200"}`}
                           data-testid={`t2i-model-${k}`}>
                           <div className="font-semibold text-sm">{IMAGE_MODELS[k].label}</div>
-                          <div className="text-xs mt-0.5">{tr("{0} 積分/張", { 0: t2iPriceHere(watermark, k) })}</div>
+                          <div className="text-xs mt-0.5">{tr("{0} 積分/張", { 0: t2iPriceHere(watermark, k, size) })}</div>
                         </button>
                       ))}
                     </div>
                     <p className="text-xs text-gray-500 mt-1.5">
                       {imageModel === "gpt"
-                        ? tr("GPT Image 擅長圖中文字、海報排版與複雜構圖，速度較慢；不接受成人內容，最大 2K。")
+                        ? tr("GPT Image 擅長圖中文字、海報排版與複雜構圖，速度較慢；不接受成人內容，最大 2K。1K／1.5K 每張 {0} 積分，2K 每張 {1} 積分。", { 0: GPT_IMAGE_COST, 1: GPT_IMAGE_2K_COST })
                         : tr("Seedream 5.5 速度快、寫實質感好，適合大多數圖片。")}
                     </p>
                   </div>
@@ -1354,7 +1354,7 @@ export default function Home({ section = "image" }: { section?: "image" | "video
                         className="w-20 px-3 py-1.5 border border-blue-200 rounded-lg"
                       />
                       <span className="text-sm text-gray-500">{tr("張 (2-10)")}</span>
-                      <span className="ml-auto text-sm font-semibold text-blue-600">{tr("{0} 積分", { 0: sequentialCount * t2iPriceHere(watermark, t2iModel) })}</span>
+                      <span className="ml-auto text-sm font-semibold text-blue-600">{tr("{0} 積分", { 0: sequentialCount * t2iPriceHere(watermark, t2iModel, size) })}</span>
                     </div>
                     <p className="text-xs text-blue-600 mt-2">
                       <i className="fas fa-info-circle mr-1"></i>
@@ -2102,7 +2102,7 @@ export default function Home({ section = "image" }: { section?: "image" | "video
                 <div>
                   <span className="text-sm font-medium text-gray-700">{tr("浮水印")}</span>
                   <p className="text-xs text-gray-400">
-                    {watermark ? tr("生成圖片會包含浮水印") : tr("已移除浮水印（每張 +5 積分）")}
+                    {watermark ? tr("生成圖片會包含浮水印") : tr("已移除浮水印（每張 +{0} 積分）", { 0: removalHere() })}
                   </p>
                 </div>
               </div>
@@ -2124,7 +2124,7 @@ export default function Home({ section = "image" }: { section?: "image" | "video
             {!watermark && (
               <div className="mt-2 text-xs text-orange-600 bg-orange-100 rounded-lg px-3 py-1.5 flex items-center gap-1.5">
                 <i className="fas fa-coins"></i>
-                {tr("去除浮水印：每張圖片額外 +{0} 積分（共 {1} 積分/張）", { 0: removalHere(), 1: priceHere(false) })}
+                {tr("去除浮水印：每張圖片額外 +{0} 積分（共 {1} 積分/張）", { 0: removalHere(), 1: mode === "text-to-image" ? t2iPriceHere(false, t2iModel, size) : priceHere(false) })}
               </div>
             )}
           </div>
@@ -2145,7 +2145,7 @@ export default function Home({ section = "image" }: { section?: "image" | "video
                 </div>
 
                 <div className="bg-gray-50 rounded-lg p-4 text-sm text-gray-700 space-y-2 max-h-48 overflow-y-auto border">
-                  <p><strong>{tr("1. 額外費用：")}</strong>{tr("去除浮水印將對每張圖片額外收取 {0} 積分（原價 {1} 積分 + 去浮水印 {2} 積分 = 每張 {3} 積分）。", { 0: removalHere(), 1: priceHere(true), 2: removalHere(), 3: priceHere(false) })}</p>
+                  <p><strong>{tr("1. 額外費用：")}</strong>{tr("去除浮水印將對每張圖片額外收取 {0} 積分（原價 {1} 積分 + 去浮水印 {2} 積分 = 每張 {3} 積分）。", { 0: removalHere(), 1: mode === "text-to-image" ? t2iPriceHere(true, t2iModel, size) : priceHere(true), 2: removalHere(), 3: mode === "text-to-image" ? t2iPriceHere(false, t2iModel, size) : priceHere(false) })}</p>
                   <p><strong>{tr("2. 版權責任：")}</strong>{tr("去除浮水印後的圖片，使用者須自行承擔所有版權及法律責任。本平台不對去除浮水印後圖片的使用方式及其衍生之任何法律糾紛負責。")}</p>
                   <p><strong>{tr("3. 商業使用：")}</strong>{tr("使用者將去浮水印圖片用於商業用途時，應確保內容不侵犯第三方權益，並遵守相關法律法規。")}</p>
                   <p><strong>{tr("4. 禁止濫用：")}</strong>{tr("嚴禁將去浮水印圖片用於任何違法、侵權、詐騙、冒名或損害他人名譽之用途。")}</p>
@@ -2849,7 +2849,7 @@ export default function Home({ section = "image" }: { section?: "image" | "video
                     <div className="space-y-4">
                       <div className="flex items-center justify-between">
                         <span className="text-sm text-gray-600">{tr("序列生成結果 ({0} 張)", { 0: generation.generatedImageUrls.length })}</span>
-                        <span className="text-sm font-semibold text-blue-600">{tr("{0} 積分", { 0: generation.generatedImageUrls.length * ((generation as any).model === GPT_MODEL_ID ? t2iPriceHere(generation.watermark !== false, "gpt") : priceHere(generation.watermark !== false)) })}</span>
+                        <span className="text-sm font-semibold text-blue-600">{tr("{0} 積分", { 0: generation.creditsUsed || generation.generatedImageUrls.length * t2iPriceHere(generation.watermark !== false, (generation as any).model === GPT_MODEL_ID ? "gpt" : "seedream", generation.size) })}</span>
                       </div>
                       <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3">
                         {generation.generatedImageUrls.map((url, index) => (
@@ -3039,7 +3039,7 @@ export default function Home({ section = "image" }: { section?: "image" | "video
                       <div className="flex justify-between"><span>{tr("引導強度")}</span><span>{generation.guidanceScale}</span></div>
                       <div className="flex justify-between"><span>{tr("種子值")}</span><span>{generation.seed}</span></div>
                       <div className="flex justify-between"><span>{tr("處理時間")}</span><span>{generation.processingTime?.toFixed(1)}s</span></div>
-                      <div className="flex justify-between"><span>{tr("費用")}</span><span className="font-semibold">{(generation as any).model === GPT_MODEL_ID && generation.creditsUsed ? tr("{0} 積分", { 0: generation.creditsUsed }) : generation.watermark === false ? tr("{0} 積分（含去浮水印）", { 0: priceHere(false) }) : tr("{0} 積分", { 0: priceHere(true) })}</span></div>
+                      <div className="flex justify-between"><span>{tr("費用")}</span><span className="font-semibold">{generation.creditsUsed ? (generation.watermark === false ? tr("{0} 積分（含去浮水印）", { 0: generation.creditsUsed }) : tr("{0} 積分", { 0: generation.creditsUsed })) : generation.watermark === false ? tr("{0} 積分（含去浮水印）", { 0: priceHere(false) }) : tr("{0} 積分", { 0: priceHere(true) })}</span></div>
                     </div>
                   </details>
                 </div>

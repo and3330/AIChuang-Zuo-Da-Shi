@@ -16,7 +16,7 @@ import { byLang, outputLanguageNote, requestLang } from "./lang";
 import { ObjectStorageService } from "./objectStorage";
 import { BunnyStorageService, addWatermark } from "./bunnyStorage";
 import { enhanceImagePrompt, enhanceVideoPrompt, plainImagePrompt } from "./promptEnhancer";
-import { GOLD_MEMBERSHIP, IMAGE_COST, MEMBERSHIP, MIN_TOPUP, TRIAL, topupCredits, SIGNUP_CREDITS, VIDEO_COST_PER_SECOND, VIDEO_MODELS, clampVideoSeconds, imageCost, videoCostPerSecond, videoModelKey, UGC_FINISH_COST, soundFxCost } from "@shared/pricing";
+import { GOLD_MEMBERSHIP, IMAGE_COST, MEMBERSHIP, MIN_TOPUP, TRIAL, topupCredits, SIGNUP_CREDITS, VIDEO_COST_PER_SECOND, VIDEO_MODELS, clampVideoSeconds, imageCost, textToImageCost, videoCostPerSecond, videoModelKey, UGC_FINISH_COST, soundFxCost } from "@shared/pricing";
 import { ADULT_AGE, GOLD_ZONE_HEADER, GOLD_ZONE_VALUE, ageFromBirthDate, canUseNsfw, containsMinorTerms, containsNsfw, goldApplicationDone, hasAdultConsent } from "@shared/safety";
 import sharp from "sharp";
 import { registerDramaLibraryRoutes, writeDramaMotionPrompt } from "./dramaLibrary";
@@ -1174,7 +1174,7 @@ Sitemap: ${CANONICAL_URL}/sitemap.xml`;
 
       // Image generation runs on AtlasCloud Seedream 5.5. 文字生圖 may pick GPT Image 2.6
       // (`imageModel: "gpt"`), ordinary zone only. Legacy `provider` / `model` fields are ignored.
-      // Per-image credit cost honours the model and the watermark removal premium.
+      // Per-image credit cost honours the request type, model, size and the watermark removal premium.
       const imageModel = req.body.imageModel === "gpt" ? "gpt" : "seedream";
       if (imageModel === "gpt") {
         if (isBatch || (singleValidated as any)?.type !== "text-to-image") {
@@ -1185,7 +1185,11 @@ Sitemap: ${CANONICAL_URL}/sitemap.xml`;
         }
       }
       const hasWatermark = req.body.watermark !== false;
-      const perImageCost = imageCost(hasWatermark, inGoldZone(req, user), imageModel);
+      // 文字生圖（一般區）另有價格：Seedream 3、GPT 3（2K 5）；其他照 imageCost。
+      const isTextToImage = !isBatch && (singleValidated as any)?.type === "text-to-image";
+      const perImageCost = isTextToImage
+        ? textToImageCost(hasWatermark, inGoldZone(req, user), imageModel, (singleValidated as any)?.size)
+        : imageCost(hasWatermark, inGoldZone(req, user));
 
       // Adult prompts are accepted only from the gold zone, by a gold member
       // (18+ and terms accepted). Checked before any credits move. Everything

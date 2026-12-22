@@ -1,5 +1,5 @@
 import { tr } from "@/lib/i18n";
-import { VIDEO_COST_PER_SECOND } from "@shared/pricing";
+import { GPT_IMAGE_2K_COST, IMAGE_COST, TEXT_IMAGE_COST, VIDEO_COST_PER_SECOND, WATERMARK_REMOVAL_COST } from "@shared/pricing";
 import { useState, useRef, useEffect, useCallback } from "react";
 import { useUser } from "@/hooks/use-user";
 import { apiRequest } from "@/lib/queryClient";
@@ -27,7 +27,7 @@ const FAQ_DATA: { keywords: string[]; answer: string }[] = [
   },
   {
     keywords: ["價格", "費用", "多少錢", "收費", "計費", "price", "pricing", "cost", "how much", "fee"],
-    answer: tr("圖片生成：5 積分/張（去除浮水印 +1 積分）。\n影片生成：依解析度計算，720P {0} 積分/秒，1080P {1} 積分/秒，時長 4-12 秒可選。", { 0: VIDEO_COST_PER_SECOND["720p"], 1: VIDEO_COST_PER_SECOND["1080p"] }),
+    answer: tr("文字生圖：{2} 積分/張（GPT Image 2K 為 {3} 積分/張）；圖片修改、寫真、漫劇分鏡：{4} 積分/張；去除浮水印 +{5} 積分。\n影片生成：依解析度計算，720P {0} 積分/秒，1080P {1} 積分/秒，時長 4-12 秒可選。", { 0: VIDEO_COST_PER_SECOND["720p"], 1: VIDEO_COST_PER_SECOND["1080p"], 2: TEXT_IMAGE_COST, 3: GPT_IMAGE_2K_COST, 4: IMAGE_COST, 5: WATERMARK_REMOVAL_COST }),
   },
   {
     keywords: ["儲值", "充值", "加值", "購買", "付款", "支付", "top up", "top-up", "buy", "purchase", "pay", "payment"],
@@ -47,7 +47,7 @@ const FAQ_DATA: { keywords: string[]; answer: string }[] = [
   },
   {
     keywords: ["浮水印", "水印", "去水印", "watermark"],
-    answer: tr("生成的圖片預設帶有浮水印。去除浮水印需額外支付 5 積分/張。在生成時可以勾選「去除浮水印」選項。"),
+    answer: tr("生成的圖片預設帶有浮水印。去除浮水印需額外支付 {0} 積分/張。在生成時可以勾選「去除浮水印」選項。", { 0: WATERMARK_REMOVAL_COST }),
   },
   {
     keywords: ["下載", "儲存", "保存", "download", "save"],

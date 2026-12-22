@@ -2969,7 +2969,16 @@
     "下載 QR Code": "Tải mã QR",
     "生圖模型": "Mô hình tạo ảnh",
     "GPT Image 擅長圖中文字、海報排版與複雜構圖，速度較慢；不接受成人內容，最大 2K。": "GPT Image giỏi chữ trong ảnh, bố cục poster và bố cục phức tạp; chậm hơn, không nhận nội dung người lớn, tối đa 2K.",
-    "Seedream 5.5 速度快、寫實質感好，適合大多數圖片。": "Seedream 5.5 nhanh, chân thực, phù hợp với hầu hết ảnh."
+    "Seedream 5.5 速度快、寫實質感好，適合大多數圖片。": "Seedream 5.5 nhanh, chân thực, phù hợp với hầu hết ảnh.",
+    "文字生圖：{2} 積分/張（GPT Image 2K 為 {3} 積分/張）；圖片修改、寫真、漫劇分鏡：{4} 積分/張；去除浮水印 +{5} 積分。\n影片生成：依解析度計算，720P {0} 積分/秒，1080P {1} 積分/秒，時長 4-12 秒可選。": "Tạo ảnh từ văn bản: {2} điểm/ảnh (GPT Image 2K là {3} điểm/ảnh). Chỉnh sửa ảnh, bộ ảnh, phân cảnh truyện tranh: {4} điểm/ảnh. Xóa hình mờ +{5} điểm.\nTạo video: tính theo độ phân giải, 720P {0} điểm/giây, 1080P {1} điểm/giây, thời lượng 4-12 giây.",
+    "生成的圖片預設帶有浮水印。去除浮水印需額外支付 {0} 積分/張。在生成時可以勾選「去除浮水印」選項。": "Ảnh tạo ra mặc định có hình mờ. Xóa hình mờ tốn thêm {0} điểm/ảnh. Chọn \"Xóa hình mờ\" khi tạo ảnh.",
+    "文字生圖（GPT Image 2K 為 {0} 積分）": "Tạo ảnh từ văn bản (GPT Image 2K là {0} điểm)",
+    "圖片修改、寫真、漫劇分鏡": "Chỉnh sửa ảnh, bộ ảnh, phân cảnh truyện tranh",
+    "{n} 積分／張起": "Từ {n} điểm/ảnh",
+    "用文字畫圖，或上傳圖片請 AI 修改。文字生圖每張 {0} 積分起，圖片修改每張 {1} 積分，去除浮水印 +{2} 積分。": "Vẽ bằng lời mô tả, hoặc tải ảnh lên để AI chỉnh sửa. Tạo ảnh từ văn bản từ {0} điểm/ảnh, chỉnh sửa ảnh {1} điểm/ảnh, xóa hình mờ +{2} điểm.",
+    "GPT Image 擅長圖中文字、海報排版與複雜構圖，速度較慢；不接受成人內容，最大 2K。1K／1.5K 每張 {0} 積分，2K 每張 {1} 積分。": "GPT Image giỏi chữ trong ảnh, bố cục poster và bố cục phức tạp, nhưng chậm hơn; không nhận nội dung người lớn, tối đa 2K. 1K/1.5K {0} điểm/ảnh, 2K {1} điểm/ảnh.",
+    "已移除浮水印（每張 +{0} 積分）": "Đã xóa hình mờ（mỗi ảnh +{0} điểm）",
+    "文字生圖每張消耗 {0} 積分（GPT Image 2K 每張 {1} 積分）；圖片修改、寫真、漫劇分鏡每張消耗 {2} 積分。選擇去除浮水印時，每張額外加收 {3} 積分。": "Tạo ảnh từ văn bản tốn {0} điểm/ảnh (GPT Image 2K là {1} điểm/ảnh); chỉnh sửa ảnh, bộ ảnh, phân cảnh truyện tranh tốn {2} điểm/ảnh. Khi chọn xóa hình mờ, mỗi ảnh tính thêm {3} điểm."
   },
   "server": {
     "（含去浮水印）": "（đã xóa hình mờ）",
