@@ -1,5 +1,5 @@
 import { tr } from "@/lib/i18n";
-import { IMAGE_COST, VIDEO_COST_PER_SECOND } from "@shared/pricing";
+import { IMAGE_COST, TEXT_IMAGE_COST, VIDEO_COST_PER_SECOND } from "@shared/pricing";
 import { Link } from "wouter";
 import { useQuery } from "@tanstack/react-query";
 import { useUser } from "@/hooks/use-user";
@@ -33,7 +33,7 @@ const TEMPLATES: Template[] = [
 ];
 
 const FREE: Array<Action & { desc: string; meta: string }> = [
-  { href: "/create/image", label: tr("圖片生成"), icon: "fa-image", desc: tr("用一句話畫一張圖，或請 AI 修改你的照片。"), meta: tr("{n} 積分／張", { n: IMAGE_COST }) },
+  { href: "/create/image", label: tr("圖片生成"), icon: "fa-image", desc: tr("用一句話畫一張圖，或請 AI 修改你的照片。"), meta: tr("{n} 積分／張起", { n: TEXT_IMAGE_COST }) },
   { href: "/create/video", label: tr("影片生成"), icon: "fa-clapperboard", desc: tr("用文字或一張圖生成短影片，可選 WAN 3.0、Kling 4.0 或 Seedance 2.5。"), meta: tr("{n} 積分／秒起", { n: VIDEO_COST_PER_SECOND["720p"] }) },
 ];
 

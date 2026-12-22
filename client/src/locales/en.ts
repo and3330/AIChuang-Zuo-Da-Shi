@@ -2987,4 +2987,13 @@ export const en: Record<string, string> = {
   "生圖模型": "Image model",
   "GPT Image 擅長圖中文字、海報排版與複雜構圖，速度較慢；不接受成人內容，最大 2K。": "GPT Image is best at text in images, poster layouts and complex scenes. It is slower, refuses adult content, and goes up to 2K.",
   "Seedream 5.5 速度快、寫實質感好，適合大多數圖片。": "Seedream 5.5 is fast and realistic, and suits most images.",
+  "文字生圖：{2} 積分/張（GPT Image 2K 為 {3} 積分/張）；圖片修改、寫真、漫劇分鏡：{4} 積分/張；去除浮水印 +{5} 積分。\n影片生成：依解析度計算，720P {0} 積分/秒，1080P {1} 積分/秒，時長 4-12 秒可選。": "Text to image: {2} credits each ({3} credits for GPT Image at 2K). Image editing, photo sets and comic storyboards: {4} credits each. Removing the watermark adds {5} credits.\nVideos: priced by resolution, 720p at {0} credits per second and 1080p at {1} credits per second, 4 to 12 seconds long.",
+  "生成的圖片預設帶有浮水印。去除浮水印需額外支付 {0} 積分/張。在生成時可以勾選「去除浮水印」選項。": "Generated images carry a watermark by default. Removing it costs an extra {0} credits per image. Tick \"Remove watermark\" when you generate.",
+  "文字生圖（GPT Image 2K 為 {0} 積分）": "Text to image ({0} credits for GPT Image at 2K)",
+  "圖片修改、寫真、漫劇分鏡": "Image editing, photo sets, comic storyboards",
+  "{n} 積分／張起": "From {n} credits per image",
+  "用文字畫圖，或上傳圖片請 AI 修改。文字生圖每張 {0} 積分起，圖片修改每張 {1} 積分，去除浮水印 +{2} 積分。": "Draw with words, or upload a picture for AI to edit. Text to image from {0} credits each, image editing {1} credits each, +{2} credits to remove the watermark.",
+  "GPT Image 擅長圖中文字、海報排版與複雜構圖，速度較慢；不接受成人內容，最大 2K。1K／1.5K 每張 {0} 積分，2K 每張 {1} 積分。": "GPT Image is best at text in images, poster layouts and complex scenes. It is slower, refuses adult content, and goes up to 2K. {0} credits each at 1K or 1.5K, {1} credits at 2K.",
+  "已移除浮水印（每張 +{0} 積分）": "Watermark removed (+{0} credits each)",
+  "文字生圖每張消耗 {0} 積分（GPT Image 2K 每張 {1} 積分）；圖片修改、寫真、漫劇分鏡每張消耗 {2} 積分。選擇去除浮水印時，每張額外加收 {3} 積分。": "Text to image uses {0} credits per image ({1} credits for GPT Image at 2K). Image editing, photo sets and comic storyboards use {2} credits per image. Removing the watermark adds {3} credits per image.",
 };

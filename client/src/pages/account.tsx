@@ -6,7 +6,7 @@ import { apiRequest } from "@/lib/queryClient";
 import { useUser } from "@/hooks/use-user";
 import { useToast } from "@/hooks/use-toast";
 import { useSeo } from "@/hooks/use-seo";
-import { IMAGE_COST, VIDEO_COST_PER_SECOND, VIDEO_MODELS, WATERMARK_REMOVAL_COST } from "@shared/pricing";
+import { GPT_IMAGE_2K_COST, IMAGE_COST, TEXT_IMAGE_COST, VIDEO_COST_PER_SECOND, VIDEO_MODELS, WATERMARK_REMOVAL_COST } from "@shared/pricing";
 import { ADULT_AGE, ageFromBirthDate } from "@shared/safety";
 // The header is shared by every page; it lives in components/AppNav.tsx.
 // Re-exported here because older pages import it from this module.
@@ -97,7 +97,8 @@ export default function AccountPage() {
   };
 
   const priceRows: Array<[string, string, string]> = [
-    ["fa-image", tr("圖片生成（文字生圖、編輯、寫真、漫劇分鏡）"), tr("{0} 積分／張", { 0: IMAGE_COST })],
+    ["fa-pencil-alt", tr("文字生圖（GPT Image 2K 為 {0} 積分）", { 0: GPT_IMAGE_2K_COST }), tr("{0} 積分／張", { 0: TEXT_IMAGE_COST })],
+    ["fa-image", tr("圖片修改、寫真、漫劇分鏡"), tr("{0} 積分／張", { 0: IMAGE_COST })],
     ["fa-stamp", tr("去除浮水印"), tr("+{0} 積分／張", { 0: WATERMARK_REMOVAL_COST })],
     ["fa-clapperboard", tr("影片生成 720p"), tr("{0} 積分／秒", { 0: VIDEO_COST_PER_SECOND["720p"] })],
     ["fa-clapperboard", tr("影片生成 1080p"), tr("{0} 積分／秒", { 0: VIDEO_COST_PER_SECOND["1080p"] })],

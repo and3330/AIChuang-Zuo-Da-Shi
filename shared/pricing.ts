@@ -11,25 +11,50 @@ export const WATERMARK_REMOVAL_COST = 1;
 export const GOLD_WATERMARK_REMOVAL_COST = 3;
 
 /**
- * 文字生圖選 GPT Image 2.6（medium 畫質、最大 2K）每張的價格。
- * 2026-12-22 Atlas 報價：2048×2048 約 US$0.061（原價 0.093），1024 級約 0.03；
- * 2026-12-22 老闆定價 5 積分（與 Seedream 同價）：扣 8% 手續費後，1024 級約 4.6 倍，
- * 2K 約 2.37 倍（低於 2.5 倍原則，老闆決定）；Atlas 若恢復原價，2K 約 1.54 倍。
+ * 一般區「文字生圖」（不帶參考圖）每張的價格，2026-12-22 老闆定價。
+ * 圖片編輯、寫真、漫劇分鏡、四視圖、黃金專區都不受影響，仍是 IMAGE_COST。
+ * - Seedream 5.5：不分尺寸 3 積分。成本約 US$0.028＝NT$0.9，扣 8% 手續費後約 3.1 倍。
+ * - GPT Image 2.6（medium、最大 2K）：1K／1.5K 3 積分、2K 5 積分。
+ *   Atlas 2026-12-22 報價（折扣價）：1024 級約 US$0.03（約 2.7 倍）、2048² 約 0.061（約 2.4 倍）；
+ *   若恢復原價（2K 0.093）2K 約 1.5 倍。
  */
-export const GPT_IMAGE_COST = 5;
+export const TEXT_IMAGE_COST = 3;
+export const GPT_IMAGE_COST = 3;
+export const GPT_IMAGE_2K_COST = 5;
 
 /** 文字生圖可選的模型。只有文字生圖、一般區能選 GPT；圖片編輯、寫真、漫劇、黃金專區都用 Seedream。 */
 export const IMAGE_MODELS = {
-  seedream: { label: "Seedream 5.5", cost: IMAGE_COST },
-  gpt: { label: "GPT Image 2.6", cost: GPT_IMAGE_COST },
+  seedream: { label: "Seedream 5.5" },
+  gpt: { label: "GPT Image 2.6" },
 } as const;
 export type ImageModelKey = keyof typeof IMAGE_MODELS;
 export const IMAGE_MODEL_KEYS = Object.keys(IMAGE_MODELS) as ImageModelKey[];
 
-/** 一般區：有浮水印 5、去浮水印 6。黃金專區：有浮水印 5、去浮水印 8。GPT 底價 8，去浮水印加價相同。 */
-export function imageCost(watermark: boolean, gold: boolean = false, model: ImageModelKey = "seedream"): number {
-  const base = IMAGE_MODELS[model]?.cost ?? IMAGE_COST;
-  return watermark ? base : base + (gold ? GOLD_WATERMARK_REMOVAL_COST : WATERMARK_REMOVAL_COST);
+/**
+ * 尺寸是不是 2K 級。"寬x高" 面積 ≥ 300 萬像素算 2K（網站的 2K 選項都約 420～450 萬、1.5K 約 235～240 萬）。
+ * 沒給尺寸、只給比例（"1:1"）或看不懂時，伺服器會出 2048² 的預設尺寸，所以也算 2K。
+ */
+export function isLargeImageSize(size?: string | null): boolean {
+  const s = (size || "").trim();
+  if (/^1(\.5)?k$/i.test(s)) return false;
+  const wh = s.match(/^(\d+)\s*[x*×]\s*(\d+)$/i);
+  if (!wh) return true;
+  return parseInt(wh[1], 10) * parseInt(wh[2], 10) >= 3_000_000;
+}
+
+/** 圖片編輯、寫真、漫劇等每張的價格。一般區：有浮水印 5、去浮水印 6。黃金專區：有浮水印 5、去浮水印 8。 */
+export function imageCost(watermark: boolean, gold: boolean = false): number {
+  return watermark ? IMAGE_COST : IMAGE_COST + (gold ? GOLD_WATERMARK_REMOVAL_COST : WATERMARK_REMOVAL_COST);
+}
+
+/**
+ * 文字生圖每張的價格。一般區：Seedream 3、GPT 3（2K 5），去浮水印 +1。
+ * 黃金專區的文字生圖照舊（同 imageCost），而且只能用 Seedream。
+ */
+export function textToImageCost(watermark: boolean, gold: boolean = false, model: ImageModelKey = "seedream", size?: string | null): number {
+  if (gold) return imageCost(watermark, true);
+  const base = model === "gpt" ? (isLargeImageSize(size) ? GPT_IMAGE_2K_COST : GPT_IMAGE_COST) : TEXT_IMAGE_COST;
+  return watermark ? base : base + WATERMARK_REMOVAL_COST;
 }
 
 /**
