@@ -42,7 +42,8 @@ export function GoldApplyDialog({ onClose }: { onClose: () => void }) {
   const payment = usePaymentProvider();
 
   if (!user) return null;
-  const isMember = !!user.isMember || !!user.isAdmin;
+  // 最低一階的會員方案已取消（老闆 2026-12-23）：不再分會員與非會員，每個人都能儲值、訂月費、申請黃金會員。
+  const isMember = true;
   const emailVerified = !!user.emailVerifiedAt;
   const nameOk = name.trim().length >= 2;
 

@@ -23,7 +23,7 @@ export type VaultItem = {
   /** Adult prompt: blur until the user asks to see it. */
   sensitive?: boolean;
   /** Which feature made it, for the filter chips. */
-  source: "image" | "edit" | "photoset" | "video" | "avatar";
+  source: "image" | "edit" | "photoset" | "video" | "avatar" | "finished";
   generationId: string;
   createdAt: string | null;
 };
@@ -82,7 +82,7 @@ export function registerVaultRoutes(
           const url = cdnUrl(v.bunnyVideoUrl) || v.generatedVideoUrl;
           if (!url) continue;
           items.push({
-            id: v.id, kind: "video", url, prompt: v.prompt ?? "", source: v.type === "digital-human" ? "avatar" : "video",
+            id: v.id, kind: "video", url, prompt: v.prompt ?? "", source: v.type === "digital-human" ? "avatar" : v.type === "finished-video" ? "finished" : "video",
             generationId: v.id, createdAt: v.createdAt ? new Date(v.createdAt).toISOString() : null,
           });
         }

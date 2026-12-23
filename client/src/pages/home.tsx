@@ -12,6 +12,7 @@ const removalHere = () => priceHere(false) - priceHere(true);
 import { useState, useRef, useEffect } from "react";
 import { useMutation, useQuery, useQueries, useQueryClient } from "@tanstack/react-query";
 import { apiRequest } from "@/lib/queryClient";
+import { readStored, useStoredString, writeStored } from "@/lib/stored";
 import { IMAGE_RATIOS, IMAGE_TIERS, imageSizeFor } from "@shared/imageSizes";
 import { useUser } from "@/hooks/use-user";
 import { NavigationHeader } from "@/pages/account";
@@ -104,20 +105,26 @@ export default function Home({ section = "image" }: { section?: "image" | "video
     keywords: tr("AI生成,文字生圖,圖片編輯,AI影片,批次生成,序列生成,多圖融合"),
   });
   const [mode, setMode] = useState<"image-to-image" | "text-to-image" | "image-to-video" | "text-to-video" | "story">(section === "video" ? "text-to-video" : "text-to-image");
+  // 文字生圖預設是「簡單版」：只留寫一句話和按鈕，模型、尺寸、浮水印收進「更多設定」（老闆 2026-12-23：長輩不太會滑、流程要簡單）。
+  const [simple, setSimple] = useState(() => { try { return localStorage.getItem("create-simple") !== "0"; } catch { return true; } });
+  const toggleSimple = () => setSimple(v => { try { localStorage.setItem("create-simple", v ? "0" : "1"); } catch { /* 存不了就算了 */ } return !v; });
+  const hideAdvanced = simple && mode === "text-to-image";
   const [uploadedImageUrl, setUploadedImageUrl] = useState<string>("");
   const [vaultPickerOpen, setVaultPickerOpen] = useState(false);
   const [uploadedImagePath, setUploadedImagePath] = useState<string>("");
   const [prompt, setPrompt] = useState(tr("把泡泡變成愛心形狀"));
   // 「做同款」from the 作品牆 leaves its prompt in sessionStorage (REMIX_KEY in components/Showcase.tsx).
-  const [textPrompt, setTextPrompt] = useState(() => {
+  // 打到一半的字留在這台裝置上（lib/stored.ts），頁面跳掉再回來還在。
+  const [textPrompt, setTextPromptState] = useState(() => {
     const fallback = tr("一幅美麗的日落山水風景畫，有山脈和湖泊");
     if (section !== "image") return fallback;
     try {
       const remix = window.sessionStorage.getItem("remixPrompt");
       if (remix) { window.sessionStorage.removeItem("remixPrompt"); return remix; }
     } catch { /* storage blocked */ }
-    return fallback;
+    return readStored("draft-image") || fallback;
   });
+  const setTextPrompt = (v: string) => { setTextPromptState(v); writeStored("draft-image", v); };
   const [guidanceScale, setGuidanceScale] = useState(5.5);
   const [seed, setSeed] = useState(21);
   const [watermark, setWatermark] = useState(true);
@@ -127,13 +134,14 @@ export default function Home({ section = "image" }: { section?: "image" | "video
   const [showWatermarkDisclaimer, setShowWatermarkDisclaimer] = useState(false);
   const [disclaimerAgreed, setDisclaimerAgreed] = useState(false);
   const [size, setSize] = useState("2048x2048");
-  const [currentGenerationId, setCurrentGenerationId] = useState<string>("");
+  // 進行中的生成編號也留著：伺服器會繼續做，回到頁面就接著顯示進度與結果。
+  const [currentGenerationId, setCurrentGenerationId] = useStoredString("job-image");
   const [showAdvanced, setShowAdvanced] = useState(false);
   const [isLightboxOpen, setIsLightboxOpen] = useState(false);
   const [isBatchMode, setIsBatchMode] = useState(false);
   const [batchCount, setBatchCount] = useState(2);
   const [batchPrompts, setBatchPrompts] = useState<string[]>([tr("把泡泡變成愛心形狀"), tr("把天空改成日落顏色")]);
-  const [currentBatchId, setCurrentBatchId] = useState<string>("");
+  const [currentBatchId, setCurrentBatchId] = useStoredString("job-batch");
   const [batchGenerations, setBatchGenerations] = useState<ImageGeneration[]>([]);
   const [isSequentialMode, setIsSequentialMode] = useState(false);
   const [sequentialCount, setSequentialCount] = useState(4);
@@ -142,7 +150,7 @@ export default function Home({ section = "image" }: { section?: "image" | "video
   const [additionalImages, setAdditionalImages] = useState<{url: string, path: string}[]>([]);
   const [isMultiImageMode, setIsMultiImageMode] = useState(false);
   
-  const [videoPrompt, setVideoPrompt] = useState(tr("高速穿越障礙物或美麗的自然風景，帶來沉浸式的飛行體驗"));
+  const [videoPrompt, setVideoPrompt] = useStoredString("draft-video", () => tr("高速穿越障礙物或美麗的自然風景，帶來沉浸式的飛行體驗"));
   const [videoDuration, setVideoDuration] = useState(5);
   const [cameraFixed, setCameraFixed] = useState(false);
   const [videoAspectRatio, setVideoAspectRatio] = useState<string>("16:9");
@@ -163,7 +171,7 @@ export default function Home({ section = "image" }: { section?: "image" | "video
   // "我的影片" history sheet open state.
   const [myVideosOpen, setMyVideosOpen] = useState(false);
   const [videoResolution, setVideoResolution] = useState<"720p" | "1080p">("1080p");
-  const [currentVideoGenerationId, setCurrentVideoGenerationId] = useState<string>("");
+  const [currentVideoGenerationId, setCurrentVideoGenerationId] = useStoredString("job-video");
   // Video model, shared by 文字生影片 and 圖生影片 (VIDEO_MODELS in shared/pricing.ts): WAN 3.0,
   // Kling 4.0 or Seedance 2.5. Prices and the options shown follow the chosen model. Both take one first frame only —
   // no extra reference images / audio — and image-to-video follows the uploaded image's ratio.
@@ -258,7 +266,7 @@ export default function Home({ section = "image" }: { section?: "image" | "video
     refetchInterval: 5000,
   });
 
-  const { data: generation, isLoading: isPolling } = useQuery<ImageGeneration>({
+  const { data: generation, isLoading: isPolling, isError: generationGone } = useQuery<ImageGeneration>({
     queryKey: ["/api/image-generations", currentGenerationId],
     queryFn: async () => {
       const response = await apiRequest("GET", `/api/image-generations/${currentGenerationId}`);
@@ -273,7 +281,7 @@ export default function Home({ section = "image" }: { section?: "image" | "video
     },
   });
 
-  const { data: batchData, isLoading: isBatchPolling } = useQuery<{
+  const { data: batchData, isLoading: isBatchPolling, isError: batchGone } = useQuery<{
     batchId: string;
     generations: ImageGeneration[];
     totalCount: number;
@@ -296,7 +304,7 @@ export default function Home({ section = "image" }: { section?: "image" | "video
     },
   });
 
-  const { data: videoGeneration, isLoading: isVideoPolling } = useQuery<VideoGeneration>({
+  const { data: videoGeneration, isLoading: isVideoPolling, isError: videoGone } = useQuery<VideoGeneration>({
     queryKey: ["/api/video-generations", currentVideoGenerationId],
     queryFn: async () => {
       const response = await apiRequest("GET", `/api/video-generations/${currentVideoGenerationId}`);
@@ -310,6 +318,11 @@ export default function Home({ section = "image" }: { section?: "image" | "video
       return (gen?.status === "pending" || gen?.status === "processing") ? 3000 : false;
     },
   });
+
+  // 記住的編號查不到了（換了帳號、紀錄被刪）就忘掉它，不要一直問。
+  useEffect(() => { if (generationGone) setCurrentGenerationId(""); }, [generationGone]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (batchGone) setCurrentBatchId(""); }, [batchGone]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (videoGone) setCurrentVideoGenerationId(""); }, [videoGone]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Tick once per second while a video is in flight so the progress card
   // can show a live "已生成 32s" stopwatch. We anchor the start time to
@@ -1225,6 +1238,7 @@ export default function Home({ section = "image" }: { section?: "image" | "video
           {mode === "text-to-image" && (
             <Card className="bg-white rounded-3xl border border-indigo-100">
               <CardContent className="p-6 space-y-5">
+                {!simple && (<>
                 <div className="flex items-center justify-between">
                   <h2 className="text-base font-semibold text-gray-800 flex items-center gap-2">
                     <i className="fas fa-pencil-alt text-blue-500"></i>
@@ -1242,7 +1256,9 @@ export default function Home({ section = "image" }: { section?: "image" | "video
                     </div>
                   </label>
                 </div>
+                </>)}
                 
+                {!simple && (<>
                 {!inGoldZone() && (
                   <div>
                     <Label className="text-sm font-medium text-gray-700">{tr("生圖模型")}</Label>
@@ -1265,6 +1281,7 @@ export default function Home({ section = "image" }: { section?: "image" | "video
                     </p>
                   </div>
                 )}
+                </>)}
 
                 <div>
                   <Textarea 
@@ -1284,6 +1301,7 @@ export default function Home({ section = "image" }: { section?: "image" | "video
                   </p>
                 </div>
 
+                {!simple && (<>
                 {isSequentialMode && (
                   <div className="p-4 bg-blue-50 rounded-xl border border-blue-100">
                     <div className="flex items-center gap-4">
@@ -1303,7 +1321,9 @@ export default function Home({ section = "image" }: { section?: "image" | "video
                     </p>
                   </div>
                 )}
+                </>)}
 
+                {!simple && (<>
                 <div className="grid grid-cols-2 gap-4">
                   <div>
                     <Label className="text-sm font-medium text-gray-700">{tr("圖片尺寸")}</Label>
@@ -1331,8 +1351,17 @@ export default function Home({ section = "image" }: { section?: "image" | "video
                     />
                   </div>
                 </div>
+                </>)}
               </CardContent>
             </Card>
+          )}
+          {mode === "text-to-image" && (
+            <button type="button" onClick={toggleSimple} aria-expanded={!simple}
+              className="w-full h-14 rounded-2xl border-2 border-slate-200 bg-white text-slate-700 text-base font-bold flex items-center justify-center gap-2 hover:border-indigo-300"
+              data-testid="toggle-more-settings">
+              <i className={`fas ${simple ? "fa-sliders" : "fa-chevron-up"}`} aria-hidden="true" />
+              {simple ? tr("更多設定（模型、尺寸、浮水印）") : tr("收起設定")}
+            </button>
           )}
 
           {/* ============ IMAGE-TO-IMAGE INPUT ============ */}
@@ -2035,6 +2064,7 @@ export default function Home({ section = "image" }: { section?: "image" | "video
           )}
 
           {/* Watermark Toggle */}
+          {!hideAdvanced && (<>
           {!isVideoMode && (
           <div className={`bg-white rounded-xl border p-4 ${!watermark ? "border-orange-300 bg-orange-50/30" : "border-gray-200"}`}>
             <div className="flex items-center justify-between">
@@ -2070,6 +2100,7 @@ export default function Home({ section = "image" }: { section?: "image" | "video
             )}
           </div>
           )}
+          </>)}
 
           {/* Watermark Removal Disclaimer Dialog */}
           <Dialog open={showWatermarkDisclaimer} onOpenChange={setShowWatermarkDisclaimer}>

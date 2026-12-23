@@ -123,6 +123,7 @@ export default function StorePage() {
   const { user } = useUser();
   const { toast } = useToast();
   const queryClient = useQueryClient();
+  const [tab, setTab] = useState<"topup" | "plan">("topup");
   const [amount, setAmount] = useState<number>(POPULAR_PACK);
   const [customAmount, setCustomAmount] = useState("");
   const [paying, setPaying] = useState<"" | Kind>("");
@@ -187,7 +188,8 @@ export default function StorePage() {
 
   if (!user) return null;
 
-  const isMember = !!user.isMember || !!user.isAdmin;
+  // 最低一階的會員方案已取消（老闆 2026-12-23）：不再分會員與非會員，每個人都能儲值、訂月費、申請黃金會員。
+  const isMember = true;
   const goldReady = hasGoldAccess(user);
   // Stage 3 only: nothing about the gold tier is shown before the application is complete.
   const showGoldOffer = isMember && goldApplicationDone(user) && !user.isGold && !goldReady;
@@ -223,8 +225,8 @@ export default function StorePage() {
             <div>
               <p className="flex items-center gap-2 text-sm text-indigo-200">
                 {tr("會員商城")}
-                <span className={`px-2 py-0.5 rounded-full text-[11px] font-semibold ${isMember ? "bg-amber-400 text-amber-950" : "bg-white/15 text-white"}`} data-testid="store-badge">
-                  {user.isGold ? tr("黃金會員") : isMember ? tr("會員") : tr("尚未開通會員")}
+                <span className={`px-2 py-0.5 rounded-full text-[11px] font-semibold ${user.isGold ? "bg-amber-400 text-amber-950" : "bg-white/15 text-white"}`} data-testid="store-badge">
+                  {user.isGold ? tr("黃金會員") : tr("一般帳號")}
                 </span>
               </p>
               <p className="mt-1 flex items-baseline gap-2">
@@ -236,7 +238,19 @@ export default function StorePage() {
           </div>
         </section>
 
-        <SubscriptionPlans />
+        {/* 兩個分頁：充值積分｜月費方案（老闆 2026-12-23）。黃金會員在兩個分頁下面都看得到。 */}
+        <div className="grid grid-cols-2 gap-2 p-1.5 bg-white border border-indigo-100 rounded-2xl" role="tablist" data-testid="store-tabs">
+          {([["topup", tr("充值積分"), "fa-coins"], ["plan", tr("月費方案"), "fa-rotate"]] as const).map(([id, label, icon]) => (
+            <button key={id} type="button" role="tab" aria-selected={tab === id} onClick={() => setTab(id)} data-testid={`store-tab-${id}`}
+              className={`h-14 rounded-xl text-lg font-extrabold flex items-center justify-center gap-2 transition-colors ${tab === id ? "bg-brand text-white shadow" : "text-slate-600 hover:bg-indigo-50"}`}>
+              <i className={`fas ${icon}`} aria-hidden="true" />{label}
+            </button>
+          ))}
+        </div>
+
+        {tab === "plan" && <SubscriptionPlans />}
+
+        {tab === "topup" && (<>
 
         <PaymentPicker {...pay} className="bg-white border border-slate-200 rounded-3xl p-4" />
 
@@ -322,6 +336,7 @@ export default function StorePage() {
             </>
           )}
         </section>
+        </>)}
 
         {/* 階段三：正式會員完成黃金會員申請後才出現 */}
         {goldReady ? (

@@ -15,14 +15,14 @@ import { useSendBack } from "@/components/EmbedBar";
 
 type VaultItem = {
   id: string; kind: "image" | "video"; url: string; prompt: string;
-  source: "image" | "edit" | "photoset" | "video" | "avatar"; generationId: string; createdAt: string | null; sensitive?: boolean;
+  source: "image" | "edit" | "photoset" | "video" | "avatar" | "finished"; generationId: string; createdAt: string | null; sensitive?: boolean;
 };
 type VaultResponse = { items: VaultItem[]; total: number; counts: { image: number; video: number }; page: number; pageSize: number };
 
 type MyPost = { id: string; mediaUrl: string; status: string };
 
 const PAGE_SIZE = 60;
-const SOURCE_LABEL: Record<VaultItem["source"], string> = { image: tr("文字生圖"), edit: tr("圖片編輯"), photoset: tr("寫真套圖"), video: tr("影片"), avatar: tr("數字人") };
+const SOURCE_LABEL: Record<VaultItem["source"], string> = { image: tr("文字生圖"), edit: tr("圖片編輯"), photoset: tr("寫真套圖"), video: tr("影片"), avatar: tr("數字人"), finished: tr("成片") };
 
 function formatDate(iso: string | null): string {
   return iso ? new Date(iso).toLocaleString(dateLocale(), { hour12: false, month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" }) : "";
