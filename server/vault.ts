@@ -19,6 +19,8 @@ export type VaultItem = {
   id: string;
   kind: "image" | "video";
   url: string;
+  /** 影片的封面圖（做影片時用的那張照片），沒有就不給；列表用它當縮圖，不必把每支影片都載下來。 */
+  poster?: string;
   prompt: string;
   /** Adult prompt: blur until the user asks to see it. */
   sensitive?: boolean;
@@ -81,8 +83,9 @@ export function registerVaultRoutes(
           if (v.status !== "completed") continue;
           const url = cdnUrl(v.bunnyVideoUrl) || v.generatedVideoUrl;
           if (!url) continue;
+          const still = typeof v.originalImageUrl === "string" && /^https:\/\/[^?#]+\.(jpe?g|png|webp)(\?|#|$)/i.test(v.originalImageUrl) ? cdnUrl(v.originalImageUrl) || v.originalImageUrl : undefined;
           items.push({
-            id: v.id, kind: "video", url, prompt: v.prompt ?? "", source: v.type === "digital-human" ? "avatar" : v.type === "finished-video" ? "finished" : "video",
+            id: v.id, kind: "video", url, poster: still, prompt: v.prompt ?? "", source: v.type === "digital-human" ? "avatar" : v.type === "finished-video" ? "finished" : "video",
             generationId: v.id, createdAt: v.createdAt ? new Date(v.createdAt).toISOString() : null,
           });
         }

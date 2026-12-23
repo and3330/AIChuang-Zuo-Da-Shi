@@ -357,6 +357,7 @@ export const en: Record<string, string> = {
   "選一個想要的成果，直接開始": "Pick the result you want and start",
   "自由創作": "Free creation",
   "自己寫提示詞": "Write your own prompt",
+  "看更多影片（還有 {n} 支）": "Show more videos ({n} more)",
   "充值積分": "Top up credits",
   "更多設定（模型、尺寸、浮水印）": "More settings (model, size, watermark)",
   "收起設定": "Hide settings",

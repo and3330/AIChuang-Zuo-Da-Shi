@@ -16,7 +16,7 @@ import {
 //   3 按下去，每 4 秒問一次進度（GET /api/finished-videos/:id），做好就在頁面上播放
 // 使用者多是小朋友與長輩：一步一個大區塊、字大、按鈕大。
 
-type VaultItem = { id: string; kind: "image" | "video"; url: string; prompt: string; source: string; generationId: string; createdAt: string | null };
+type VaultItem = { id: string; kind: "image" | "video"; url: string; poster?: string; prompt: string; source: string; generationId: string; createdAt: string | null };
 type Finished = { id: string; status: string; title: string; videoUrl: string | null; seconds: number | null; creditsUsed: number | null; error: string | null };
 
 const IN_FLIGHT = ["pending", "processing"];
@@ -64,6 +64,10 @@ export default function FinishPage() {
   // 已經是成片的不能再做一次。
   const videos = (vault?.items ?? []).filter(v => v.source !== "finished");
   const source = videos.find(v => v.generationId === sourceId) ?? null;
+  // 先列 9 支（選好的那支一定在裡面），要看更多再按。
+  const [more, setMore] = useState(false);
+  const firstPage = videos.slice(0, 9);
+  const shown = more ? videos : source && !firstPage.includes(source) ? [source, ...firstPage.slice(0, 8)] : firstPage;
 
   // 選了數字人影片：字幕先帶入當時說的話（使用者改過就不再覆蓋）。
   useEffect(() => {
@@ -154,12 +158,16 @@ export default function FinishPage() {
               </div>
             ) : (
               <div className="grid grid-cols-3 sm:grid-cols-4 gap-2" data-testid="finish-sources">
-                {videos.map(v => {
+                {shown.map(v => {
                   const on = v.generationId === sourceId;
                   return (
                     <button key={v.id} type="button" onClick={() => { setSourceId(v.generationId); setTouched(false); }} aria-pressed={on}
                       className={`relative aspect-[3/4] rounded-2xl overflow-hidden bg-slate-200 ${on ? "ring-4 ring-fuchsia-500" : ""}`} data-testid={`finish-source-${v.generationId}`}>
-                      <video src={v.url} muted playsInline preload="metadata" className="w-full h-full object-cover" />
+                      {/* 有封面圖就只載圖；沒有才載影片的第一格（#t=0.1 讓 iPhone 也顯示畫面）。一次只列 9 支，不然手機要等很久。 */}
+                      {v.poster
+                        ? <img src={v.poster} alt="" loading="lazy" className="w-full h-full object-cover" />
+                        : <video src={`${v.url}#t=0.1`} muted playsInline preload="metadata" className="w-full h-full object-cover" />}
+                      {!v.poster && v.prompt && <span className="absolute inset-x-0 top-0 p-1.5 text-[11px] leading-tight text-white bg-gradient-to-b from-black/70 to-transparent line-clamp-2 text-left">{v.prompt}</span>}
                       {v.source === "avatar" && <span className="absolute left-1.5 bottom-1.5 px-2 py-0.5 rounded-full bg-black/60 text-white text-xs font-semibold">{tr("數字人")}</span>}
                       {on && <i className="fas fa-circle-check absolute top-1.5 right-1.5 text-2xl text-fuchsia-500 bg-white rounded-full" aria-hidden="true" />}
                     </button>
@@ -167,6 +175,11 @@ export default function FinishPage() {
                 })}
               </div>
             )}
+          {!more && videos.length > shown.length && (
+            <button type="button" onClick={() => setMore(true)} className="mt-3 w-full h-12 rounded-2xl border-2 border-slate-200 bg-white text-base font-bold text-slate-700" data-testid="finish-more">
+              {tr("看更多影片（還有 {n} 支）", { n: videos.length - shown.length })}
+            </button>
+          )}
         </Step>
 
         <Step n={2} title={tr("想要什麼樣子？")}>
