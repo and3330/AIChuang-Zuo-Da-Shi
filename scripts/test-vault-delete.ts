@@ -3,9 +3,14 @@
 import assert from "node:assert/strict";
 import express from "express";
 import type { AddressInfo } from "node:net";
-import { registerVaultRoutes } from "../server/vault";
+import { registerVaultRoutes, videoPoster } from "../server/vault";
 
 async function main() {
+  // 影片封面：只收 https 圖片或本站 /objects/ 路徑。
+  const id = (u: string | null | undefined) => u;
+  assert.equal(videoPoster("/objects/uploads/abc-123", id), "/objects/uploads/abc-123");
+  assert.equal(videoPoster("https://cdn/x/a.JPG?v=1", id), "https://cdn/x/a.JPG?v=1");
+  for (const bad of ["/objects/../etc/passwd", "/objects/a b", "http://cdn/a.jpg", "https://cdn/a.mp4", "javascript:alert(1)", "//evil/a.jpg", "", null, 5]) assert.equal(videoPoster(bad, id), undefined, String(bad));
   const images: Record<string, any> = {
     multi: { id: "multi", userId: "u1", status: "completed", bunnyImageUrls: ["https://cdn/a.jpg", "https://cdn/b.jpg"], generatedImageUrls: ["https://p/a", "https://p/b"], bunnyImageUrl: "https://cdn/a.jpg", generatedImageUrl: "https://p/a" },
     single: { id: "single", userId: "u1", status: "completed", bunnyImageUrls: [], generatedImageUrls: [], bunnyImageUrl: "https://cdn/s.jpg", generatedImageUrl: "https://p/s" },
