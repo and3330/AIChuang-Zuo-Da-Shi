@@ -14,6 +14,17 @@ import { z } from "zod";
 import type { ImageGeneration, VideoGeneration } from "@shared/schema";
 import { assertAllowedRemoteUrl, fetchImageWithLimits } from "./ssrfGuard";
 
+/**
+ * 影片的封面圖：做影片時用的那張照片。只接受兩種——https 的圖片網址，或本站自己存的 /objects/… 路徑
+ * （數字人的來源照片是這種，由本站的 /objects 路由送出）。其他一律不給，前端就改載影片第一格。
+ */
+export function videoPoster(src: unknown, cdnUrl: (u: string | null | undefined) => string | null | undefined): string | undefined {
+  if (typeof src !== "string" || !src || src.length > 600) return undefined;
+  if (/^\/objects\/[A-Za-z0-9_\-./]+$/.test(src) && !src.includes("..")) return src;
+  if (/^https:\/\/[^?#\s]+\.(jpe?g|png|webp)(\?|#|$)/i.test(src)) return cdnUrl(src) || src;
+  return undefined;
+}
+
 export type VaultItem = {
   /** Stable within the vault: generation id plus image index. */
   id: string;
@@ -83,7 +94,7 @@ export function registerVaultRoutes(
           if (v.status !== "completed") continue;
           const url = cdnUrl(v.bunnyVideoUrl) || v.generatedVideoUrl;
           if (!url) continue;
-          const still = typeof v.originalImageUrl === "string" && /^https:\/\/[^?#]+\.(jpe?g|png|webp)(\?|#|$)/i.test(v.originalImageUrl) ? cdnUrl(v.originalImageUrl) || v.originalImageUrl : undefined;
+          const still = v.type === "finished-video" ? undefined : videoPoster(v.originalImageUrl, cdnUrl);
           items.push({
             id: v.id, kind: "video", url, poster: still, prompt: v.prompt ?? "", source: v.type === "digital-human" ? "avatar" : v.type === "finished-video" ? "finished" : "video",
             generationId: v.id, createdAt: v.createdAt ? new Date(v.createdAt).toISOString() : null,
