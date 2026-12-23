@@ -1307,7 +1307,7 @@ export default function Home({ section = "image" }: { section?: "image" | "video
                 {!inGoldZone() && (
                   <div>
                     <Label className="text-sm font-medium text-gray-700">{tr("生圖模型")}</Label>
-                    <div className="mt-1.5 grid grid-cols-2 gap-2">
+                    <div className="mt-1.5 grid grid-cols-3 gap-2">
                       {IMAGE_MODEL_KEYS.map(k => (
                         <button key={k} type="button" onClick={() => setImageModel(k)} aria-pressed={imageModel === k}
                           className={`p-3 rounded-lg border-2 text-left transition-all ${imageModel === k ? "border-blue-500 bg-blue-50 text-blue-700" : "border-gray-200 bg-white text-gray-600 hover:border-blue-200"}`}
@@ -1320,6 +1320,8 @@ export default function Home({ section = "image" }: { section?: "image" | "video
                     <p className="text-xs text-gray-500 mt-1.5">
                       {imageModel === "gpt"
                         ? tr("GPT Image 擅長圖中文字、海報排版與複雜構圖，速度較慢；不接受成人內容，最大 2K。1K／1.5K 每張 {0} 積分，2K 每張 {1} 積分。", { 0: GPT_IMAGE_COST, 1: GPT_IMAGE_2K_COST })
+                        : imageModel === "gemini"
+                        ? tr("Gemini 理解長描述的能力強，人物與場景自然；不接受成人內容，最大 2K。1K／1.5K 每張 {0} 積分，2K 每張 {1} 積分。", { 0: GPT_IMAGE_COST, 1: GPT_IMAGE_2K_COST })
                         : tr("Seedream 5.5 速度快、寫實質感好，適合大多數圖片。")}
                     </p>
                   </div>

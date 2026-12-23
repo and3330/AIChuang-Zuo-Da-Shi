@@ -301,6 +301,18 @@ export function registerDramaLibraryRoutes(
     }
   }
 
+  /** Upright JPEG, longest side at most `max` px. A photo sharp cannot read is passed through unchanged. */
+  async function shrinkPhoto(dataUrl: string, max = 1536): Promise<string> {
+    try {
+      const out = await sharp(Buffer.from(dataUrl.slice(dataUrl.indexOf(",") + 1), "base64")).rotate()
+        .resize({ width: max, height: max, fit: "inside", withoutEnlargement: true })
+        .jpeg({ quality: 88 }).toBuffer();
+      return `data:image/jpeg;base64,${out.toString("base64")}`;
+    } catch {
+      return dataUrl;
+    }
+  }
+
   /** Greys out the face in a body photo so the model cannot take the face (or hair) from it. */
   async function maskFace(dataUrl: string, box: FaceBox | undefined): Promise<string> {
     const input = Buffer.from(dataUrl.slice(dataUrl.indexOf(",") + 1), "base64");
@@ -328,7 +340,9 @@ export function registerDramaLibraryRoutes(
 
   async function prepareBuilder(characterId: string, userId: string, profile: CharacterProfile, userFolder: string, redoFace = false): Promise<BuilderRefs> {
     const looks = looksPrompt(profile);
-    const faceData = await Promise.all(profile.facePhotos.slice(0, MAX_FACE_PHOTOS).map(loadAsBase64));
+    // Phone photos can be 10 MB+ each; eight of them as base64 go past the provider's request limit
+    // ("413 Request body too large", seen in production 2026-12-22). 1536 px keeps every facial detail the model uses.
+    const faceData = await Promise.all(profile.facePhotos.slice(0, MAX_FACE_PHOTOS).map(async u => shrinkPhoto(await loadAsBase64(u))));
     const tag = `_${Date.now()}`;
     let card = redoFace ? "" : profile.faceCardUrl ?? "";
     let angle = redoFace ? "" : profile.faceAngleUrl ?? "";

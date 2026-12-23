@@ -17,15 +17,18 @@ export const GOLD_WATERMARK_REMOVAL_COST = 3;
  * - GPT Image 2.6（medium、最大 2K）：1K／1.5K 3 積分、2K 5 積分。
  *   Atlas 2026-12-22 報價（折扣價）：1024 級約 US$0.03（約 2.7 倍）、2048² 約 0.061（約 2.4 倍）；
  *   若恢復原價（2K 0.093）2K 約 1.5 倍。
+ * - Gemini（Nano Banana 3，2026-12-23 加入）：1K／1.5K 3 積分、2K 5 積分，跟 GPT 同一套。
+ *   Atlas 2026-12-23 報價：1K US$0.03675（約 2.3 倍）、2K 0.04875（約 2.9 倍）。
  */
 export const TEXT_IMAGE_COST = 3;
 export const GPT_IMAGE_COST = 3;
 export const GPT_IMAGE_2K_COST = 5;
 
-/** 文字生圖可選的模型。只有文字生圖、一般區能選 GPT；圖片編輯、寫真、漫劇、黃金專區都用 Seedream。 */
+/** 文字生圖可選的模型。只有文字生圖、一般區能選 GPT 與 Gemini；圖片編輯、寫真、漫劇、黃金專區都用 Seedream。 */
 export const IMAGE_MODELS = {
   seedream: { label: "Seedream 5.5" },
   gpt: { label: "GPT Image 2.6" },
+  gemini: { label: "Gemini" },
 } as const;
 export type ImageModelKey = keyof typeof IMAGE_MODELS;
 export const IMAGE_MODEL_KEYS = Object.keys(IMAGE_MODELS) as ImageModelKey[];
@@ -48,12 +51,12 @@ export function imageCost(watermark: boolean, gold: boolean = false): number {
 }
 
 /**
- * 文字生圖每張的價格。一般區：Seedream 3、GPT 3（2K 5），去浮水印 +1。
+ * 文字生圖每張的價格。一般區：Seedream 3、GPT 與 Gemini 3（2K 5），去浮水印 +1。
  * 黃金專區的文字生圖照舊（同 imageCost），而且只能用 Seedream。
  */
 export function textToImageCost(watermark: boolean, gold: boolean = false, model: ImageModelKey = "seedream", size?: string | null): number {
   if (gold) return imageCost(watermark, true);
-  const base = model === "gpt" ? (isLargeImageSize(size) ? GPT_IMAGE_2K_COST : GPT_IMAGE_COST) : TEXT_IMAGE_COST;
+  const base = model !== "seedream" ? (isLargeImageSize(size) ? GPT_IMAGE_2K_COST : GPT_IMAGE_COST) : TEXT_IMAGE_COST;
   return watermark ? base : base + WATERMARK_REMOVAL_COST;
 }
 

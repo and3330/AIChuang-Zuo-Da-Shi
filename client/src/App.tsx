@@ -15,6 +15,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { useToast } from "@/hooks/use-toast";
 import Home from "@/pages/home";
 import CreateHub from "@/pages/create-hub";
+import AvatarPage from "@/pages/avatar";
 import AccountPage from "@/pages/account";
 import TransactionsPage from "@/pages/transactions";
 import ClaimPage, { PENDING_CLAIM_KEY } from "@/pages/claim";
@@ -406,6 +407,7 @@ function Router() {
       <Route path="/photoset">{() => <PhotosetPage />}</Route>
       <Route path="/product" component={ProductPage} />
       <Route path="/ugc" component={UgcPage} />
+      <Route path="/avatar" component={AvatarPage} />
       <Route path="/library" component={LibraryPage} />
       <Route path="/vault" component={VaultPage} />
       <Route path="/edit" component={EditPage} />

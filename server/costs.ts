@@ -33,6 +33,8 @@ export function costSettings() {
     seedreamImageUsd: num("COST_SEEDREAM_IMAGE_USD", 0.028),
     /** GPT Image 2.6 Sunburst text-to-image, medium quality, up to 2K (2048² quoted 0.061, 1024² 0.032 on 2026-12-22). */
     gptImageUsd: num("COST_GPT_IMAGE_USD", 0.061),
+    /** Gemini image (Nano Banana 3) text-to-image, 2k tier (1k is 0.03675; quoted 2026-12-23). */
+    geminiImageUsd: num("COST_GEMINI_IMAGE_USD", 0.04875),
     /** Seedream 5.5 edit, each reference image sent along (1 reference: 0.0344 in all, 3: 0.0472). */
     seedreamInputImageUsd: num("COST_SEEDREAM_INPUT_IMAGE_USD", 0.0064),
     wanSecondUsd: { "720p": num("COST_WAN_720P_SECOND_USD", 0.08), "1080p": num("COST_WAN_1080P_SECOND_USD", 0.16) } as Record<string, number>,
@@ -40,6 +42,8 @@ export function costSettings() {
     /** Kling 4.5 Preview: 480p draft, native 1080p (also the draft-complete price). */
     kling45SecondUsd: { "480p": num("COST_KLING45_480P_SECOND_USD", 0.06), "1080p": num("COST_KLING45_1080P_SECOND_USD", 0.224) } as Record<string, number>,
     seedanceSecondUsd: { "720p": num("COST_SEEDANCE_720P_SECOND_USD", 0.3), "1080p": num("COST_SEEDANCE_1080P_SECOND_USD", 0.744) } as Record<string, number>,
+    /** HeyGen Avatar 6 Turbo (digital human), per second of speech. */
+    avatarSecondUsd: num("COST_AVATAR_SECOND_USD", 0.055),
     /** Text-to-speech, one dialogue line (Gemini 3.1 Flash TTS quoted about 0.0026). */
     ttsLineUsd: num("COST_TTS_LINE_USD", 0.006), // ElevenLabs v4 一句約 60 字
     /** ElevenLabs Music v2.5, per second (30 s quoted 0.089 on 2026-12-21). */
@@ -68,9 +72,11 @@ export function estimateUsd(u: ProviderUsage): number {
   const s = costSettings();
   if (u.kind === "image") {
     if (u.model.includes("gpt-image")) return u.images * s.gptImageUsd;
+    if (u.model.includes("nano-banana")) return u.images * s.geminiImageUsd;
     return u.images * s.seedreamImageUsd + u.inputImages * s.seedreamInputImageUsd;
   }
   if (u.kind === "video") {
+    if (u.model.includes("heygen")) return u.seconds * s.avatarSecondUsd;
     const table = u.model.includes("kling-v4.5") ? s.kling45SecondUsd : u.model.includes("kling") ? s.klingSecondUsd : u.model.includes("seedance") ? s.seedanceSecondUsd : s.wanSecondUsd;
     return u.seconds * (table[u.resolution] ?? table["1080p"]);
   }
