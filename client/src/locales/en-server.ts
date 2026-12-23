@@ -371,4 +371,12 @@ export const serverPatterns: Array<[string, string]> = [
   ["活動名稱最多 {0} 個字", "Campaign name: {0} characters at most"],
   ["每人積分要是 1 到 {0} 的整數", "Credits per person must be a whole number from 1 to {0}"],
   ["份數要是 1 到 {0} 的整數", "Total claims must be a whole number from 1 to {0}"],
+  ["ATM 轉帳與超商繳費目前無法使用，請改用信用卡。", "ATM transfer and convenience-store payment are unavailable right now. Please pay by credit card."],
+  ["請選擇 ATM 轉帳或超商繳費。", "Please choose ATM transfer or convenience-store payment."],
+  ["ATM 轉帳與超商繳費只能用來儲值積分。", "ATM transfer and convenience-store payment can only be used to top up credits."],
+  ["超商繳費單筆金額要在 NT${0} 到 NT${1} 之間，金額較大請改用 ATM 轉帳或信用卡。", "Convenience-store payments must be between NT${0} and NT${1}. For larger amounts use ATM transfer or a credit card."],
+  ["ATM 轉帳單筆金額最多 NT${0}，金額較大請改用信用卡。", "ATM transfers are limited to NT${0} each. For larger amounts use a credit card."],
+  ["這個帳號暫時不能用 ATM 轉帳或超商繳費，請改用信用卡。", "This account cannot use ATM transfer or convenience-store payment yet. Please pay by credit card."],
+  ["此帳號使用 LINE 登入，請點擊 LINE 登入按鈕", "This account signs in with LINE. Please use the LINE sign-in button."],
+  ["這個帳號是用 LINE 登入的，還沒有可以收信的 Email，暫時不能做 Email 認證。", "This account signs in with LINE and has no e-mail address yet, so e-mail verification is not available for now."],
 ];

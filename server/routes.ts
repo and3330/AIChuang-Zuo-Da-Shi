@@ -8,6 +8,9 @@ import { randomBytes, randomInt } from "crypto";
 import bcrypt from "bcryptjs";
 import Stripe from "stripe";
 import { airwallexConfigured, createIntent, getIntent, hostedCheckoutUrl, webhookIsGenuine, type AirwallexIntent } from "./airwallex";
+import { lineLoginConfigured, lineAuthorizeUrl, lineProfileFromCode } from "./lineLogin";
+import { linePlaceholderEmail, realEmail } from "@shared/lineAccount";
+import { newebpayConfigured, buildPaymentForm, readPaidNotice, orderNoFor, userIdFromOrderNo, NEWEBPAY_LIMITS, type NewebpayMethod } from "./newebpay";
 import { ATLAS_SEED_MODEL, createAtlasSeedClient } from "./atlasSeed";
 import { storage } from "./storage";
 import { insertUserSchema, loginSchema, insertImageGenerationSchema, insertTextToImageSchema, insertImageToImageSchema, insertBatchImageToImageSchema, insertImageToVideoSchema, insertTextToVideoSchema, sendVerificationCodeSchema, registerWithVerificationSchema, insertStoryGenerationSchema, type StoryScene, type DramaScene, type DramaLock } from "@shared/schema";
@@ -359,6 +362,7 @@ Sitemap: ${CANONICAL_URL}/sitemap.xml`;
         return res.status(401).json({ error: "用户名或密码错误" });
       }
       if (!user.password) {
+        if (user.lineId && !user.googleId) return res.status(401).json({ error: "此帳號使用 LINE 登入，請點擊 LINE 登入按鈕" });
         return res.status(401).json({ error: "此帳號使用 Google 登入，請點擊 Google 登入按鈕" });
       }
       const isValid = await bcrypt.compare(validatedData.password, user.password);
@@ -525,6 +529,71 @@ Sitemap: ${CANONICAL_URL}/sitemap.xml`;
     }
   });
 
+  // ===== LINE 登入（見 server/lineLogin.ts） =====
+
+  /** 登入頁要顯示哪些第三方登入按鈕。 */
+  app.get("/api/auth/providers", (_req, res) => {
+    res.json({ line: lineLoginConfigured() });
+  });
+
+  app.get("/api/auth/line", (req, res) => {
+    if (!lineLoginConfigured()) return res.redirect("/login?error=line_failed");
+    const state = randomBytes(32).toString("hex"), nonce = randomBytes(16).toString("hex");
+    (req.session as any).lineLogin = { state, nonce };
+    res.redirect(lineAuthorizeUrl(state, nonce));
+  });
+
+  app.get("/api/auth/line/callback", async (req, res) => {
+    try {
+      const { code, state } = req.query;
+      const saved = (req.session as any).lineLogin as { state: string; nonce: string } | undefined;
+      delete (req.session as any).lineLogin;
+      // 使用者在 LINE 按了取消，或 state 對不上（不是從本站開始的登入）：一律當作失敗。
+      if (typeof code !== "string" || !code || code.length > 2000 || !saved || typeof state !== "string" || state !== saved.state) {
+        return res.redirect("/login?error=line_failed");
+      }
+      const profile = await lineProfileFromCode(code, saved.nonce);
+
+      let user = await storage.getUserByLineId(profile.lineId);
+      let registrationEventId: string | undefined;
+      // LINE 有給 Email、而且這個 Email 已經有帳號：綁到同一個帳號，不另開一個。
+      if (!user && profile.email) {
+        const existing = await storage.getUserByEmail(profile.email);
+        if (existing) {
+          if (existing.lineId) return res.redirect("/login?error=line_failed");
+          user = await storage.updateUserLineId(existing.id, profile.lineId, existing.avatarUrl ? undefined : profile.picture);
+        }
+      }
+      if (!user) {
+        const baseUsername = profile.name || "LINE 用戶";
+        let username = baseUsername;
+        for (let suffix = 1; await storage.getUserByUsername(username); suffix++) username = `${baseUsername}_${suffix}`;
+        const created = await storage.createUser({ username, email: profile.email ?? linePlaceholderEmail(profile.lineId), password: "" });
+        registrationEventId = randomBytes(16).toString("hex");
+        await storage.updateUserLineId(created.id, profile.lineId, profile.picture);
+        await storage.updateUserCredits(created.id, SIGNUP_CREDITS);
+        await storage.createCreditTransaction({ userId: created.id, type: "topup", amount: SIGNUP_CREDITS, balance: SIGNUP_CREDITS, description: "LINE 註冊歡迎獎勵" });
+        user = await storage.getUser(created.id);
+      }
+      if (!user) return res.redirect("/login?error=line_failed");
+
+      // 管理員名單只認 LINE 真的提供的 Email，佔位信箱不算。
+      const adminEmails = (process.env.ADMIN_EMAILS || "").split(",").map(e => e.trim().toLowerCase()).filter(Boolean);
+      if (realEmail(user.email) && adminEmails.includes(user.email.toLowerCase()) && !user.isAdmin) {
+        await storage.setUserAdmin(user.id, true);
+        user = { ...user, isAdmin: true };
+      }
+      req.session.userId = user.id;
+      req.session.username = user.username;
+      req.session.isAdmin = user.isAdmin || false;
+      if (registrationEventId) req.session.pendingMetaRegistration = { userId: user.id, eventId: registrationEventId };
+      res.redirect("/");
+    } catch (error: any) {
+      console.error("LINE login error:", error?.message || error);
+      res.redirect("/login?error=line_failed");
+    }
+  });
+
   app.post("/api/auth/logout", async (req, res) => {
     req.session.destroy((err) => {
       if (err) {
@@ -623,6 +692,7 @@ Sitemap: ${CANONICAL_URL}/sitemap.xml`;
       const user = await storage.getUser(req.session.userId!);
       if (!user) return res.status(404).json({ error: "用戶不存在" });
       if (user.emailVerifiedAt) return res.json({ success: true, alreadyVerified: true });
+      if (!realEmail(user.email)) return res.status(400).json({ error: "這個帳號是用 LINE 登入的，還沒有可以收信的 Email，暫時不能做 Email 認證。" });
 
       const recentCode = await storage.getRecentVerificationCode(user.email);
       if (recentCode) {
@@ -1028,7 +1098,7 @@ Sitemap: ${CANONICAL_URL}/sitemap.xml`;
         intent,
         successUrl: `${baseUrl}/store?payment=success&provider=airwallex&intent_id=${encodeURIComponent(intent.id)}`,
         failUrl: `${baseUrl}/store?payment=cancelled`,
-        email: p.user.email,
+        email: realEmail(p.user.email),
       });
       res.json({ url });
     } catch (error: any) {
@@ -1091,6 +1161,79 @@ Sitemap: ${CANONICAL_URL}/sitemap.xml`;
       console.error("Error verifying Airwallex payment:", error?.message || error);
       res.status(500).json({ error: "驗證付款失敗" });
     }
+  });
+
+  // ===== 藍新金流：台灣 ATM 轉帳、超商代碼繳費（只賣儲值積分；見 server/newebpay.ts） =====
+
+  app.get("/api/newebpay/available", (_req, res) => {
+    res.json({ available: newebpayConfigured() });
+  });
+
+  app.post("/api/newebpay/create-checkout", requireAuth, async (req, res) => {
+    try {
+      if (!newebpayConfigured()) return res.status(503).json({ error: "ATM 轉帳與超商繳費目前無法使用，請改用信用卡。" });
+      const method: NewebpayMethod | null = req.body?.method === "atm" || req.body?.method === "cvs" ? req.body.method : null;
+      if (!method) return res.status(400).json({ error: "請選擇 ATM 轉帳或超商繳費。" });
+      // 這兩種方式收新台幣，只用在儲值積分；黃金會員（美金）與月費仍然刷卡。
+      if (req.body?.kind && req.body.kind !== "topup") return res.status(400).json({ error: "ATM 轉帳與超商繳費只能用來儲值積分。" });
+      const p = await purchaseFor(req);
+      if ("error" in p) return res.status(p.error.status).json(p.error.body);
+      if (p.kind !== "topup" || p.currency !== "twd") return res.status(400).json({ error: "ATM 轉帳與超商繳費只能用來儲值積分。" });
+      const limit = NEWEBPAY_LIMITS[method];
+      if (p.amount < limit.min || p.amount > limit.max) {
+        return res.status(400).json({ error: method === "cvs"
+          ? `超商繳費單筆金額要在 NT$${limit.min} 到 NT$${limit.max} 之間，金額較大請改用 ATM 轉帳或信用卡。`
+          : `ATM 轉帳單筆金額最多 NT$${limit.max}，金額較大請改用信用卡。` });
+      }
+      const orderNo = orderNoFor(p.user.id);
+      if (!orderNo) return res.status(400).json({ error: "這個帳號暫時不能用 ATM 轉帳或超商繳費，請改用信用卡。" });
+      const protocol = req.headers["x-forwarded-proto"] || "https";
+      const baseUrl = `${protocol}://${req.headers.host}`;
+      const form = buildPaymentForm({
+        orderNo, amount: p.amount, method, itemDesc: p.name, email: realEmail(p.user.email),
+        notifyUrl: `${baseUrl}/api/newebpay/notify`,
+        returnUrl: `${baseUrl}/api/newebpay/return`,
+        backUrl: `${baseUrl}/store?payment=pending`,
+      });
+      res.json({ form });
+    } catch (error: any) {
+      console.error("Error creating NewebPay checkout:", error?.message || error);
+      res.status(500).json({ error: "無法建立付款頁面" });
+    }
+  });
+
+  // 客人真的在 ATM／超商繳了錢，藍新才會呼叫這裡。檢查碼與加密內容驗過才加積分；同一張訂單只加一次。
+  app.post("/api/newebpay/notify", async (req, res) => {
+    const notice = readPaidNotice(req.body);
+    if ("reason" in notice) {
+      console.warn(`NewebPay notify not counted: ${notice.reason}`);
+      // 簽章不對的一律拒絕；其他情況（例如只是取號、付款失敗）收下即可，不必讓藍新重送。
+      return notice.reason === "bad signature" || notice.reason === "bad payload" || notice.reason === "cannot decrypt"
+        ? res.status(400).send("invalid")
+        : res.status(200).send("ok");
+    }
+    try {
+      const { orderNo, amount } = notice.paid;
+      const userId = userIdFromOrderNo(orderNo);
+      const user = userId ? await storage.getUser(userId) : undefined;
+      if (!user || amount < MIN_TOPUP) {
+        console.error(`NewebPay notify: paid order ${orderNo} (NT$${amount}) could not be matched to an account`);
+        return res.status(200).send("ok");
+      }
+      // 積分照實收金額用同一張價目表算，不採信其他來源的數字。
+      const credits = topupCredits(amount);
+      const added = await fulfillOnce(`藍新付款 ${orderNo}`, user.id, credits, "topup", amount * 100, "twd");
+      console.log(`NewebPay notify: ${added ? `credited ${credits} to user ${user.id}` : `order ${orderNo} already processed`}`);
+      res.status(200).send("ok");
+    } catch (error: any) {
+      console.error("Error processing NewebPay notify:", error?.message || error);
+      res.status(500).send("failed");
+    }
+  });
+
+  // 藍新把瀏覽器送回來的位置（表單 POST），轉回商城頁。積分只由上面的通知決定，這裡不加。
+  app.all("/api/newebpay/return", (_req, res) => {
+    res.redirect(303, "/store?payment=pending");
   });
 
   // ===== OBJECT STORAGE ROUTES (no auth) =====
