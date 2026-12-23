@@ -1220,9 +1220,10 @@ export default function Home({ section = "image" }: { section?: "image" | "video
               {(mode === "text-to-image" || mode === "text-to-video") && (
                 <div>
                   <p className="text-base text-slate-600 mb-2">{tr("不知道寫什麼？點一個試試")}</p>
-                  <div className="flex gap-2 overflow-x-auto pb-1 -mx-1 px-1">
+                  {/* 換行排，不用左右滑（長輩不太會滑）。文字生圖要填 textPrompt，不是改圖用的 prompt。 */}
+                  <div className="flex flex-wrap gap-2">
                     {IDEA_CHIPS[mode === "text-to-video" ? "video" : "image"].map(c => (
-                      <button key={c.label} type="button" onClick={() => (mode === "text-to-video" ? setVideoPrompt(tr(c.prompt)) : setPrompt(tr(c.prompt)))}
+                      <button key={c.label} type="button" onClick={() => (mode === "text-to-video" ? setVideoPrompt(tr(c.prompt)) : setTextPrompt(tr(c.prompt)))}
                         className="shrink-0 inline-flex items-center gap-2 h-12 px-4 rounded-full border-2 border-indigo-200 bg-white text-indigo-700 text-base font-semibold hover:bg-indigo-50 active:scale-[0.98]"
                         data-testid={`idea-${c.icon}`}>
                         <i className={`fas ${c.icon}`} aria-hidden="true" />{tr(c.label)}

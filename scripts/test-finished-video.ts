@@ -25,7 +25,10 @@ async function main() {
   assert.ok(buildFinishAss("標題", timed, 9, "clean")!.includes("Title,,0,0,0,,標題"));
   const variety = buildFinishAss("標題", timeSubtitleLines(["今天 3 折", "只到「星期五」"], 4), 4)!;
   assert.ok(variety.includes("\\frz3") && variety.includes("{\\c&H0000E6FF&}3{") && variety.includes("{\\c&H0000E6FF&}「星期五」"), variety);
-  assert.ok(buildFinishFilter({ broll: [], ass: false, progress: 9 }).filter.includes("drawbox"));
+  const pf = buildFinishFilter({ broll: [], ass: false, progress: 9 }).filter;
+  assert.ok(pf.includes("[bar]overlay=x='-W+W*t/9.000'") && !pf.includes("drawbox")); // drawbox 在 ffmpeg 6 不會動
+  assert.ok(buildFinishFilter({ broll: [], ass: false, titleBand: true }).filter.includes("scale=1080:1670"));
+  assert.ok(buildFinishFilter({ broll: [], ass: false }).filter.includes("scale=1080:1920:force_original_aspect_ratio=decrease"));
   const f0 = buildFinishFilter({ broll: [], ass: false });
   assert.equal(f0.out, "v0"); assert.ok(!f0.filter.includes("pip"));
   const f2 = buildFinishFilter({ broll: w.map((x, i) => ({ file: `b${i}.jpg`, ...x })), ass: true, fontsDir: "C:\\fonts" });
