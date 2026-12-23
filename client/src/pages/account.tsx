@@ -60,7 +60,8 @@ export default function AccountPage() {
 
   if (!user) return null;
 
-  const isMember = !!user.isMember || !!user.isAdmin;
+  // 最低一階的會員方案已取消（老闆 2026-12-23）：不再分會員與非會員，每個人都能儲值、訂月費、申請黃金會員。
+  const isMember = true;
   const age = ageFromBirthDate(user.birthDate);
   const draftAge = ageFromBirthDate(birthDraft);
   const joined = user.createdAt ? new Date(user.createdAt).toLocaleDateString(dateLocale(), { year: "numeric", month: "long", day: "numeric" }) : "";
@@ -121,8 +122,8 @@ export default function AccountPage() {
             <div className="min-w-0">
               <p className="flex items-center gap-2 text-sm text-indigo-200">
                 <span className="truncate">{user.username}</span>
-                <span className={`px-2 py-0.5 rounded-full text-[11px] font-semibold ${isMember ? "bg-amber-400 text-amber-950" : "bg-white/15 text-white"}`} data-testid="badge-member">
-                  {user.isGold ? tr("黃金會員") : isMember ? tr("會員") : tr("尚未開通會員")}
+                <span className={`px-2 py-0.5 rounded-full text-[11px] font-semibold ${user.isGold ? "bg-amber-400 text-amber-950" : "bg-white/15 text-white"}`} data-testid="badge-member">
+                  {user.isGold ? tr("黃金會員") : tr("一般帳號")}
                 </span>
               </p>
               <p className="mt-1 flex items-baseline gap-2">

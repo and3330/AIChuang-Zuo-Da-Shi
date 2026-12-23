@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { Link } from "wouter";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { apiRequest } from "@/lib/queryClient";
+import { useStoredString } from "@/lib/stored";
 import { useUser } from "@/hooks/use-user";
 import { NavigationHeader } from "@/components/AppNav";
 import { PICKABLE_VOICES } from "@shared/dramaVoices";
@@ -67,12 +68,15 @@ export default function AvatarPage() {
   const [image, setImage] = useState<string | null>(null);
   const [preview, setPreview] = useState<string | null>(null);
   const [uploading, setUploading] = useState(false);
-  const [text, setText] = useState("");
+  const [text, setText] = useStoredString("draft-avatar");
   const [voice, setVoice] = useState(PICKABLE_VOICES[0].id);
   const [consent, setConsent] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [activeId, setActiveId] = useState<string | null>(null);
+  // 進行中的影片編號與打到一半的台詞留在這台裝置上：頁面跳掉再回來接得上（lib/stored.ts）。
+  const [storedId, setStoredId] = useStoredString("job-avatar");
+  const activeId = storedId || null;
+  const setActiveId = (v: string | null) => setStoredId(v ?? "");
   const [tab, setTab] = useState<AvatarScriptTab>("featured");
   const [cardId, setCardId] = useState<AvatarScriptCardId | null>(null);
   const [style, setStyle] = useState<AvatarScriptStyle>("warm");
@@ -356,6 +360,16 @@ export default function AvatarPage() {
                     className="inline-flex items-center gap-2 h-12 px-5 rounded-full bg-indigo-600 text-white text-base font-bold" data-testid="avatar-download">
                     <i className="fas fa-download" aria-hidden="true" />{tr("下載")}
                   </a>
+                </div>
+                {/* 做完就問要不要做成成片（老闆 2026-12-23）。 */}
+                <div className="mt-4 rounded-2xl border-2 border-fuchsia-200 bg-fuchsia-50 p-4" data-testid="avatar-finish-offer">
+                  <p className="text-lg font-extrabold text-slate-900">{tr("要不要做成可以直接傳出去的成片？")}</p>
+                  <p className="text-base text-slate-600 mt-1">{tr("加上大標題、字幕和穿插畫面，變成一支完整的直式影片。")}</p>
+                  <Link href={`/finish?source=${active.id}`}>
+                    <span className="mt-3 inline-flex items-center justify-center gap-2 h-14 px-6 rounded-full bg-gradient-to-r from-rose-500 to-fuchsia-600 text-white text-lg font-extrabold cursor-pointer" data-testid="avatar-finish-go">
+                      <i className="fas fa-film" aria-hidden="true" />{tr("做成成片")}
+                    </span>
+                  </Link>
                 </div>
                 <a href="/vault" className="mt-3 inline-flex items-center gap-2 text-base font-semibold text-indigo-700 underline" data-testid="avatar-to-vault">
                   <i className="fas fa-photo-film" aria-hidden="true" />{tr("這支影片也收在「我的作品」")}
