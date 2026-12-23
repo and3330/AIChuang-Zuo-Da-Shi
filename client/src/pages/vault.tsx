@@ -1,6 +1,6 @@
 import { dateLocale, tr } from "@/lib/i18n";
 import { SensitiveGate } from "@/components/SensitiveGate";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link } from "wouter";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { apiRequest } from "@/lib/queryClient";
@@ -14,9 +14,29 @@ import { useSendBack } from "@/components/EmbedBar";
 // 黃金專區做的作品（sensitive）不能公開；嵌入模式（客戶小鎮工作區）也沒有公開功能。
 
 type VaultItem = {
-  id: string; kind: "image" | "video"; url: string; prompt: string;
+  id: string; kind: "image" | "video"; url: string; poster?: string; prompt: string;
   source: "image" | "edit" | "photoset" | "video" | "avatar" | "finished"; generationId: string; createdAt: string | null; sensitive?: boolean;
 };
+// 影片縮圖：有封面圖（做影片時用的照片）就只載圖；沒有的才載影片第一格，而且捲到看得見才載，
+// 不然一頁 60 支影片同時下載，手機會等很久（老闆 2026-12-23 回報）。#t=0.1 讓 iPhone 也顯示畫面。
+function VideoThumb({ url }: { url: string }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [seen, setSeen] = useState(false);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el || seen) return;
+    if (typeof IntersectionObserver === "undefined") { setSeen(true); return; }
+    const io = new IntersectionObserver(es => { if (es.some(e => e.isIntersecting)) setSeen(true); }, { rootMargin: "200px" });
+    io.observe(el);
+    return () => io.disconnect();
+  }, [seen]);
+  return (
+    <div ref={ref} className="w-full h-full bg-slate-300">
+      {seen && <video src={`${url}#t=0.1`} muted playsInline preload="metadata" className="w-full h-full object-cover" />}
+    </div>
+  );
+}
+
 type VaultResponse = { items: VaultItem[]; total: number; counts: { image: number; video: number }; page: number; pageSize: number };
 
 type MyPost = { id: string; mediaUrl: string; status: string };
@@ -128,7 +148,9 @@ export default function VaultPage() {
                 <button key={it.id} onClick={() => setOpen(it)} className="relative aspect-square rounded-lg sm:rounded-xl overflow-hidden bg-slate-200 group" data-testid={`vault-item-${it.id}`}>
                   {it.kind === "image"
                     ? <SensitiveGate on={it.sensitive} compact><img src={it.url} alt="" loading="lazy" className="w-full h-full object-cover group-hover:scale-105 transition-transform" /></SensitiveGate>
-                    : <video src={it.url} muted playsInline preload="metadata" className="w-full h-full object-cover" />}
+                    : it.poster
+                      ? <img src={it.poster} alt="" loading="lazy" className="w-full h-full object-cover" />
+                      : <VideoThumb url={it.url} />}
                   {it.kind === "video" && (
                     <span className="absolute top-1.5 right-1.5 w-6 h-6 rounded-full bg-black/60 text-white flex items-center justify-center"><i className="fas fa-play text-[9px]" /></span>
                   )}
@@ -152,7 +174,7 @@ export default function VaultPage() {
             <div className="bg-slate-900 flex items-center justify-center min-h-[240px]">
               {open.kind === "image"
                 ? <div className="max-w-full"><SensitiveGate on={open.sensitive}><img src={open.url} alt="" className="max-w-full max-h-[60vh] md:max-h-[85vh] object-contain" /></SensitiveGate></div>
-                : <video src={open.url} controls playsInline className="max-w-full max-h-[60vh] md:max-h-[85vh]" />}
+                : <video src={open.url} poster={open.poster} controls playsInline className="max-w-full max-h-[60vh] md:max-h-[85vh]" />}
             </div>
             <div className="p-5 space-y-4 pb-[calc(20px+env(safe-area-inset-bottom))]">
               <div className="flex items-center justify-between">
