@@ -25,6 +25,8 @@ export type ComposeArgs = {
 };
 
 const W = 1080, H = 1920, FPS = 30;
+/** 有標題時，畫面上方留給標題的高度。 */
+const TITLE_BAND = 250;
 
 const YELLOW = "&H0000E6FF&"; // ASS 顏色是 BGR：黃 #FFE600
 
@@ -44,9 +46,9 @@ export function buildFinishAss(title: string, lines: TimedLine[], duration: numb
   if (!events.length) return null;
   const styles = v
     ? `Style: Default,${FONT_NAME},78,&H00FFFFFF,&H000000FF,&H00000000,&H96000000,-1,0,0,0,100,100,1,0,1,8,3,2,50,50,300,1
-Style: Title,${FONT_NAME},104,&H0000E6FF,&H000000FF,&H00000000,&H96000000,-1,0,0,0,100,100,2,0,1,10,5,8,50,50,190,1`
+Style: Title,${FONT_NAME},104,&H0000E6FF,&H000000FF,&H00000000,&H96000000,-1,0,0,0,100,100,2,0,1,10,5,8,50,50,70,1`
     : `Style: Default,${FONT_NAME},64,&H00FFFFFF,&H000000FF,&H00000000,&H80000000,-1,0,0,0,100,100,0,0,1,4,1,2,60,60,260,1
-Style: Title,${FONT_NAME},76,&H00FFFFFF,&H000000FF,&H00000000,&H80000000,-1,0,0,0,100,100,1,0,1,5,2,8,60,60,170,1`;
+Style: Title,${FONT_NAME},76,&H00FFFFFF,&H000000FF,&H00000000,&H80000000,-1,0,0,0,100,100,1,0,1,5,2,8,60,60,90,1`;
   return `[Script Info]
 ScriptType: v4.00+
 PlayResX: ${W}
@@ -64,13 +66,15 @@ ${events.join("\n")}
 }
 
 /** 組出 ffmpeg 的 filter_complex；分開成函式方便測試。 */
-export function buildFinishFilter(a: Pick<ComposeArgs, "broll" | "fontsDir"> & { ass: boolean; progress?: number }): { filter: string; out: string } {
+export function buildFinishFilter(a: Pick<ComposeArgs, "broll" | "fontsDir"> & { ass: boolean; progress?: number; titleBand?: boolean }): { filter: string; out: string } {
   const n = a.broll.length;
+  // 有大標題時，人像往下縮一點，上方留一條模糊背景放標題，標題才不會壓到臉（2026-12-23 實測：直式來源會整個填滿畫面）。
+  const top = a.titleBand ? TITLE_BAND : 0;
   const parts: string[] = [
     `[0:v]fps=${FPS},split=${n ? 3 : 2}[s0][s1]${n ? "[s2]" : ""}`,
     `[s0]scale=${W}:${H}:force_original_aspect_ratio=increase,crop=${W}:${H},boxblur=24:4,eq=brightness=-0.12[bg]`,
-    `[s1]scale=${W}:${H}:force_original_aspect_ratio=decrease[fg]`,
-    `[bg][fg]overlay=(W-w)/2:(H-h)/2[v0]`,
+    `[s1]scale=${W}:${H - top}:force_original_aspect_ratio=decrease[fg]`,
+    `[bg][fg]overlay=(W-w)/2:${top}+(H-${top}-h)/2[v0]`,
   ];
   let last = "v0";
   a.broll.forEach((b, i) => {
@@ -92,7 +96,9 @@ export function buildFinishFilter(a: Pick<ComposeArgs, "broll" | "fontsDir"> & {
   }
   if (a.progress && a.progress > 0) {
     // 頂端黃色進度條（綜藝字卡風格）。
-    parts.push(`[${last}]drawbox=x=0:y=0:w='iw*t/${a.progress.toFixed(3)}':h=12:color=0xFFE600:t=fill[vb]`);
+    // 用一條黃色色塊從左邊滑進來，不用 drawbox：ffmpeg 6 的 drawbox 不會每一格重算寬度，進度條會一直是滿的（Replit 實測）。
+    parts.push(`color=c=0xFFE600:s=${W}x12:r=${FPS}[bar]`);
+    parts.push(`[${last}][bar]overlay=x='-W+W*t/${a.progress.toFixed(3)}':y=0:shortest=1[vb]`);
     last = "vb";
   }
   return { filter: parts.join(";"), out: last };
@@ -102,7 +108,7 @@ export async function composeFinishedVideo(a: ComposeArgs): Promise<void> {
   const style = a.style ?? "variety";
   const ass = buildFinishAss(a.title, a.lines, a.duration, style);
   if (ass) await fs.writeFile(path.join(a.workDir, "subs.ass"), ass, "utf8");
-  const { filter, out } = buildFinishFilter({ broll: a.broll, fontsDir: a.fontsDir, ass: !!ass, progress: style === "variety" ? a.duration : 0 });
+  const { filter, out } = buildFinishFilter({ broll: a.broll, fontsDir: a.fontsDir, ass: !!ass, progress: style === "variety" ? a.duration : 0, titleBand: !!a.title.trim() });
   const args = ["-y", "-i", a.sourceFile];
   for (const b of a.broll) args.push("-loop", "1", "-framerate", String(FPS), "-t", (b.end - b.start + 0.2).toFixed(3), "-i", b.file);
   args.push("-filter_complex", filter, "-map", `[${out}]`);
