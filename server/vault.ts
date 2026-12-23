@@ -23,7 +23,7 @@ export type VaultItem = {
   /** Adult prompt: blur until the user asks to see it. */
   sensitive?: boolean;
   /** Which feature made it, for the filter chips. */
-  source: "image" | "edit" | "photoset" | "video";
+  source: "image" | "edit" | "photoset" | "video" | "avatar";
   generationId: string;
   createdAt: string | null;
 };
@@ -41,6 +41,13 @@ export function registerVaultRoutes(
     getUserImageGenerations: (userId: string) => Promise<ImageGeneration[]>;
     getUserVideoGenerations: (userId: string) => Promise<VideoGeneration[]>;
     cdnUrl: (url: string | null | undefined) => string | null | undefined;
+    /** 以下四個給「刪除作品」用；沒接就不開放刪除。 */
+    getImageGeneration?: (id: string) => Promise<ImageGeneration | undefined>;
+    getVideoGeneration?: (id: string) => Promise<VideoGeneration | undefined>;
+    updateImageGeneration?: (id: string, updates: Partial<ImageGeneration>) => Promise<unknown>;
+    updateVideoGeneration?: (id: string, updates: Partial<VideoGeneration>) => Promise<unknown>;
+    /** 這個網址是否已公開在作品牆（公開中的要先下架才能刪）。 */
+    isOnWall?: (userId: string, url: string) => Promise<boolean>;
   },
 ) {
   const { requireAuth, cdnUrl } = deps;
@@ -75,7 +82,7 @@ export function registerVaultRoutes(
           const url = cdnUrl(v.bunnyVideoUrl) || v.generatedVideoUrl;
           if (!url) continue;
           items.push({
-            id: v.id, kind: "video", url, prompt: v.prompt ?? "", source: "video",
+            id: v.id, kind: "video", url, prompt: v.prompt ?? "", source: v.type === "digital-human" ? "avatar" : "video",
             generationId: v.id, createdAt: v.createdAt ? new Date(v.createdAt).toISOString() : null,
           });
         }
@@ -91,6 +98,60 @@ export function registerVaultRoutes(
     } catch (e) {
       console.error("Vault listing failed:", e instanceof Error ? e.message : "unknown");
       res.status(500).json({ error: "讀取作品庫失敗。" });
+    }
+  });
+
+  /**
+   * 從作品庫刪除自己的一件作品。不新增資料表：影片把 status 改成 "deleted"；
+   * 圖片把那一張的網址從紀錄拿掉，整筆都沒圖了才改成 "deleted"。CDN 上的檔案不動。
+   * 用網址（不是序號）指定哪一張，避免清單過期時刪錯張。積分不退。
+   */
+  app.delete("/api/vault/items", requireAuth, async (req, res) => {
+    const parsed = z.object({ id: z.string().min(1).max(80), url: z.string().min(1).max(2000) }).safeParse(req.body);
+    if (!parsed.success) return res.status(400).json({ error: "刪除請求有誤。" });
+    if (!deps.getImageGeneration || !deps.getVideoGeneration || !deps.updateImageGeneration || !deps.updateVideoGeneration) {
+      return res.status(503).json({ error: "目前無法刪除作品。" });
+    }
+    const userId = req.session.userId!;
+    const { id, url } = parsed.data;
+    const genId = id.split(":")[0];
+    const same = (u: string | null | undefined) => !!u && (u === url || cdnUrl(u) === url);
+    try {
+      if (deps.isOnWall && await deps.isOnWall(userId, url)) {
+        return res.status(409).json({ error: "這件作品已公開在作品牆，請先到作品牆下架再刪除。" });
+      }
+      const img = await deps.getImageGeneration(genId);
+      if (img && img.userId === userId && img.status === "completed") {
+        const bunny = img.bunnyImageUrls ?? [], gen = img.generatedImageUrls ?? [];
+        const used = bunny.length ? bunny : gen;
+        const i = used.findIndex(same);
+        const paired = bunny.length === gen.length;
+        const updates: Partial<ImageGeneration> = {};
+        if (i >= 0) {
+          if (bunny.length) updates.bunnyImageUrls = bunny.filter((_, n) => n !== i);
+          if (gen.length && (paired || !bunny.length)) updates.generatedImageUrls = gen.filter((_, n) => n !== i);
+        } else if (!same(img.bunnyImageUrl) && !same(img.generatedImageUrl)) {
+          return res.status(404).json({ error: "找不到這件作品。" });
+        }
+        const left = (updates.bunnyImageUrls ?? (bunny.length ? bunny : [])).length || (updates.generatedImageUrls ?? gen).length;
+        if (i < 0 || !left) {
+          Object.assign(updates, { status: "deleted", bunnyImageUrls: [], generatedImageUrls: [], bunnyImageUrl: null, generatedImageUrl: null });
+        } else {
+          if (same(img.bunnyImageUrl)) updates.bunnyImageUrl = updates.bunnyImageUrls?.[0] ?? null;
+          if (same(img.generatedImageUrl)) updates.generatedImageUrl = updates.generatedImageUrls?.[0] ?? null;
+        }
+        await deps.updateImageGeneration(genId, updates);
+        return res.json({ ok: true });
+      }
+      const vid = await deps.getVideoGeneration(genId);
+      if (vid && vid.userId === userId && vid.status === "completed") {
+        await deps.updateVideoGeneration(genId, { status: "deleted" });
+        return res.json({ ok: true });
+      }
+      return res.status(404).json({ error: "找不到這件作品。" });
+    } catch (e) {
+      console.error("Vault delete failed:", e instanceof Error ? e.message : "unknown");
+      res.status(500).json({ error: "刪除失敗，請稍後再試。" });
     }
   });
 

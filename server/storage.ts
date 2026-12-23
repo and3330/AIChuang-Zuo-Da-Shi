@@ -636,6 +636,10 @@ export class DatabaseStorage implements IStorage {
     if (updates.processingTime !== undefined) dbUpdates.processingTime = updates.processingTime;
     if (updates.cost !== undefined) dbUpdates.cost = updates.cost;
     if (updates.bunnyVideoUrl !== undefined) dbUpdates.bunnyVideoUrl = updates.bunnyVideoUrl;
+    // 數字人（server/avatarVideo.ts）建立時把 creditsUsed 改成實際預扣的積分，完成後再改成實際秒數與實收積分。
+    // 這兩欄以前不在這裡，寫入會被默默丟掉，退款就照 createVideoGeneration 算的預設值退（2026-12-23 實測多退了積分）。
+    if (updates.creditsUsed !== undefined) dbUpdates.creditsUsed = updates.creditsUsed;
+    if (updates.duration !== undefined) dbUpdates.duration = updates.duration;
 
     const [row] = await db.update(videoGenerations).set(dbUpdates).where(eq(videoGenerations.id, id)).returning();
     return row;

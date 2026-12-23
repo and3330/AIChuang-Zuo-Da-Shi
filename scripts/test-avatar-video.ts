@@ -231,3 +231,13 @@ async function main() {
 }
 
 main().catch(e => { console.error(e); process.exit(1); });
+
+// 2026-12-23 實測抓到：storage.updateVideoGeneration 沒有寫入 creditsUsed 與 duration，
+// 結算與退款就照建立時的預設值算，正式站一支 13 秒影片只收了 13 積分。這裡守住那兩行。
+{
+  const src = (await import("node:fs")).readFileSync("server/storage.ts", "utf8");
+  const body = src.slice(src.indexOf("async updateVideoGeneration("), src.indexOf("async getAllVideoGenerations("));
+  if (!body.includes("dbUpdates.creditsUsed = updates.creditsUsed") || !body.includes("dbUpdates.duration = updates.duration")) {
+    throw new Error("updateVideoGeneration must persist creditsUsed and duration (avatar settlement depends on it)");
+  }
+}

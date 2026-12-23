@@ -4996,6 +4996,16 @@ ${Array.from({ length: total }, (_, i) => `第 ${i + 1} 幕：${getNarrativeRole
     getUserImageGenerations: (userId) => storage.getUserImageGenerations(userId),
     getUserVideoGenerations: (userId) => storage.getUserVideoGenerations(userId),
     cdnUrl: fixBunnyCdnUrl,
+    getImageGeneration: (id) => storage.getImageGeneration(id),
+    getVideoGeneration: (id) => storage.getVideoGeneration(id),
+    updateImageGeneration: (id, updates) => storage.updateImageGeneration(id, updates),
+    updateVideoGeneration: (id, updates) => storage.updateVideoGeneration(id, updates),
+    isOnWall: async (userId, url) => {
+      const [{ db }, { showcasePosts }, { and, eq }] = await Promise.all([import("./db"), import("@shared/schema"), import("drizzle-orm")]);
+      const [post] = await db.select({ id: showcasePosts.id }).from(showcasePosts)
+        .where(and(eq(showcasePosts.userId, userId), eq(showcasePosts.mediaUrl, url))).limit(1);
+      return !!post;
+    },
   });
 
   // ─── 作品牆：公開作品、讚、留言、追蹤、創作者主頁、審核 ─────────────────
