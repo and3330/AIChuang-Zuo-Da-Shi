@@ -52,7 +52,7 @@ export const CARD_RULES: Record<AvatarScriptCardId, string> = {
 };
 
 const COMMON_RULES = `共同規則：
-1. 只寫使用者想法裡有的事實。不要編造人名、數字、價格、折扣、日期、產地、功效或見證；缺的資訊就不要寫，也不要留空格或括號。
+1. 只寫使用者想法裡有的事實。不要編造人名、數字、價格、折扣、日期、產地、功效或見證，也不要編造對方的喜好、習慣或共同回憶（例如「記得你最愛…」）；缺的資訊就不要寫，也不要留空格或括號。
 2. 不寫療效、醫療功效、「保證」「第一」「最」這類宣稱；不寫色情、暴力、仇恨或針對特定人的攻擊；不冒用真實名人的身分。
 3. 像一個具體的人在講話：用口語、第一人稱。不要「在這個…的時代」「讓我們一起」「不僅…更…」「總而言之」這類套話，不要排比句和雞湯結尾。
 4. 這段話會交給語音合成唸出來：只用完整的句子與一般標點（，。？！），不要表情符號、括號、引號、井字號、條列、英文縮寫；數字寫成唸得出來的樣子。
@@ -67,7 +67,9 @@ export type AvatarScriptInput = { topic: string; card?: AvatarScriptCardId; styl
 
 /** Validate the request body. Throws AvatarScriptError(400) with a message the page can show. */
 export function parseAvatarScriptInput(body: any): AvatarScriptInput {
-  const topic = cleanAvatarText(typeof body?.topic === "string" ? body.topic : "");
+  const picked = AVATAR_SCRIPT_CARDS.find(c => c.id === body?.card);
+  // 選了卡片但什麼都沒寫：就用卡片的主題寫一段通用的，讓按鈕一定有結果。
+  const topic = cleanAvatarText(typeof body?.topic === "string" ? body.topic : "") || (picked ? `${picked.title}（${picked.subtitle}）。使用者沒有提供細節，請寫一段不指名道姓、誰都能用的版本。` : "");
   if (!topic) throw new AvatarScriptError(400, "請先寫下想說的主題，一句話就可以。");
   if (topic.length > AVATAR_TOPIC_MAX_CHARS) throw new AvatarScriptError(400, "主題太長了，請縮短一點再試。");
   const style = AVATAR_SCRIPT_STYLES.find(s => s.id === body?.style)?.id;
