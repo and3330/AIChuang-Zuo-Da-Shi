@@ -11,6 +11,8 @@ export interface IStorage {
   getUserByUsername(username: string): Promise<User | undefined>;
   getUserByEmail(email: string): Promise<User | undefined>;
   getUserByGoogleId(googleId: string): Promise<User | undefined>;
+  getUserByLineId(lineId: string): Promise<User | undefined>;
+  updateUserLineId(userId: string, lineId: string, avatarUrl?: string): Promise<User | undefined>;
   createUser(user: InsertUser): Promise<User>;
   updateUserGoogleId(userId: string, googleId: string, avatarUrl?: string): Promise<User | undefined>;
   updateUserCredits(userId: string, credits: number): Promise<User | undefined>;
@@ -123,6 +125,16 @@ export class DatabaseStorage implements IStorage {
 
   async getUserByGoogleId(googleId: string): Promise<User | undefined> {
     const [user] = await db.select().from(users).where(eq(users.googleId, googleId));
+    return user;
+  }
+
+  async getUserByLineId(lineId: string): Promise<User | undefined> {
+    const [user] = await db.select().from(users).where(eq(users.lineId, lineId));
+    return user;
+  }
+
+  async updateUserLineId(userId: string, lineId: string, avatarUrl?: string): Promise<User | undefined> {
+    const [user] = await db.update(users).set(avatarUrl ? { lineId, avatarUrl } : { lineId }).where(eq(users.id, userId)).returning();
     return user;
   }
 

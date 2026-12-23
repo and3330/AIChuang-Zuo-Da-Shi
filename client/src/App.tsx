@@ -53,6 +53,16 @@ import { useUser } from "@/hooks/use-user";
 
 function AuthPage() {
   const [activeTab, setActiveTab] = useState<"login" | "register">("login");
+  // 伺服器有設定 LINE 登入才顯示按鈕。
+  const { data: providers } = useQuery<{ line: boolean }>({ queryKey: ["/api/auth/providers"], staleTime: 5 * 60_000 });
+  const { toast: loginToast } = useToast();
+  // LINE 或 Google 登入沒成功時會被帶回 /login?error=…：說一聲，不要讓人以為沒反應。
+  useEffect(() => {
+    const failed = new URLSearchParams(window.location.search).get("error");
+    if (failed !== "line_failed" && failed !== "google_failed") return;
+    window.history.replaceState({}, "", window.location.pathname);
+    loginToast({ title: failed === "line_failed" ? tr("LINE 登入沒有成功") : tr("Google 登入沒有成功"), description: tr("請再試一次，或改用其他方式登入。"), variant: "destructive" });
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const [username, setUsername] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -314,6 +324,18 @@ function AuthPage() {
               <span className="bg-white px-3 text-gray-400">{tr("或")}</span>
             </div>
           </div>
+
+          {providers?.line && (
+            <Button
+              type="button"
+              className="w-full flex items-center justify-center gap-3 bg-[#06C755] hover:bg-[#05b34c] text-white py-6 mb-3 text-base font-bold"
+              onClick={() => { window.location.href = "/api/auth/line"; }}
+              data-testid="button-line-login"
+            >
+              <i className="fab fa-line text-2xl" aria-hidden="true" />
+              <span>{tr("使用 LINE 登入")}</span>
+            </Button>
+          )}
 
           <Button
             type="button"

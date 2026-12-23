@@ -180,6 +180,11 @@ export default function StorePage() {
     } else if (params.get("subscription") === "cancelled") {
       toast({ title: tr("付款已取消"), description: tr("沒有扣款，隨時可以再試一次。") });
       window.history.replaceState({}, "", "/store");
+    } else if (payment === "pending") {
+      // 從藍新的繳費資訊頁回來：錢還沒繳，積分要等繳費完成才會加上。
+      toast({ title: tr("已取得繳費資訊"), description: tr("到 ATM 或超商繳費完成後，積分會自動加入帳戶，通常幾分鐘內到帳。") });
+      window.history.replaceState({}, "", "/store");
+      queryClient.invalidateQueries({ queryKey: ["/api/auth/me"] });
     } else if (payment === "cancelled") {
       toast({ title: tr("付款已取消"), description: tr("沒有扣款，隨時可以再試一次。") });
       window.history.replaceState({}, "", "/store");
@@ -200,9 +205,26 @@ export default function StorePage() {
   const checkout = async (kind: Kind) => {
     setPaying(kind);
     try {
-      const res = await apiRequest("POST", pay.checkoutPath, kind === "topup" ? { amount: finalAmount } : { kind });
+      // ATM 轉帳與超商繳費只用在儲值積分；黃金會員一律刷卡。
+      const res = kind === "topup"
+        ? await apiRequest("POST", pay.checkoutPath, { amount: finalAmount, ...pay.checkoutExtra })
+        : await apiRequest("POST", pay.cardCheckoutPath, { kind });
       const data = await res.json();
-      if (data.url) {
+      if (data.form?.action && data.form?.fields) {
+        // 藍新的付款頁要用表單送過去，不能只給網址。
+        sendMetaEvent("InitiateCheckout");
+        const form = document.createElement("form");
+        form.method = "POST";
+        form.action = data.form.action;
+        for (const [name, value] of Object.entries(data.form.fields as Record<string, string>)) {
+          const input = document.createElement("input");
+          input.type = "hidden"; input.name = name; input.value = value;
+          form.appendChild(input);
+        }
+        document.body.appendChild(form);
+        form.submit();
+      }
+      else if (data.url) {
         if (kind !== "gold") sendMetaEvent("InitiateCheckout");
         window.location.href = data.url;
       }
@@ -290,7 +312,7 @@ export default function StorePage() {
                 </button>
               </div>
             </div>
-            <p className="text-[11px] text-slate-500 mt-3">{tr("註冊並完成信箱驗證已送你 {0} 積分。", { 0: SIGNUP_CREDITS })}{pay.note}</p>
+            <p className="text-[11px] text-slate-500 mt-3">{tr("註冊並完成信箱驗證已送你 {0} 積分。", { 0: SIGNUP_CREDITS })}{pay.cardNote}</p>
           </section>
         )}
 
@@ -364,7 +386,7 @@ export default function StorePage() {
                 {paying === "gold" ? tr("前往付款中…") : tr("加入黃金會員 US${0}", { 0: GOLD_MEMBERSHIP.priceUsd })}
               </button>
             </div>
-            <p className="text-[11px] text-slate-500 mt-3">{tr("積分與一般區共用，用完可以隨時加購。")}{pay.note}</p>
+            <p className="text-[11px] text-slate-500 mt-3">{tr("積分與一般區共用，用完可以隨時加購。")}{pay.cardNote}</p>
           </section>
         )}
 

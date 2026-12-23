@@ -1,4 +1,5 @@
 import { dateLocale, tr } from "@/lib/i18n";
+import { realEmail } from "@shared/lineAccount";
 import { useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { Link } from "wouter";
@@ -130,7 +131,7 @@ export default function AccountPage() {
                 <span className="text-4xl font-bold tabular-nums" data-testid="account-credits">{(user.credits ?? 0).toLocaleString()}</span>
                 <span className="text-sm text-indigo-200">{tr("積分")}</span>
               </p>
-              <p className="text-xs text-indigo-300 mt-1 truncate">{user.email}{joined ? tr("・{0} 加入", { 0: joined }) : ""}</p>
+              <p className="text-xs text-indigo-300 mt-1 truncate">{realEmail(user.email) ?? tr("LINE 登入")}{joined ? tr("・{0} 加入", { 0: joined }) : ""}</p>
             </div>
             <div className="flex items-center gap-4">
               <Link href="/transactions"><span className="text-sm text-indigo-100 underline underline-offset-4 cursor-pointer">{tr("交易記錄")}</span></Link>
