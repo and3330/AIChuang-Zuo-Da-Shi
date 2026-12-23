@@ -33,6 +33,20 @@ assert.equal(textToImageCost(true, false, "gpt", "1536x1536"), 3);
 assert.equal(textToImageCost(true, false, "gpt", "2048x2048"), GPT_IMAGE_2K_COST);
 assert.equal(textToImageCost(false, false, "gpt", "2048x2048"), 6);
 assert.equal(textToImageCost(true, false, "gpt"), 5);
+// Gemini 跟 GPT 同一套價格；尺寸對應到比例與 1k／2k
+assert.equal(textToImageCost(true, false, "gemini", "1024x1024"), 3);
+assert.equal(textToImageCost(true, false, "gemini", "2048x2048"), 5);
+assert.equal(textToImageCost(false, false, "gemini", "2048x2048"), 6);
+{
+  const { toGeminiShape, ATLAS_GEMINI_T2I_MODEL } = await import("../server/atlasProvider");
+  assert.deepEqual(toGeminiShape("1024x1024"), { aspect_ratio: "1:1", resolution: "1k" });
+  assert.deepEqual(toGeminiShape("2048x1152"), { aspect_ratio: "16:9", resolution: "1k" });
+  assert.deepEqual(toGeminiShape("1152x2048"), { aspect_ratio: "9:16", resolution: "1k" });
+  assert.equal(toGeminiShape("2048x2048").resolution, "2k");
+  const usd = estimateUsd({ kind: "image", model: ATLAS_GEMINI_T2I_MODEL, images: 1, inputImages: 0 });
+  assert.equal(usd, 0.04875);
+  assert.ok((3 * 0.92) / (0.03675 * 32) >= 1.5 && (5 * 0.92) / (usd * 32) >= 1.5);
+}
 // 黃金專區文字生圖、圖片編輯等不變
 assert.equal(textToImageCost(true, true, "seedream", "1024x1024"), IMAGE_COST);
 assert.equal(textToImageCost(false, true), IMAGE_COST + 3);

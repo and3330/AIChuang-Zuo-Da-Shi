@@ -22,6 +22,9 @@ import { FrontConfirm } from "@/components/FrontConfirm";
 //      也可以填身高、體重與三圍。
 //   4. 背景故事（選填）：不影響長相，給寫真企劃等文字規劃參考。
 //   5. 命名、確認同意，建立。之後先做臉卡與正面全身，確認像了才做其餘三張（components/FrontConfirm.tsx）。
+// 兩種模式（右上角切換，記在這台裝置上，預設簡單版）：
+//   簡單版：只有「臉部照片 → 建立」兩步，給長輩和小朋友。外貌由 AI 在背景從照片判讀，不用自己選。
+//   進階版：上面五步全部都有。從簡單版切過去，已經上傳的照片會留著。
 // 帳號第一次建立免費，之後每次 FOUR_VIEW_COST 積分；嵌入模式只建立角色，四視圖在角色卡片上另外按。
 
 const MAX_UPLOAD_BYTES = 20 * 1024 * 1024;
@@ -31,6 +34,12 @@ const ANGLE_LABEL: Record<PhotoAngle, string> = {
 };
 
 const STEPS = ["臉部照片", "身材照片", "外貌與身材", "背景故事", "建立"] as const;
+const LAST_STEP = STEPS.length - 1;
+type WizardMode = "simple" | "advanced";
+const MODE_KEY = "character-wizard-mode";
+function savedMode(): WizardMode {
+  try { return localStorage.getItem(MODE_KEY) === "advanced" ? "advanced" : "simple"; } catch { return "simple"; }
+}
 
 function shortSide(file: File): Promise<number> {
   return new Promise(resolve => {
@@ -103,6 +112,14 @@ export function CharacterWizard({ onClose, onCreated }: { onClose: () => void; o
   const bodyInput = useRef<HTMLInputElement>(null);
   const bodySlot = useRef<"front" | "back">("front");
   const [step, setStep] = useState(0);
+  const [mode, setMode] = useState<WizardMode>(savedMode);
+  const simple = mode === "simple";
+  const chooseMode = (next: WizardMode) => {
+    setMode(next);
+    try { localStorage.setItem(MODE_KEY, next); } catch { /* private browsing: just not remembered */ }
+    // 簡單版沒有中間三步：正在那幾步時回到第一步。
+    if (next === "simple" && step > 0 && step < LAST_STEP) setStep(0);
+  };
 
   const [facePhotos, setFacePhotos] = useState<string[]>([]);
   const [bodyPhotos, setBodyPhotos] = useState<{ front?: string; back?: string }>({});
@@ -206,13 +223,15 @@ export function CharacterWizard({ onClose, onCreated }: { onClose: () => void; o
       setFaceBoxes(d.faceBoxes ?? {});
       setAnalyzedFor(photosKey);
     } catch (e: any) {
-      toast({ title: tr("AI 判讀失敗"), description: tr("可以自己選，或稍後再試一次。"), variant: "destructive" });
+      // 簡單版不用自己選外貌：判讀失敗就照照片直接建立，不打擾使用者。
+      if (!simple) toast({ title: tr("AI 判讀失敗"), description: tr("可以自己選，或稍後再試一次。"), variant: "destructive" });
+      else setAnalyzedFor(photosKey);
     } finally {
       setAnalyzing(false);
     }
   };
   useEffect(() => {
-    if (step === 2 && analyzedFor !== photosKey && !analyzing && facePhotos.length > 0) void analyze();
+    if ((step === 2 || (simple && step === LAST_STEP)) && analyzedFor !== photosKey && !analyzing && facePhotos.length > 0) void analyze();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [step]);
 
@@ -265,7 +284,7 @@ export function CharacterWizard({ onClose, onCreated }: { onClose: () => void; o
     : step === 1 ? uploading === 0
     : step === 2 ? !analyzing
     : true;
-  const ready = !mainProblem && name.trim().length > 0 && consent && !shortOfCredits && uploading === 0;
+  const ready = !mainProblem && name.trim().length > 0 && consent && !shortOfCredits && uploading === 0 && !(simple && analyzing);
 
   const photoTile = (url: string, label: string, onRemove: () => void, extra?: React.ReactNode) => (
     <div key={url}>
@@ -296,17 +315,27 @@ export function CharacterWizard({ onClose, onCreated }: { onClose: () => void; o
         <div className="flex items-start justify-between gap-3">
           <div>
             <h3 className="text-lg font-bold text-slate-900">{tr("角色生成器")}</h3>
-            <p className="text-sm text-slate-500 mt-0.5">{tr("先定臉，再合身材。設定越完整，做出來越像。")}</p>
+            <p className="text-sm text-slate-500 mt-0.5">{simple ? tr("上傳一張正面照、取個名字，就完成了。") : tr("先定臉，再合身材。設定越完整，做出來越像。")}</p>
           </div>
           <button onClick={onClose} className="w-8 h-8 rounded-full text-slate-400 hover:bg-slate-100" aria-label={tr("關閉")}>×</button>
         </div>
 
+        <div className="mt-3 grid grid-cols-2 gap-1 p-1 rounded-2xl bg-slate-100" role="radiogroup" aria-label={tr("建立方式")}>
+          {([["simple", tr("簡單版"), tr("一張照片就好")], ["advanced", tr("進階版"), tr("身材、外貌、背景都能設定")]] as const).map(([id, label, note]) => (
+            <button key={id} type="button" role="radio" aria-checked={mode === id} onClick={() => chooseMode(id)}
+              className={`rounded-xl px-3 py-2 text-left ${mode === id ? "bg-white shadow text-indigo-700" : "text-slate-600"}`} data-testid={`wizard-mode-${id}`}>
+              <span className="block text-base font-bold">{label}</span>
+              <span className="block text-xs opacity-80 leading-tight">{note}</span>
+            </button>
+          ))}
+        </div>
+
         <ol className="flex gap-1 mt-4" aria-label={tr("步驟")}>
-          {STEPS.map((s, i) => (
+          {STEPS.map((s, i) => ({ s, i })).filter(({ i }) => !simple || i === 0 || i === LAST_STEP).map(({ s, i }, shown) => (
             <li key={s} className="flex-1">
               <button onClick={() => i < step && setStep(i)} disabled={i >= step} aria-current={i === step ? "step" : undefined}
                 className={`w-full text-left rounded-lg px-2 py-1.5 text-[11px] leading-tight ${i === step ? "bg-indigo-600 text-white font-semibold" : i < step ? "bg-indigo-50 text-indigo-700 hover:bg-indigo-100" : "bg-slate-100 text-slate-400"}`}>
-                <span className="block opacity-70">{i + 1}</span>{tr(s)}
+                <span className="block opacity-70">{shown + 1}</span>{tr(s)}
               </button>
             </li>
           ))}
@@ -318,7 +347,7 @@ export function CharacterWizard({ onClose, onCreated }: { onClose: () => void; o
         {step === 0 && (
           <section className="mt-4" data-testid="step-face">
             <h4 className="font-semibold text-slate-900">{tr("臉部照片")}</h4>
-            <p className="text-xs text-slate-500 mt-1">{tr("第一張最重要：AI 會用它做出角色的標準正臉（臉卡），之後每張圖都以臉卡為準。最多 {0} 張，其餘可以放不同角度或表情。", { 0: MAX_FACE_PHOTOS })}</p>
+            <p className={simple ? "text-sm text-slate-600 mt-1" : "text-xs text-slate-500 mt-1"}>{simple ? tr("上傳一張清楚的正面照就好，AI 會照這張臉做出你的角色。") : tr("第一張最重要：AI 會用它做出角色的標準正臉（臉卡），之後每張圖都以臉卡為準。最多 {0} 張，其餘可以放不同角度或表情。", { 0: MAX_FACE_PHOTOS })}</p>
             <div className="grid grid-cols-3 sm:grid-cols-4 gap-2 mt-3">
               {facePhotos.map((url, i) => photoTile(url, i === 0 ? tr("主照片") : tr("照片 {0}", { 0: i + 1 }),
                 () => setFacePhotos(prev => prev.filter(u => u !== url)),
@@ -465,7 +494,7 @@ export function CharacterWizard({ onClose, onCreated }: { onClose: () => void; o
             </label>
             <button onClick={() => createMutation.mutate()} disabled={!ready || createMutation.isPending}
               className="mt-4 w-full h-11 rounded-xl bg-indigo-600 text-white text-sm font-semibold hover:bg-indigo-700 disabled:opacity-40" data-testid="button-wizard-create">
-              {createMutation.isPending ? tr("建立中…") : freeFourView ? tr("建立角色並生成（首次免費）") : paidFourView ? tr("建立角色並生成（{0} 積分）", { 0: FOUR_VIEW_COST }) : tr("建立角色")}
+              {createMutation.isPending ? tr("建立中…") : simple && analyzing ? tr("AI 正在看照片…") : freeFourView ? tr("建立角色並生成（首次免費）") : paidFourView ? tr("建立角色並生成（{0} 積分）", { 0: FOUR_VIEW_COST }) : tr("建立角色")}
             </button>
             {shortOfCredits && (
               <p className="text-xs text-red-600 mt-2 text-center" data-testid="wizard-short-credits">
@@ -479,9 +508,9 @@ export function CharacterWizard({ onClose, onCreated }: { onClose: () => void; o
         {step < 4 && (
           <div className="flex gap-2 mt-5">
             {step > 0 && <button onClick={() => setStep(s => s - 1)} className="h-11 px-5 rounded-xl border border-slate-300 text-slate-700 text-sm font-semibold">{tr("上一步")}</button>}
-            <button onClick={() => setStep(s => s + 1)} disabled={!canNext}
+            <button onClick={() => setStep(s => (simple ? LAST_STEP : s + 1))} disabled={!canNext}
               className="flex-1 h-11 rounded-xl bg-indigo-600 text-white text-sm font-semibold hover:bg-indigo-700 disabled:opacity-40" data-testid="button-wizard-next">
-              {reading > 0 || uploading > 0 ? tr("照片檢查中…") : step === 1 && !bodyPhotos.front ? tr("先跳過，下一步") : step === 3 ? tr("下一步：命名與建立") : tr("下一步")}
+              {reading > 0 || uploading > 0 ? tr("照片檢查中…") : step === 1 && !bodyPhotos.front ? tr("先跳過，下一步") : step === 3 || simple ? tr("下一步：命名與建立") : tr("下一步")}
             </button>
           </div>
         )}

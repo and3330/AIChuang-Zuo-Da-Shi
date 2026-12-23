@@ -1,5 +1,5 @@
 import { randomUUID } from "crypto";
-import { failureKind } from "./generationFailure";
+import { failureKind, imageFailureMessage, retryFalseCopyrightBlock } from "./generationFailure";
 import { z } from "zod";
 import { fallbackMotionPrompt, dramaSceneSeconds, dramaResolution, dramaVideoCost, dramaFinishCost, DRAMA_SECONDS, sceneShotNote, sceneSpeakingNote } from "@shared/dramaMotion";
 import type { Express, Request, Response, NextFunction } from "express";
@@ -26,6 +26,7 @@ import { DRAMA_VOICE_COST, speechRequest, dramaSceneVoice, needsDramaVoice, isDr
 import { ugcFinishCost } from "@shared/ugcFinish";
 import { registerPhotosetRoutes, createPhotosetPlanner } from "./photoset";
 import { registerEnhanceRoutes } from "./enhancePrompt";
+import { registerAvatarScriptRoutes } from "./avatarScript";
 import { registerPartnerRoutes, partnerEmbedGuard } from "./partnerApi";
 import { registerAgentMcp } from "./agentMcp";
 import { createAgentMcpDeps } from "./agentMcpStore";
@@ -38,13 +39,20 @@ import { registerSubscriptionRoutes } from "./subscriptions";
 import { registerOAuth, resourceMetadataUrl } from "./oauth";
 import { oauthStore } from "./oauthStore";
 import { registerClaimRoutes } from "./claims";
+import { registerAvatarVideoRoutes } from "./avatarVideo";
+import { AVATAR_VIDEO_TYPE, AVATAR_MODEL } from "@shared/avatarVideo";
+import { atlasGenerateAvatarVideo } from "./atlasProvider";
+import { probeDuration } from "./dramaCompiler";
+import { promises as fsp } from "fs";
+import os from "os";
+import pathMod from "path";
 import { claimStore } from "./claimStore";
 import { parseStripeWebhook, isProductionRuntime, fetchPaidCheckoutSession } from "./stripeWebhook";
 import { setAtlasUsageListener, atlasGenerateSpeech, atlasFinishKlingDraft, atlasGenerateSoundFx } from "./atlasProvider";
 import { partnerStore, embedWalletAccount, createPartnerImageIngestor, createPartnerUploadStore } from "./partnerStore";
 import { atlasSizeDimensions } from "./atlasProvider";
 import { assertAllowedRemoteUrl as ssrfAssertAllowedRemoteUrl, assertPublicHttpsUrl, fetchImageWithLimits } from "./ssrfGuard";
-import { atlasGenerateImage, atlasGenerateVideo, atlasGenerateTextVideo, atlasIsConfigured, ATLAS_EDIT_MODEL, ATLAS_T2I_MODEL, ATLAS_GPT_T2I_MODEL, ATLAS_I2V_MODEL, ATLAS_T2V_MODEL, ATLAS_KLING_I2V_MODEL, ATLAS_KLING_T2V_MODEL, ATLAS_SEEDANCE_I2V_MODEL, ATLAS_SEEDANCE_T2V_MODEL, ATLAS_MAX_REFERENCE_IMAGES } from "./atlasProvider";
+import { atlasGenerateImage, atlasGenerateVideo, atlasGenerateTextVideo, atlasIsConfigured, ATLAS_EDIT_MODEL, ATLAS_T2I_MODEL, ATLAS_GPT_T2I_MODEL, ATLAS_GEMINI_T2I_MODEL, ATLAS_I2V_MODEL, ATLAS_T2V_MODEL, ATLAS_KLING_I2V_MODEL, ATLAS_KLING_T2V_MODEL, ATLAS_SEEDANCE_I2V_MODEL, ATLAS_SEEDANCE_T2V_MODEL, ATLAS_MAX_REFERENCE_IMAGES } from "./atlasProvider";
 
 const stripe = new Stripe(process.env.STRIPE_SECRET_KEY || "");
 
@@ -1181,13 +1189,15 @@ Sitemap: ${CANONICAL_URL}/sitemap.xml`;
       // Image generation runs on AtlasCloud Seedream 5.5. 文字生圖 may pick GPT Image 2.6
       // (`imageModel: "gpt"`), ordinary zone only. Legacy `provider` / `model` fields are ignored.
       // Per-image credit cost honours the request type, model, size and the watermark removal premium.
-      const imageModel = req.body.imageModel === "gpt" ? "gpt" : "seedream";
-      if (imageModel === "gpt") {
+      // `imageModel: "gemini"` is Gemini image (Nano Banana 3), under the same rules as GPT.
+      const imageModel: "seedream" | "gpt" | "gemini" = req.body.imageModel === "gpt" ? "gpt" : req.body.imageModel === "gemini" ? "gemini" : "seedream";
+      const t2iAtlasModel = imageModel === "gpt" ? ATLAS_GPT_T2I_MODEL : imageModel === "gemini" ? ATLAS_GEMINI_T2I_MODEL : ATLAS_T2I_MODEL;
+      if (imageModel !== "seedream") {
         if (isBatch || (singleValidated as any)?.type !== "text-to-image") {
-          return res.status(400).json({ error: "GPT Image 只能用在文字生圖" });
+          return res.status(400).json({ error: imageModel === "gpt" ? "GPT Image 只能用在文字生圖" : "Gemini 只能用在文字生圖" });
         }
         if (inGoldZone(req, user)) {
-          return res.status(400).json({ error: "黃金專區不能使用 GPT Image" });
+          return res.status(400).json({ error: imageModel === "gpt" ? "黃金專區不能使用 GPT Image" : "黃金專區不能使用 Gemini" });
         }
       }
       const hasWatermark = req.body.watermark !== false;
@@ -1206,8 +1216,8 @@ Sitemap: ${CANONICAL_URL}/sitemap.xml`;
       if (refusal) return res.status(refusal.status).json(refusal.body);
       // Also sensitive: an admin's adult prompt sent from an ordinary page.
       const sensitive = goldZone || containsNsfw(promptText);
-      if (imageModel === "gpt" && sensitive) {
-        return res.status(400).json({ error: "GPT Image 不接受成人內容，請改用 Seedream" });
+      if (imageModel !== "seedream" && sensitive) {
+        return res.status(400).json({ error: imageModel === "gpt" ? "GPT Image 不接受成人內容，請改用 Seedream" : "Gemini 不接受成人內容，請改用 Seedream" });
       }
 
       let creditsNeeded: number;
@@ -1264,7 +1274,7 @@ Sitemap: ${CANONICAL_URL}/sitemap.xml`;
           userId,
           provider: "atlas",
           model: (singleValidated as any).type === "text-to-image"
-            ? (imageModel === "gpt" ? ATLAS_GPT_T2I_MODEL : ATLAS_T2I_MODEL)
+            ? t2iAtlasModel
             : ATLAS_EDIT_MODEL,
           // Store the actual amount charged (which for sequential
           // generation is perImageCost × maxImages) so a failure refunds
@@ -1426,10 +1436,14 @@ Sitemap: ${CANONICAL_URL}/sitemap.xml`;
 
       // One Seedream 5.5 image via AtlasCloud (submit + poll). Throws on any
       // failure so the outer catch refunds the user's credits.
-      const generateOneImage = (): Promise<string> =>
+      // Text-only requests blocked as "copyright" are retried: the provider's check misfires on harmless prompts.
+      // With reference images the block is usually about the picture itself, so those are not retried.
+      const hasRefs = Array.isArray(referenceImages) ? referenceImages.length > 0 : !!referenceImages;
+      const generateOneImage = (): Promise<string> => hasRefs ? callImageModel() : retryFalseCopyrightBlock(callImageModel);
+      const callImageModel = (): Promise<string> =>
         atlasGenerateImage({
           prompt: finalPrompt, images: referenceImages, size: sizeValue,
-          model: generation.type === "text-to-image" && generation.model === ATLAS_GPT_T2I_MODEL ? ATLAS_GPT_T2I_MODEL : null,
+          model: generation.type === "text-to-image" && (generation.model === ATLAS_GPT_T2I_MODEL || generation.model === ATLAS_GEMINI_T2I_MODEL) ? generation.model : null,
         });
 
       const isSequential = generation.sequentialGeneration && generation.maxImages && generation.maxImages > 1;
@@ -1555,7 +1569,8 @@ Sitemap: ${CANONICAL_URL}/sitemap.xml`;
       try {
         const refunded = await storage.failImageGenerationAndRefund(
           generationId,
-          error instanceof Error ? error.message : "Unknown error",
+          // The provider's own wording stays in the log above; the row carries a plain explanation.
+          imageFailureMessage(error instanceof Error ? error.message : null),
           0
         );
         if (refunded) console.log(`✅ Image generation failed and credits refunded for ${generationId}`);
@@ -1706,6 +1721,55 @@ Sitemap: ${CANONICAL_URL}/sitemap.xml`;
     const jpeg = await sharp(Buffer.concat(chunks)).rotate().flatten({ background: "#ffffff" }).jpeg({ quality: 92 }).toBuffer();
     return fixBunnyCdnUrl(await bunnyStorage.uploadBuffer(jpeg, bunnyRemotePath)) as string;
   }
+
+  // 數字人（server/avatarVideo.ts）：照片 + 一段話 → HeyGen Avatar 6 Turbo。紀錄存在 video_generations（type = digital-human）。
+  registerAvatarVideoRoutes(app, {
+    requireAuth,
+    getUser: (id) => storage.getUser(id),
+    deductCredits: (userId, amount, description) => storage.atomicDeductCredits(userId, amount, description),
+    addCredits: (userId, amount, description) => storage.atomicAddCredits(userId, amount, description),
+    async createRow({ userId, image, text, seconds, credits }) {
+      const row = await storage.createVideoGeneration({
+        type: AVATAR_VIDEO_TYPE, originalImageUrl: image, prompt: text, duration: seconds,
+        aspectRatio: "adaptive", resolution: "720p", userId, model: AVATAR_MODEL,
+      } as any);
+      // createVideoGeneration prices by the regular video table; store what was actually held.
+      return (await storage.updateVideoGeneration(row.id, { creditsUsed: credits, cost: Number((seconds * 0.055 * 32).toFixed(4)) })) ?? { ...row, creditsUsed: credits };
+    },
+    getRow: (id) => storage.getVideoGeneration(id),
+    updateRow: (id, updates) => storage.updateVideoGeneration(id, updates as any),
+    listRows: (userId) => storage.getUserVideoGenerations(userId),
+    failAndRefund: (id, message) => storage.failVideoGenerationAndRefund(id, message, 0),
+    checkImage(image) {
+      if (image.startsWith("/objects/")) return;
+      const u = ssrfAssertAllowedRemoteUrl(image);
+      if (u.protocol !== "https:") throw new Error("https only");
+    },
+    refuse: (text, user, req) => promptRefusal(text, inGoldZone(req, user as any), !!user.isAdmin),
+    configured: () => atlasIsConfigured() && bunnyStorage.isConfigured(),
+    speech: (r) => atlasGenerateSpeech(r),
+    async storeAudio(providerUrl, userFolder, id) {
+      const r = await fetch(assertPublicHttpsUrl(providerUrl).toString(), { redirect: "error" });
+      if (!r.ok) throw new Error(`下載語音失敗 (${r.status})`);
+      const buf = Buffer.from(await r.arrayBuffer());
+      if (buf.length === 0 || buf.length > 50 * 1024 * 1024) throw new Error("語音檔大小不正確");
+      const ext = /\.wav(\?|$)/i.test(providerUrl) ? "wav" : "mp3";
+      const tmp = pathMod.join(os.tmpdir(), `avatar-${id}.${ext}`);
+      let seconds: number | null = null;
+      try { await fsp.writeFile(tmp, buf); seconds = await probeDuration(tmp); }
+      finally { await fsp.unlink(tmp).catch(() => {}); }
+      const url = fixBunnyCdnUrl(await bunnyStorage.uploadBuffer(buf, `users/${userFolder}/avatar/${id}.${ext}`)) as string;
+      return { url, seconds };
+    },
+    publicImage: (image, userFolder, id) => toPublicImageUrl(image, objectStorageService, `users/${userFolder}/avatar/${id}.jpg`),
+    generate: (args) => atlasGenerateAvatarVideo(args),
+    async storeVideo(providerUrl, userFolder, id) {
+      assertPublicHttpsUrl(providerUrl);
+      try { return await bunnyStorage.uploadVideoFromUrl(providerUrl, userFolder, id); }
+      catch (e) { console.error("Bunny upload of avatar video failed (will keep original URL):", e); return undefined; }
+    },
+    fixUrl: fixBunnyCdnUrl,
+  });
 
   /** opts.rawPrompt: see processImageGeneration. */
   async function processVideoGeneration(generationId: string, objectStorageService: ObjectStorageService, opts: { rawPrompt?: boolean } = {}) {
@@ -4924,6 +4988,7 @@ ${Array.from({ length: total }, (_, i) => `第 ${i + 1} 幕：${getNarrativeRole
   // ─── 寫真套圖：情境圖分析 + 鏡頭規劃（生成走既有批次端點）─────────────
   registerPhotosetRoutes(app, { requireAuth, objectStorageService });
   registerEnhanceRoutes(app, { requireAuth });
+  registerAvatarScriptRoutes(app, { requireAuth });
 
   // ─── 作品庫：使用者所有完成的圖片與影片 ───────────────────────────────
   registerVaultRoutes(app, {

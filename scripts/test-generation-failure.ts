@@ -27,4 +27,24 @@ assert.equal(fourViewFailureMessage("other", "全部視圖生成失敗", false),
 // 給用戶看的說明不能帶供應商原文
 for (const m of [FOUR_VIEW_COPYRIGHT, FOUR_VIEW_COPYRIGHT_REFUNDED, FOUR_VIEW_CONTENT_REFUNDED]) assert.ok(!/atlas|provider|policy/i.test(m));
 
+// 圖片生成：說明不帶供應商原文；版權誤擋自動再試，其他原因不重試
+{
+  const { imageFailureMessage, retryFalseCopyrightBlock, IMAGE_COPYRIGHT_REFUNDED, IMAGE_CONTENT_REFUNDED, IMAGE_TIMEOUT_REFUNDED, IMAGE_FAILED_REFUNDED } = await import("../server/generationFailure");
+  assert.equal(imageFailureMessage(real), IMAGE_COPYRIGHT_REFUNDED);
+  assert.equal(imageFailureMessage("Output may contain sensitive content"), IMAGE_CONTENT_REFUNDED);
+  assert.equal(imageFailureMessage("AtlasCloud 任務輪詢逾時 (last status: processing)"), IMAGE_TIMEOUT_REFUNDED);
+  assert.equal(imageFailureMessage("fetch failed sk-secret"), IMAGE_FAILED_REFUNDED);
+  assert.equal(imageFailureMessage(null), IMAGE_FAILED_REFUNDED);
+  for (const m of [IMAGE_COPYRIGHT_REFUNDED, IMAGE_CONTENT_REFUNDED, IMAGE_TIMEOUT_REFUNDED, IMAGE_FAILED_REFUNDED]) assert.ok(!/atlas|provider|policy/i.test(m) && m.includes("積分已退回"));
+  let calls = 0;
+  assert.equal(await retryFalseCopyrightBlock(async () => { calls += 1; if (calls < 3) throw new Error(real); return "ok"; }), "ok");
+  assert.equal(calls, 3);
+  calls = 0;
+  await assert.rejects(retryFalseCopyrightBlock(async () => { calls += 1; throw new Error(real); }), /copyright/);
+  assert.equal(calls, 3, "最多三次");
+  calls = 0;
+  await assert.rejects(retryFalseCopyrightBlock(async () => { calls += 1; throw new Error("Output may contain sensitive content"); }));
+  assert.equal(calls, 1, "安全審查不重試");
+}
+
 console.log("test-generation-failure: all good");

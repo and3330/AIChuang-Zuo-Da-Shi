@@ -23,10 +23,14 @@
 
 const ATLAS_BASE = "https://api.atlascloud.ai";
 
+import { isLargeImageSize } from "@shared/pricing";
+
 export const ATLAS_EDIT_MODEL = "bytedance/seedream-v5.5/edit";
 export const ATLAS_T2I_MODEL = "bytedance/seedream-v5.5/text-to-image";
 /** GPT Image 2.6 Sunburst text-to-image: optional model for 文字生圖 (ordinary zone only). */
 export const ATLAS_GPT_T2I_MODEL = "openai/gpt-image-2.6-sunburst/text-to-image";
+/** Gemini image (Nano Banana 3), text-to-image only on the website. 1k and 2k are native; larger tiers are not offered. */
+export const ATLAS_GEMINI_T2I_MODEL = "google/nano-banana-3/text-to-image";
 export const GPT_IMAGE_QUALITY = "medium";
 /** Friendly name for logs / UI. */
 export const ATLAS_IMAGE_MODEL_LABEL = "Seedream 5.5";
@@ -122,6 +126,18 @@ export function toGptSize(size: string | null | undefined): string {
     if (score < bestScore) { bestScore = score; best = p; }
   }
   return `${best[0]}x${best[1]}`;
+}
+
+const GEMINI_RATIOS: Array<[string, number]> = [
+  ["1:1", 1], ["3:2", 3 / 2], ["2:3", 2 / 3], ["3:4", 3 / 4], ["4:3", 4 / 3], ["4:5", 4 / 5], ["5:4", 5 / 4], ["9:16", 9 / 16], ["16:9", 16 / 9], ["21:9", 21 / 9],
+];
+
+/** Map an app-level size to Gemini's two knobs: the closest aspect ratio, and 2k when the size is 2K-class (≥ 3 MP), else 1k. */
+export function toGeminiShape(size: string | null | undefined): { aspect_ratio: string; resolution: "1k" | "2k" } {
+  const [w, h] = toAtlasSize(size).split("*").map(Number);
+  let best = GEMINI_RATIOS[0];
+  for (const r of GEMINI_RATIOS) if (Math.abs(Math.log(r[1] / (w / h))) < Math.abs(Math.log(best[1] / (w / h)))) best = r;
+  return { aspect_ratio: best[0], resolution: isLargeImageSize(size) ? "2k" : "1k" };
 }
 
 /** Width / height (px) an app-level size resolves to. */
@@ -234,7 +250,7 @@ export async function atlasGenerateImage(args: {
   images?: string | string[] | null;
   /** App-level size; mapped to the nearest official preset. */
   size?: string | null;
-  /** ATLAS_GPT_T2I_MODEL for GPT Image (text only); anything else means Seedream. */
+  /** ATLAS_GPT_T2I_MODEL or ATLAS_GEMINI_T2I_MODEL (both text only); anything else means Seedream. */
   model?: string | null;
 }): Promise<string> {
   const refs = (Array.isArray(args.images) ? args.images : args.images ? [args.images] : [])
@@ -246,7 +262,11 @@ export async function atlasGenerateImage(args: {
 
   const useGpt = args.model === ATLAS_GPT_T2I_MODEL;
   if (useGpt && referenceImages.length > 0) throw new Error("GPT Image 只支援文字生圖");
-  const payload: Record<string, any> = useGpt
+  const useGemini = args.model === ATLAS_GEMINI_T2I_MODEL;
+  if (useGemini && referenceImages.length > 0) throw new Error("Gemini 只支援文字生圖");
+  const payload: Record<string, any> = useGemini
+    ? { model: ATLAS_GEMINI_T2I_MODEL, prompt: args.prompt, ...toGeminiShape(args.size), background: "opaque" }
+    : useGpt
     ? {
         model: ATLAS_GPT_T2I_MODEL,
         prompt: args.prompt,
@@ -266,7 +286,7 @@ export async function atlasGenerateImage(args: {
   if (referenceImages.length > 0) payload.reference_images = referenceImages;
 
   const predictionId = await atlasSubmitJob(payload);
-  console.log(`[Atlas] submitted ${payload.model} prediction ${predictionId} (size ${payload.size}, refs ${referenceImages.length})`);
+  console.log(`[Atlas] submitted ${payload.model} prediction ${predictionId} (size ${payload.size ?? `${payload.aspect_ratio} ${payload.resolution}`}, refs ${referenceImages.length})`);
   const done = await atlasPollUntilDone(predictionId);
   const url = extractFirstImageUrl(done);
   if (!url) {
@@ -519,6 +539,30 @@ export async function atlasGenerateVideo(args: {
   };
   if (args.lastImage) payload.last_image = args.lastImage;
   return runWanVideo(payload);
+}
+
+/* ---------- digital human (照片 + 語音 → 會說話的影片) ---------- */
+
+/** HeyGen Avatar 6 Turbo on AtlasCloud: one portrait photo plus speech audio; the video runs the length of the audio. */
+export const ATLAS_AVATAR_MODEL = "heygen/avatar-6-turbo/image-to-video";
+
+/**
+ * Animate a portrait so it speaks the given audio. `image` and `audio` must be PUBLIC https URLs.
+ * `seconds` is the audio length, used only for cost tracking. Throws on failure so callers can refund.
+ */
+export async function atlasGenerateAvatarVideo(args: { image: string; audio: string; seconds: number; motionPrompt?: string }): Promise<AtlasVideoResult> {
+  if (!args.image) throw new Error("數字人需要一張人像照片");
+  if (!args.audio) throw new Error("數字人需要一段語音");
+  const started = Date.now();
+  const payload: Record<string, any> = { model: ATLAS_AVATAR_MODEL, image: args.image, audio: args.audio };
+  if (args.motionPrompt?.trim()) payload.motion_prompt = args.motionPrompt.trim().slice(0, 1200);
+  const predictionId = await atlasSubmitJob(payload, "generateVideo");
+  console.log(`[Atlas] submitted ${ATLAS_AVATAR_MODEL} prediction ${predictionId} (${args.seconds}s of speech)`);
+  const done = await atlasPollUntilDone(predictionId, { timeoutMs: 20 * 60 * 1000, intervalMs: 5000 });
+  const url = extractFirstImageUrl(done);
+  if (!url) throw new Error("AtlasCloud 數字人完成但沒有影片網址");
+  reportUsage({ kind: "video", model: ATLAS_AVATAR_MODEL, seconds: args.seconds, resolution: "avatar" });
+  return { videoUrl: url.replace(/&amp;/g, "&"), predictionId, processingTime: (Date.now() - started) / 1000 };
 }
 
 /* ---------- text-to-speech (漫劇台詞配音) ---------- */
