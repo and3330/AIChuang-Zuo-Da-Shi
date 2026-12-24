@@ -6,6 +6,20 @@
 // Generated from the server source on 2026-11-12; add new server messages here when you write them.
 
 export const serverEn: Record<string, string> = {
+  "中轉站是把你的請求轉給上游模型供應商（AtlasCloud），你送出的提示詞與素材會傳給對方處理。": "The relay forwards your requests to the upstream model provider (AtlasCloud). Your prompts and files are sent to them for processing.",
+  "每次生成依「上游美金報價 × 匯率 × 加價」換算成積分，從你的帳戶扣除；失敗全額退回，價格可能隨上游調整。": "Each generation is priced as upstream USD quote × exchange rate × markup, converted to credits and taken from your account. Failures are refunded in full. Prices may change with the upstream.",
+  "不得生成成人或性暗示內容、未成年人相關內容、未經同意的真人肖像或聲音、仇恨與違法內容；被上游擋下的請求不另外補償。": "No adult or sexually suggestive content, content involving minors, real people's likeness or voice without consent, hate or illegal content. Requests blocked upstream are not compensated beyond the refund.",
+  "金鑰只能自己使用，不得轉售、公開或提供給第三人；外洩請立刻到帳戶頁撤銷。因金鑰外洩產生的用量由帳戶持有人負擔。": "Keys are for your own use only. Do not resell, publish or share them. If a key leaks, revoke it on your account page at once. Usage from a leaked key is the account holder's responsibility.",
+  "你用成品做什麼、是否侵害他人權利，由你自己負責；平台可以在發現濫用時暫停開發者功能並保留紀錄。": "You are responsible for how you use the results and for any rights they infringe. The platform may suspend developer access and keep records when it finds abuse.",
+  "成品保存在本站 CDN，平台不保證永久保存，請自行下載備份。": "Results are kept on our CDN. Permanent storage is not guaranteed; download your own copies.",
+  "請先勾選同意開發者專區使用條款。": "Please agree to the developer zone terms first.",
+  "請先到帳戶設定完成 Email 認證。": "Please verify your email in account settings first.",
+  "開發者專區限正式會員開通，請先到會員商城加入會員。": "The developer zone is for members. Please join in the member store first.",
+  "開發者專區目前沒有開放。": "The developer zone is not open right now.",
+  "這個功能在嵌入模式中無法使用。": "This is not available in embedded mode.",
+  "模型目錄暫時讀不到，請稍後再試。": "The model catalog is unavailable right now. Please try again later.",
+  "這個模型的參數說明暫時讀不到，請稍後再試。": "This model's parameters are unavailable right now. Please try again later.",
+  "這個帳號的開發者功能已被停用，請聯絡客服。": "Developer access for this account has been suspended. Please contact support.",
   "（含去浮水印）": " (watermark removed)",
   "批次中斷：": "Batch interrupted:",
   "讀取圖庫狀態失敗": "Could not read the library status",

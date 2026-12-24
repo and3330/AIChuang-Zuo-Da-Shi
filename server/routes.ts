@@ -30,16 +30,18 @@ import { ugcFinishCost } from "@shared/ugcFinish";
 import { registerPhotosetRoutes, createPhotosetPlanner } from "./photoset";
 import { registerEnhanceRoutes } from "./enhancePrompt";
 import { registerAvatarScriptRoutes } from "./avatarScript";
+import { registerPartnerRoutes, partnerEmbedGuard, hashPartnerToken } from "./partnerApi";
 import { registerFinishedVideoRoutes } from "./finishedVideo";
 import { FINISH_VIDEO_TYPE } from "@shared/finishedVideo";
-import { registerPartnerRoutes, partnerEmbedGuard } from "./partnerApi";
 import { registerAgentMcp } from "./agentMcp";
 import { createAgentMcpDeps } from "./agentMcpStore";
 import { partnerWalletConfigured, setWalletAccountLookup, forgetWalletAccount, refreshBalanceSoon } from "./partnerWallet";
 import { registerAssetLibraryRoutes } from "./assetLibrary";
 import { registerVaultRoutes } from "./vault";
 import { registerShowcaseRoutes } from "./showcase";
-import { registerCostRoutes, recordProviderUsage } from "./costs";
+import { registerCostRoutes, recordProviderUsage, recordRelayCost } from "./costs";
+import { registerRelayRoutes, relaySettings, createAtlasUpstream } from "./modelRelay";
+import { relayStore } from "./modelRelayStore";
 import { registerSubscriptionRoutes } from "./subscriptions";
 import { registerOAuth, resourceMetadataUrl } from "./oauth";
 import { oauthStore } from "./oauthStore";
@@ -5250,6 +5252,24 @@ ${Array.from({ length: total }, (_, i) => `第 ${i + 1} 幕：${getNarrativeRole
   // 授權連線（OAuth 2.1）：一般人在 Claude、ChatGPT 貼上 /api/mcp，登入後按「允許」就能連。見 server/oauth.ts。
   registerOAuth(app, { store: oauthStore, getUser: (id) => storage.getUser(id), requireAuth });
   registerAgentMcp(app, { ...createAgentMcpDeps({ cdnUrl: fixBunnyCdnUrl, isCdnUrl: (url) => bunnyStorage.isOwnCdnUrl(url), ingestImage: createPartnerImageIngestor(bunnyStorage, fixBunnyCdnUrl) }), resourceMetadataUrl });
+
+  // ─── 模型中轉站／開發者專區（/api/v1/relay/*、/api/developer/*）──────────
+  // 同一把 ptk_ 金鑰；開通、報價、扣退款見 server/modelRelay.ts 與 docs/model-relay.md。
+  registerRelayRoutes(app, {
+    store: relayStore,
+    upstream: createAtlasUpstream(),
+    settings: relaySettings(),
+    findToken: async (raw) => {
+      const t = await partnerStore.findTokenByHash(hashPartnerToken(raw));
+      return t ? { id: t.id, userId: t.userId, revokedAt: t.revokedAt ?? null, expiresAt: t.expiresAt ?? null, maxCreditsPerCall: t.maxCreditsPerCall ?? null } : undefined;
+    },
+    getUser: (id) => storage.getUser(id),
+    rehost: async (sourceUrl, remotePath) => fixBunnyCdnUrl(await bunnyStorage.uploadFromUrl(sourceUrl, remotePath)) as string,
+    storageReady: () => bunnyStorage.isConfigured(),
+    recordCost: recordRelayCost,
+    requireAuth,
+    requireAdmin,
+  });
 
   const httpServer = createServer(app);
   return httpServer;
