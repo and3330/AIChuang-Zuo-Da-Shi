@@ -927,3 +927,65 @@ export const claimRedemptions = pgTable("claim_redemptions", {
 
 export type ClaimCampaign = typeof claimCampaigns.$inferSelect;
 export type ClaimRedemption = typeof claimRedemptions.$inferSelect;
+
+// ─── 模型中轉站（開發者專區）─────────────────────────────────────────────
+// server/modelRelay.ts、docs/model-relay.md。三張新表，不更動既有的表。
+
+/** 開發者專區的開通狀態與積分零頭（一個帳號一列）。 */
+export const relayAccounts = pgTable("relay_accounts", {
+  userId: varchar("user_id").primaryKey(),
+  enabledAt: timestamp("enabled_at").defaultNow(),
+  /** 同意的條款版本（RELAY_TERMS_VERSION）。 */
+  termsVersion: text("terms_version").notNull(),
+  /** 毫積分零頭（0–999）：從主帳扣整數積分後找回的零錢，下次先用它。 */
+  carryMilli: integer("carry_milli").notNull().default(0),
+  /** 管理員為這個帳號指定的加價倍數；null＝照全站規則。 */
+  markupOverride: real("markup_override"),
+  /** 管理員為這個帳號指定的每日上限（積分）；null＝照全站預設。 */
+  dailyCapCredits: integer("daily_cap_credits"),
+  /** 被管理員停用的時間；有值就不能用。 */
+  suspendedAt: timestamp("suspended_at"),
+});
+
+/** 一次中轉生成。金額都用毫積分記。 */
+export const relayJobs = pgTable("relay_jobs", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  userId: varchar("user_id").notNull(),
+  tokenId: varchar("token_id"),
+  model: text("model").notNull(),
+  kind: text("kind").notNull(), // image | video | audio
+  /** queued（已扣款、還沒送出）| processing | succeeded | failed */
+  status: text("status").notNull().default("queued"),
+  /** 上游的任務代號。只在伺服器使用，不回給使用者。 */
+  predictionId: text("prediction_id"),
+  /** 上游報價（美金）。 */
+  costUsd: real("cost_usd").notNull().default(0),
+  markup: real("markup").notNull().default(1),
+  usdTwd: real("usd_twd").notNull().default(32),
+  chargedMilli: integer("charged_milli").notNull().default(0),
+  refundedMilli: integer("refunded_milli").notNull().default(0),
+  /** 成品在本站 CDN 的網址。 */
+  outputs: text("outputs").array().default([]),
+  idempotencyKey: text("idempotency_key"),
+  requestHash: text("request_hash"),
+  error: text("error"),
+  errorCode: text("error_code"),
+  createdAt: timestamp("created_at").defaultNow(),
+  finishedAt: timestamp("finished_at"),
+}, (t) => ({
+  userIdx: index("relay_jobs_user_idx").on(t.userId, t.createdAt),
+  statusIdx: index("relay_jobs_status_idx").on(t.status),
+  idemIdx: uniqueIndex("relay_jobs_idem_idx").on(t.userId, t.idempotencyKey),
+}));
+
+/** 管理員對單一模型的覆寫：blocked＝不開放；allowed＝開放（蓋過自動排除規則）。 */
+export const relayModelOverrides = pgTable("relay_model_overrides", {
+  modelId: text("model_id").primaryKey(),
+  status: text("status").notNull(), // blocked | allowed
+  note: text("note"),
+  updatedAt: timestamp("updated_at").defaultNow(),
+});
+
+export type RelayAccount = typeof relayAccounts.$inferSelect;
+export type RelayJob = typeof relayJobs.$inferSelect;
+export type RelayModelOverride = typeof relayModelOverrides.$inferSelect;

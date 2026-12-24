@@ -103,6 +103,16 @@ export function recordProviderUsage(u: ProviderUsage): void {
   });
 }
 
+/** 開發者專區（模型中轉站）的一筆上游成本：金額是上游報價或實收，不是估算表。 */
+export function recordRelayCost(entry: { model: string; kind: string; usd: number }): void {
+  db.insert(providerCosts).values({
+    provider: "atlascloud", model: entry.model, kind: entry.kind, units: 1, unit: "call",
+    inputImages: 0, detail: "relay", costUsd: Number(entry.usd.toFixed(6)),
+  }).catch((e) => {
+    console.warn("[Costs] could not record relay cost:", e instanceof Error ? e.message.slice(0, 120) : "unknown");
+  });
+}
+
 /* ───────── AtlasCloud billing API (real charges) ───────── */
 
 const ATLAS_PUBLIC = "https://api.atlascloud.ai/public/v1";

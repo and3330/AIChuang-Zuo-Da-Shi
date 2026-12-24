@@ -17,6 +17,7 @@ import Home from "@/pages/home";
 import CreateHub from "@/pages/create-hub";
 import AvatarPage from "@/pages/avatar";
 import AccountPage from "@/pages/account";
+import DeveloperPage from "@/pages/developer";
 import TransactionsPage from "@/pages/transactions";
 import ClaimPage, { PENDING_CLAIM_KEY } from "@/pages/claim";
 import OAuthConsentPage, { PENDING_OAUTH_KEY } from "@/pages/oauth-consent";
@@ -351,7 +352,7 @@ function GoldOnly({ children }: { children: ReactNode }) {
 
 // 嵌入模式（客戶小鎮的工作區）不能儲值、改帳號或進後台。成人內容由對方平台為該工作區開啟：
 // 開啟後該子帳號就是黃金會員，一樣到黃金專區使用。
-const EMBED_HIDDEN = ["/account", "/store", "/transactions", "/admin", "/wall", "/u", "/claim", "/oauth"];
+const EMBED_HIDDEN = ["/account", "/store", "/transactions", "/developer", "/admin", "/wall", "/u", "/claim", "/oauth"];
 
 /** Support chat and the install prompt are for people with their own account. */
 function PersonalExtras() {
@@ -423,6 +424,7 @@ function Router() {
       <Route path="/store" component={StorePage} />
       <Route path="/account" component={AccountPage} />
       <Route path="/transactions" component={TransactionsPage} />
+      <Route path="/developer" component={DeveloperPage} />
       <Route path="/claim/:code" component={ClaimPage} />
       <Route path="/oauth/consent" component={OAuthConsentPage} />
       <Route path="/admin" component={AdminPage} />
