@@ -11,6 +11,7 @@
  * 與訂閱核對（不信任 webhook 內容本身），帳單編號寫進積分紀錄，重複的事件不會多發。
  * 訂閱中的帳號算會員（isMember），取消或扣款失敗不收回已發的積分與會員資格。
  */
+import { realEmail } from "@shared/lineAccount";
 import type { Express, Request, Response, NextFunction } from "express";
 import type Stripe from "stripe";
 import { SUBSCRIPTION_PLANS, subscriptionPlan } from "@shared/pricing";
@@ -141,7 +142,7 @@ export function registerSubscriptionRoutes(app: Express, deps: SubscriptionDeps)
           },
           quantity: 1,
         }],
-        ...(user.stripeCustomerId ? { customer: user.stripeCustomerId } : user.email ? { customer_email: user.email } : {}),
+        ...(user.stripeCustomerId ? { customer: user.stripeCustomerId } : realEmail(user.email) ? { customer_email: user.email } : {}),
         subscription_data: { metadata: meta },
         metadata: { ...meta, kind: "subscription" },
         success_url: `${baseUrl}/store?subscription=success&session_id={CHECKOUT_SESSION_ID}`,

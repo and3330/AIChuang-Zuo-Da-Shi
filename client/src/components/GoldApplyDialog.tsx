@@ -42,7 +42,8 @@ export function GoldApplyDialog({ onClose }: { onClose: () => void }) {
   const payment = usePaymentProvider();
 
   if (!user) return null;
-  const isMember = !!user.isMember || !!user.isAdmin;
+  // 最低一階的會員方案已取消（老闆 2026-12-23）：不再分會員與非會員，每個人都能儲值、訂月費、申請黃金會員。
+  const isMember = true;
   const emailVerified = !!user.emailVerifiedAt;
   const nameOk = name.trim().length >= 2;
 
@@ -77,7 +78,7 @@ export function GoldApplyDialog({ onClose }: { onClose: () => void }) {
   }, tr("沒有完成"));
 
   const pay = () => run(async () => {
-    const res = await apiRequest("POST", payment.checkoutPath, { kind: "gold" });
+    const res = await apiRequest("POST", payment.cardCheckoutPath, { kind: "gold" });
     const data = await res.json();
     if (!data.url) throw new Error(tr("無法建立付款頁面"));
     window.location.href = data.url;
@@ -188,7 +189,7 @@ export function GoldApplyDialog({ onClose }: { onClose: () => void }) {
               <button onClick={later} className="h-11 rounded-xl border border-slate-200 text-sm text-slate-600" data-testid="button-gold-apply-later">{tr("先不要")}</button>
               <button onClick={pay} disabled={busy} className="h-11 rounded-xl bg-amber-400 text-amber-950 text-sm font-bold disabled:opacity-40" data-testid="button-gold-apply-pay">{busy ? tr("前往付款中…") : tr("加入 US${0}", { 0: GOLD_MEMBERSHIP.priceUsd })}</button>
             </div>
-            <PaymentPicker {...payment} className="mt-4" />
+            <PaymentPicker {...payment} provider={payment.cardProvider} newebpayOn={false} className="mt-4" />
             <p className="text-[11px] text-slate-400 mt-3 text-center">{payment.note}</p>
           </>
         )}

@@ -12,6 +12,7 @@ const removalHere = () => priceHere(false) - priceHere(true);
 import { useState, useRef, useEffect } from "react";
 import { useMutation, useQuery, useQueries, useQueryClient } from "@tanstack/react-query";
 import { apiRequest } from "@/lib/queryClient";
+import { readStored, useStoredString, writeStored } from "@/lib/stored";
 import { IMAGE_RATIOS, IMAGE_TIERS, imageSizeFor } from "@shared/imageSizes";
 import { useUser } from "@/hooks/use-user";
 import { NavigationHeader } from "@/pages/account";
@@ -56,6 +57,46 @@ function InfoTooltip({ text }: { text: string }) {
  *   /create/image → section "image" (text-to-image, image editing)
  *   /create/video → section "video" (text-to-video, image-to-video)
  */
+// 圖片生成／影片生成頁最上面的大圖示卡片，以及三個步驟的標題。
+// 使用者多是小朋友與長輩：先用圖示選「要做什麼」，再照 1、2、3 往下做。
+const MODE_TILES = {
+  image: [
+    { mode: "text-to-image", icon: "fa-wand-magic-sparkles", label: "用文字畫圖", short: "打一句話，AI 幫你畫", tile: "from-violet-500 to-indigo-500" },
+    { mode: "image-to-image", icon: "fa-image", label: "改我的照片", short: "上傳照片，請 AI 幫你改", tile: "from-sky-500 to-teal-500" },
+  ],
+  video: [
+    { mode: "text-to-video", icon: "fa-clapperboard", label: "用文字做影片", short: "打一句話，AI 幫你拍", tile: "from-fuchsia-500 to-pink-500" },
+    { mode: "image-to-video", icon: "fa-photo-film", label: "讓照片動起來", short: "上傳照片，變成會動的影片", tile: "from-amber-400 to-orange-500" },
+  ],
+} as const;
+
+// 「點一個試試」的範例：label 顯示在按鈕上，prompt 填進描述框。
+const IDEA_CHIPS = {
+  image: [
+    { icon: "fa-cat", label: "可愛小貓", prompt: "一隻橘色小貓趴在窗邊曬太陽，毛茸茸的，午後溫暖的光線" },
+    { icon: "fa-mountain-sun", label: "美麗風景", prompt: "清晨的山谷，遠方有雲海和日出，草地上有露水，寧靜的氣氛" },
+    { icon: "fa-cake-candles", label: "生日賀卡", prompt: "一張生日賀卡，中間有草莓蛋糕和彩色氣球，溫暖可愛的插畫風格" },
+    { icon: "fa-bowl-food", label: "好吃美食", prompt: "一碗熱騰騰的牛肉麵，冒著熱氣，木頭桌面，近拍，看起來很好吃" },
+    { icon: "fa-dragon", label: "童話世界", prompt: "一隻友善的小恐龍和小朋友在森林裡野餐，童話繪本風格，色彩明亮" },
+    { icon: "fa-seedling", label: "花草植物", prompt: "陽台上盛開的向日葵和小盆栽，陽光灑落，清新自然" },
+  ],
+  video: [
+    { icon: "fa-cat", label: "小貓玩耍", prompt: "一隻橘色小貓在客廳追著毛線球跑，鏡頭跟著牠移動，溫暖的午後光線" },
+    { icon: "fa-water", label: "海邊浪花", prompt: "夕陽下的海邊，浪花一波一波拍上沙灘，鏡頭慢慢往前推" },
+    { icon: "fa-leaf", label: "森林散步", prompt: "陽光穿過樹葉灑在森林小路上，鏡頭沿著小路慢慢往前走，有落葉飄下" },
+    { icon: "fa-mug-hot", label: "一杯咖啡", prompt: "熱咖啡倒進杯子裡，冒出熱氣，木頭桌面，鏡頭近拍" },
+  ],
+} as const;
+
+function StepTitle({ n, text }: { n: number; text: string }) {
+  return (
+    <h2 className="flex items-center gap-3 text-xl font-extrabold text-slate-900 mb-3">
+      <span className="shrink-0 w-10 h-10 rounded-full bg-gradient-to-br from-violet-500 to-indigo-500 text-white text-lg flex items-center justify-center">{n}</span>
+      {text}
+    </h2>
+  );
+}
+
 export default function Home({ section = "image" }: { section?: "image" | "video" }) {
   const { user } = useUser();
   useSeo({
@@ -64,20 +105,26 @@ export default function Home({ section = "image" }: { section?: "image" | "video
     keywords: tr("AI生成,文字生圖,圖片編輯,AI影片,批次生成,序列生成,多圖融合"),
   });
   const [mode, setMode] = useState<"image-to-image" | "text-to-image" | "image-to-video" | "text-to-video" | "story">(section === "video" ? "text-to-video" : "text-to-image");
+  // 文字生圖預設是「簡單版」：只留寫一句話和按鈕，模型、尺寸、浮水印收進「更多設定」（老闆 2026-12-23：長輩不太會滑、流程要簡單）。
+  const [simple, setSimple] = useState(() => { try { return localStorage.getItem("create-simple") !== "0"; } catch { return true; } });
+  const toggleSimple = () => setSimple(v => { try { localStorage.setItem("create-simple", v ? "0" : "1"); } catch { /* 存不了就算了 */ } return !v; });
+  const hideAdvanced = simple && mode === "text-to-image";
   const [uploadedImageUrl, setUploadedImageUrl] = useState<string>("");
   const [vaultPickerOpen, setVaultPickerOpen] = useState(false);
   const [uploadedImagePath, setUploadedImagePath] = useState<string>("");
   const [prompt, setPrompt] = useState(tr("把泡泡變成愛心形狀"));
   // 「做同款」from the 作品牆 leaves its prompt in sessionStorage (REMIX_KEY in components/Showcase.tsx).
-  const [textPrompt, setTextPrompt] = useState(() => {
+  // 打到一半的字留在這台裝置上（lib/stored.ts），頁面跳掉再回來還在。
+  const [textPrompt, setTextPromptState] = useState(() => {
     const fallback = tr("一幅美麗的日落山水風景畫，有山脈和湖泊");
     if (section !== "image") return fallback;
     try {
       const remix = window.sessionStorage.getItem("remixPrompt");
       if (remix) { window.sessionStorage.removeItem("remixPrompt"); return remix; }
     } catch { /* storage blocked */ }
-    return fallback;
+    return readStored("draft-image") || fallback;
   });
+  const setTextPrompt = (v: string) => { setTextPromptState(v); writeStored("draft-image", v); };
   const [guidanceScale, setGuidanceScale] = useState(5.5);
   const [seed, setSeed] = useState(21);
   const [watermark, setWatermark] = useState(true);
@@ -87,13 +134,14 @@ export default function Home({ section = "image" }: { section?: "image" | "video
   const [showWatermarkDisclaimer, setShowWatermarkDisclaimer] = useState(false);
   const [disclaimerAgreed, setDisclaimerAgreed] = useState(false);
   const [size, setSize] = useState("2048x2048");
-  const [currentGenerationId, setCurrentGenerationId] = useState<string>("");
+  // 進行中的生成編號也留著：伺服器會繼續做，回到頁面就接著顯示進度與結果。
+  const [currentGenerationId, setCurrentGenerationId] = useStoredString("job-image");
   const [showAdvanced, setShowAdvanced] = useState(false);
   const [isLightboxOpen, setIsLightboxOpen] = useState(false);
   const [isBatchMode, setIsBatchMode] = useState(false);
   const [batchCount, setBatchCount] = useState(2);
   const [batchPrompts, setBatchPrompts] = useState<string[]>([tr("把泡泡變成愛心形狀"), tr("把天空改成日落顏色")]);
-  const [currentBatchId, setCurrentBatchId] = useState<string>("");
+  const [currentBatchId, setCurrentBatchId] = useStoredString("job-batch");
   const [batchGenerations, setBatchGenerations] = useState<ImageGeneration[]>([]);
   const [isSequentialMode, setIsSequentialMode] = useState(false);
   const [sequentialCount, setSequentialCount] = useState(4);
@@ -102,7 +150,7 @@ export default function Home({ section = "image" }: { section?: "image" | "video
   const [additionalImages, setAdditionalImages] = useState<{url: string, path: string}[]>([]);
   const [isMultiImageMode, setIsMultiImageMode] = useState(false);
   
-  const [videoPrompt, setVideoPrompt] = useState(tr("高速穿越障礙物或美麗的自然風景，帶來沉浸式的飛行體驗"));
+  const [videoPrompt, setVideoPrompt] = useStoredString("draft-video", () => tr("高速穿越障礙物或美麗的自然風景，帶來沉浸式的飛行體驗"));
   const [videoDuration, setVideoDuration] = useState(5);
   const [cameraFixed, setCameraFixed] = useState(false);
   const [videoAspectRatio, setVideoAspectRatio] = useState<string>("16:9");
@@ -123,7 +171,7 @@ export default function Home({ section = "image" }: { section?: "image" | "video
   // "我的影片" history sheet open state.
   const [myVideosOpen, setMyVideosOpen] = useState(false);
   const [videoResolution, setVideoResolution] = useState<"720p" | "1080p">("1080p");
-  const [currentVideoGenerationId, setCurrentVideoGenerationId] = useState<string>("");
+  const [currentVideoGenerationId, setCurrentVideoGenerationId] = useStoredString("job-video");
   // Video model, shared by 文字生影片 and 圖生影片 (VIDEO_MODELS in shared/pricing.ts): WAN 3.0,
   // Kling 4.0 or Seedance 2.5. Prices and the options shown follow the chosen model. Both take one first frame only —
   // no extra reference images / audio — and image-to-video follows the uploaded image's ratio.
@@ -218,7 +266,7 @@ export default function Home({ section = "image" }: { section?: "image" | "video
     refetchInterval: 5000,
   });
 
-  const { data: generation, isLoading: isPolling } = useQuery<ImageGeneration>({
+  const { data: generation, isLoading: isPolling, isError: generationGone } = useQuery<ImageGeneration>({
     queryKey: ["/api/image-generations", currentGenerationId],
     queryFn: async () => {
       const response = await apiRequest("GET", `/api/image-generations/${currentGenerationId}`);
@@ -233,7 +281,7 @@ export default function Home({ section = "image" }: { section?: "image" | "video
     },
   });
 
-  const { data: batchData, isLoading: isBatchPolling } = useQuery<{
+  const { data: batchData, isLoading: isBatchPolling, isError: batchGone } = useQuery<{
     batchId: string;
     generations: ImageGeneration[];
     totalCount: number;
@@ -256,7 +304,7 @@ export default function Home({ section = "image" }: { section?: "image" | "video
     },
   });
 
-  const { data: videoGeneration, isLoading: isVideoPolling } = useQuery<VideoGeneration>({
+  const { data: videoGeneration, isLoading: isVideoPolling, isError: videoGone } = useQuery<VideoGeneration>({
     queryKey: ["/api/video-generations", currentVideoGenerationId],
     queryFn: async () => {
       const response = await apiRequest("GET", `/api/video-generations/${currentVideoGenerationId}`);
@@ -270,6 +318,11 @@ export default function Home({ section = "image" }: { section?: "image" | "video
       return (gen?.status === "pending" || gen?.status === "processing") ? 3000 : false;
     },
   });
+
+  // 記住的編號查不到了（換了帳號、紀錄被刪）就忘掉它，不要一直問。
+  useEffect(() => { if (generationGone) setCurrentGenerationId(""); }, [generationGone]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (batchGone) setCurrentBatchId(""); }, [batchGone]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (videoGone) setCurrentVideoGenerationId(""); }, [videoGone]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Tick once per second while a video is in flight so the progress card
   // can show a live "已生成 32s" stopwatch. We anchor the start time to
@@ -1134,158 +1187,59 @@ export default function Home({ section = "image" }: { section?: "image" | "video
         </div>
         <div className="space-y-6">
 
-          {/* Model & Mode Selection */}
-          <div className="bg-white rounded-3xl border border-indigo-100 overflow-hidden">
-            {/* Image sub-modes */}
-            {isImageMode && (
-              <div className="p-4">
-                <div className="grid grid-cols-2 gap-3">
-                  <button
-                    onClick={() => setMode("text-to-image")}
-                    className={`p-4 rounded-xl border-2 transition-all ${
-                      mode === "text-to-image"
-                        ? "border-blue-500 bg-blue-50 shadow-sm"
-                        : "border-gray-200 hover:border-blue-200 hover:bg-blue-50/30"
-                    }`}
-                  >
-                    <div className="flex items-start gap-3">
-                      <div className={`w-10 h-10 rounded-lg flex items-center justify-center flex-shrink-0 ${
-                        mode === "text-to-image" ? "bg-blue-100" : "bg-gray-100"
-                      }`}>
-                        <i className={`fas fa-pencil-alt ${mode === "text-to-image" ? "text-blue-600" : "text-gray-400"}`}></i>
-                      </div>
-                      <div className="text-left">
-                        <h3 className={`font-semibold text-sm ${mode === "text-to-image" ? "text-blue-700" : "text-gray-700"}`}>{tr("文字生圖")}<InfoTooltip text={tr("輸入文字描述，AI 直接生成一張全新的圖片。例如：「一隻貓在海灘上散步」")} /></h3>
-                        <p className="text-xs text-gray-500 mt-0.5">{tr("用文字描述創建圖片")}</p>
-                        <span className={`inline-block mt-1.5 text-xs font-medium px-2 py-0.5 rounded-full ${!watermark ? "bg-orange-100 text-orange-700" : "bg-blue-100 text-blue-700"}`}>{tr("{0} 積分/張", { 0: t2iPriceHere(watermark, t2iModel, size) })}</span>
-                      </div>
-                    </div>
-                  </button>
-                  <button
-                    onClick={() => setMode("image-to-image")}
-                    className={`p-4 rounded-xl border-2 transition-all ${
-                      mode === "image-to-image"
-                        ? "border-blue-500 bg-blue-50 shadow-sm"
-                        : "border-gray-200 hover:border-blue-200 hover:bg-blue-50/30"
-                    }`}
-                  >
-                    <div className="flex items-start gap-3">
-                      <div className={`w-10 h-10 rounded-lg flex items-center justify-center flex-shrink-0 ${
-                        mode === "image-to-image" ? "bg-blue-100" : "bg-gray-100"
-                      }`}>
-                        <i className={`fas fa-image ${mode === "image-to-image" ? "text-blue-600" : "text-gray-400"}`}></i>
-                      </div>
-                      <div className="text-left">
-                        <h3 className={`font-semibold text-sm ${mode === "image-to-image" ? "text-blue-700" : "text-gray-700"}`}>{tr("圖片編輯")}<InfoTooltip text={tr("上傳一張現有圖片，搭配文字描述，AI 會根據指示修改圖片。例如：「把天空改成日落顏色」")} /></h3>
-                        <p className="text-xs text-gray-500 mt-0.5">{tr("AI 編輯現有圖片")}</p>
-                        <span className={`inline-block mt-1.5 text-xs font-medium px-2 py-0.5 rounded-full ${!watermark ? "bg-orange-100 text-orange-700" : "bg-blue-100 text-blue-700"}`}>{tr("{0} 積分/張", { 0: priceHere(watermark) })}</span>
-                      </div>
-                    </div>
-                  </button>
-                </div>
-
-                {/* Feature Tags */}
-                <div className="mt-3 flex flex-wrap gap-2 justify-center">
-                  {mode === "text-to-image" && (
-                    <>
-                      <span className="text-xs px-2.5 py-1 rounded-full bg-gray-100 text-gray-600">
-                        <i className="fas fa-layer-group mr-1"></i>{tr("序列生成")}<InfoTooltip text={tr("開啟後，AI 會依序生成多張圖片，每張都在前一張的基礎上繼續變化，產出連貫的漸變效果")} />
-                      </span>
-                      <span className="text-xs px-2.5 py-1 rounded-full bg-gray-100 text-gray-600">
-                        <i className="fas fa-expand-arrows-alt mr-1"></i>{tr("多種尺寸")}<InfoTooltip text={tr("支援多種圖片比例，包含正方形、橫向、直向等多種尺寸選項")} />
-                      </span>
-                    </>
-                  )}
-                  {mode === "image-to-image" && (
-                    <>
-                      <span className="text-xs px-2.5 py-1 rounded-full bg-gray-100 text-gray-600">
-                        <i className="fas fa-clone mr-1"></i>{tr("批次生成")}<InfoTooltip text={tr("一次生成多張不同的圖片，每張可以輸入不同的描述")} />
-                      </span>
-                      <span className="text-xs px-2.5 py-1 rounded-full bg-gray-100 text-gray-600">
-                        <i className="fas fa-object-group mr-1"></i>{tr("多圖融合")}<InfoTooltip text={tr("上傳多張圖片，AI 會把元素融合在一起，適合服裝替換、風格混合")} />
-                      </span>
-                      <span className="text-xs px-2.5 py-1 rounded-full bg-gray-100 text-gray-600">
-                        <i className="fas fa-layer-group mr-1"></i>{tr("序列生成")}<InfoTooltip text={tr("以圖片為基礎，連續生成一系列逐步變化的圖片")} />
-                      </span>
-                    </>
-                  )}
-                </div>
+          {/* 第一步：大圖示卡片選要做什麼（樣式跟創作首頁 create-hub.tsx 的四格卡片一致）。 */}
+          {(isImageMode || isVideoMode) && (
+            <section data-testid="mode-tiles">
+              <StepTitle n={1} text={tr("你想做什麼？")} />
+              <div className="grid grid-cols-2 gap-3 sm:gap-4">
+                {MODE_TILES[isVideoMode ? "video" : "image"].map(t => {
+                  const on = mode === t.mode;
+                  const meta = t.mode === "text-to-image" ? tr("{0} 積分/張", { 0: t2iPriceHere(watermark, t2iModel, size) })
+                    : t.mode === "image-to-image" ? tr("{0} 積分/張", { 0: priceHere(watermark) })
+                    : tr("8~15積分/秒");
+                  return (
+                    <button key={t.mode} type="button" onClick={() => setMode(t.mode)} aria-pressed={on}
+                      className={`relative overflow-hidden rounded-3xl p-4 sm:p-5 text-left text-white bg-gradient-to-br ${t.tile} shadow-lg transition-all active:scale-[0.98] ${on ? "ring-4 ring-offset-2 ring-indigo-500" : "opacity-70 hover:opacity-100"}`}
+                      data-testid={`mode-tile-${t.mode}`}>
+                      <i className={`fas ${t.icon} text-4xl sm:text-5xl drop-shadow`} aria-hidden="true" />
+                      <span className="block mt-3 text-xl sm:text-2xl font-extrabold leading-tight">{tr(t.label)}</span>
+                      <span className="block mt-1 text-sm sm:text-base text-white/90 leading-snug">{tr(t.short)}</span>
+                      <span className="inline-block mt-3 text-xs sm:text-sm font-bold bg-white/25 rounded-full px-3 py-1">{meta}</span>
+                      {on && <i className="fas fa-circle-check absolute top-3 right-3 text-2xl" aria-hidden="true" />}
+                    </button>
+                  );
+                })}
               </div>
-            )}
+            </section>
+          )}
 
-            {/* Seedream Sub-modes */}
-            {isVideoMode && (
-              <div className="p-4">
-                <div className="grid grid-cols-2 gap-3">
-                  <button
-                    onClick={() => setMode("text-to-video")}
-                    className={`p-4 rounded-xl border-2 transition-all ${
-                      mode === "text-to-video"
-                        ? "border-purple-500 bg-purple-50 shadow-sm"
-                        : "border-gray-200 hover:border-purple-200 hover:bg-purple-50/30"
-                    }`}
-                  >
-                    <div className="flex items-start gap-3">
-                      <div className={`w-10 h-10 rounded-lg flex items-center justify-center flex-shrink-0 ${
-                        mode === "text-to-video" ? "bg-purple-100" : "bg-gray-100"
-                      }`}>
-                        <i className={`fas fa-pencil-alt ${mode === "text-to-video" ? "text-purple-600" : "text-gray-400"}`}></i>
-                      </div>
-                      <div className="text-left">
-                        <h3 className={`font-semibold text-sm ${mode === "text-to-video" ? "text-purple-700" : "text-gray-700"}`}>{tr("文字生影片")}<InfoTooltip text={tr("輸入文字描述，AI 直接生成一段影片。可選擇影片長度（4-12秒）和解析度（720P/1080P）")} /></h3>
-                        <p className="text-xs text-gray-500 mt-0.5">{tr("用文字描述創建影片")}</p>
-                        <div className="flex gap-1 mt-1.5 flex-wrap">
-                          <span className="text-xs font-medium bg-purple-100 text-purple-700 px-2 py-0.5 rounded-full">{tr("8~15積分/秒")}</span>
-                        </div>
-                      </div>
-                    </div>
-                  </button>
-                  <button
-                    onClick={() => setMode("image-to-video")}
-                    className={`p-4 rounded-xl border-2 transition-all ${
-                      mode === "image-to-video"
-                        ? "border-purple-500 bg-purple-50 shadow-sm"
-                        : "border-gray-200 hover:border-purple-200 hover:bg-purple-50/30"
-                    }`}
-                  >
-                    <div className="flex items-start gap-3">
-                      <div className={`w-10 h-10 rounded-lg flex items-center justify-center flex-shrink-0 ${
-                        mode === "image-to-video" ? "bg-purple-100" : "bg-gray-100"
-                      }`}>
-                        <i className={`fas fa-image ${mode === "image-to-video" ? "text-purple-600" : "text-gray-400"}`}></i>
-                      </div>
-                      <div className="text-left">
-                        <h3 className={`font-semibold text-sm ${mode === "image-to-video" ? "text-purple-700" : "text-gray-700"}`}>{tr("圖片生影片")}<InfoTooltip text={tr("上傳一張圖片，AI 會讓它「動起來」變成影片。可選擇比例（16:9/9:16/1:1）、長度和解析度")} /></h3>
-                        <p className="text-xs text-gray-500 mt-0.5">{tr("將靜態圖片轉為影片")}</p>
-                        <div className="flex gap-1 mt-1.5 flex-wrap">
-                          <span className="text-xs font-medium bg-purple-100 text-purple-700 px-2 py-0.5 rounded-full">{tr("8~15積分/秒")}</span>
-                        </div>
-                      </div>
-                    </div>
-                  </button>
+          {/* 第二步的標題；文字生圖、文字生影片另外給「點一個試試」的範例，點了直接填進描述。 */}
+          {(isImageMode || isVideoMode) && (
+            <section data-testid="mode-step-two">
+              <StepTitle n={2} text={mode === "text-to-image" ? tr("寫下你想要的畫面") : mode === "image-to-image" ? tr("上傳照片，寫下想怎麼改") : mode === "text-to-video" ? tr("寫下影片要演什麼") : tr("上傳照片，寫下想怎麼動")} />
+              {(mode === "text-to-image" || mode === "text-to-video") && (
+                <div>
+                  <p className="text-base text-slate-600 mb-2">{tr("不知道寫什麼？點一個試試")}</p>
+                  {/* 換行排，不用左右滑（長輩不太會滑）。文字生圖要填 textPrompt，不是改圖用的 prompt。 */}
+                  <div className="flex flex-wrap gap-2">
+                    {IDEA_CHIPS[mode === "text-to-video" ? "video" : "image"].map(c => (
+                      <button key={c.label} type="button" onClick={() => (mode === "text-to-video" ? setVideoPrompt(tr(c.prompt)) : setTextPrompt(tr(c.prompt)))}
+                        className="shrink-0 inline-flex items-center gap-2 h-12 px-4 rounded-full border-2 border-indigo-200 bg-white text-indigo-700 text-base font-semibold hover:bg-indigo-50 active:scale-[0.98]"
+                        data-testid={`idea-${c.icon}`}>
+                        <i className={`fas ${c.icon}`} aria-hidden="true" />{tr(c.label)}
+                      </button>
+                    ))}
+                  </div>
                 </div>
-                <div className="mt-3 flex flex-wrap gap-2 justify-center">
-                  <span className="text-xs px-2.5 py-1 rounded-full bg-gray-100 text-gray-600">
-                    <i className="fas fa-text-width mr-1"></i>{tr("文字生影片")}
-                  </span>
-                  <span className="text-xs px-2.5 py-1 rounded-full bg-gray-100 text-gray-600">
-                    <i className="fas fa-video mr-1"></i>{tr("動態鏡頭")}
-                  </span>
-                  <span className="text-xs px-2.5 py-1 rounded-full bg-gray-100 text-gray-600">
-                    <i className="fas fa-crosshairs mr-1"></i>{tr("固定鏡頭")}
-                  </span>
-                  <span className="text-xs px-2.5 py-1 rounded-full bg-gray-100 text-gray-600">
-                    <i className="fas fa-clock mr-1"></i>{tr("4-12 秒可選")}
-                  </span>
-                </div>
-              </div>
-            )}
-          </div>
+              )}
+            </section>
+          )}
 
           {/* ============ TEXT-TO-IMAGE INPUT ============ */}
           {mode === "text-to-image" && (
             <Card className="bg-white rounded-3xl border border-indigo-100">
               <CardContent className="p-6 space-y-5">
+                {!simple && (<>
                 <div className="flex items-center justify-between">
                   <h2 className="text-base font-semibold text-gray-800 flex items-center gap-2">
                     <i className="fas fa-pencil-alt text-blue-500"></i>
@@ -1303,7 +1257,9 @@ export default function Home({ section = "image" }: { section?: "image" | "video
                     </div>
                   </label>
                 </div>
+                </>)}
                 
+                {!simple && (<>
                 {!inGoldZone() && (
                   <div>
                     <Label className="text-sm font-medium text-gray-700">{tr("生圖模型")}</Label>
@@ -1326,6 +1282,7 @@ export default function Home({ section = "image" }: { section?: "image" | "video
                     </p>
                   </div>
                 )}
+                </>)}
 
                 <div>
                   <Textarea 
@@ -1345,6 +1302,7 @@ export default function Home({ section = "image" }: { section?: "image" | "video
                   </p>
                 </div>
 
+                {!simple && (<>
                 {isSequentialMode && (
                   <div className="p-4 bg-blue-50 rounded-xl border border-blue-100">
                     <div className="flex items-center gap-4">
@@ -1364,7 +1322,9 @@ export default function Home({ section = "image" }: { section?: "image" | "video
                     </p>
                   </div>
                 )}
+                </>)}
 
+                {!simple && (<>
                 <div className="grid grid-cols-2 gap-4">
                   <div>
                     <Label className="text-sm font-medium text-gray-700">{tr("圖片尺寸")}</Label>
@@ -1392,8 +1352,17 @@ export default function Home({ section = "image" }: { section?: "image" | "video
                     />
                   </div>
                 </div>
+                </>)}
               </CardContent>
             </Card>
+          )}
+          {mode === "text-to-image" && (
+            <button type="button" onClick={toggleSimple} aria-expanded={!simple}
+              className="w-full h-14 rounded-2xl border-2 border-slate-200 bg-white text-slate-700 text-base font-bold flex items-center justify-center gap-2 hover:border-indigo-300"
+              data-testid="toggle-more-settings">
+              <i className={`fas ${simple ? "fa-sliders" : "fa-chevron-up"}`} aria-hidden="true" />
+              {simple ? tr("更多設定（模型、尺寸、浮水印）") : tr("收起設定")}
+            </button>
           )}
 
           {/* ============ IMAGE-TO-IMAGE INPUT ============ */}
@@ -2096,6 +2065,7 @@ export default function Home({ section = "image" }: { section?: "image" | "video
           )}
 
           {/* Watermark Toggle */}
+          {!hideAdvanced && (<>
           {!isVideoMode && (
           <div className={`bg-white rounded-xl border p-4 ${!watermark ? "border-orange-300 bg-orange-50/30" : "border-gray-200"}`}>
             <div className="flex items-center justify-between">
@@ -2131,6 +2101,7 @@ export default function Home({ section = "image" }: { section?: "image" | "video
             )}
           </div>
           )}
+          </>)}
 
           {/* Watermark Removal Disclaimer Dialog */}
           <Dialog open={showWatermarkDisclaimer} onOpenChange={setShowWatermarkDisclaimer}>
@@ -2662,6 +2633,7 @@ export default function Home({ section = "image" }: { section?: "image" | "video
             </Card>
           )}
 
+          {(isImageMode || isVideoMode) && <StepTitle n={3} text={tr("按下去，開始製作")} />}
           {/* Generate Button */}
           <div className="flex flex-col items-center gap-3">
             <Button

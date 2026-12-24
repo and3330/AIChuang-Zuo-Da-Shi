@@ -123,6 +123,7 @@ export default function StorePage() {
   const { user } = useUser();
   const { toast } = useToast();
   const queryClient = useQueryClient();
+  const [tab, setTab] = useState<"topup" | "plan">("topup");
   const [amount, setAmount] = useState<number>(POPULAR_PACK);
   const [customAmount, setCustomAmount] = useState("");
   const [paying, setPaying] = useState<"" | Kind>("");
@@ -179,6 +180,11 @@ export default function StorePage() {
     } else if (params.get("subscription") === "cancelled") {
       toast({ title: tr("付款已取消"), description: tr("沒有扣款，隨時可以再試一次。") });
       window.history.replaceState({}, "", "/store");
+    } else if (payment === "pending") {
+      // 從藍新的繳費資訊頁回來：錢還沒繳，積分要等繳費完成才會加上。
+      toast({ title: tr("已取得繳費資訊"), description: tr("到 ATM 或超商繳費完成後，積分會自動加入帳戶，通常幾分鐘內到帳。") });
+      window.history.replaceState({}, "", "/store");
+      queryClient.invalidateQueries({ queryKey: ["/api/auth/me"] });
     } else if (payment === "cancelled") {
       toast({ title: tr("付款已取消"), description: tr("沒有扣款，隨時可以再試一次。") });
       window.history.replaceState({}, "", "/store");
@@ -187,7 +193,8 @@ export default function StorePage() {
 
   if (!user) return null;
 
-  const isMember = !!user.isMember || !!user.isAdmin;
+  // 最低一階的會員方案已取消（老闆 2026-12-23）：不再分會員與非會員，每個人都能儲值、訂月費、申請黃金會員。
+  const isMember = true;
   const goldReady = hasGoldAccess(user);
   // Stage 3 only: nothing about the gold tier is shown before the application is complete.
   const showGoldOffer = isMember && goldApplicationDone(user) && !user.isGold && !goldReady;
@@ -198,9 +205,26 @@ export default function StorePage() {
   const checkout = async (kind: Kind) => {
     setPaying(kind);
     try {
-      const res = await apiRequest("POST", pay.checkoutPath, kind === "topup" ? { amount: finalAmount } : { kind });
+      // ATM 轉帳與超商繳費只用在儲值積分；黃金會員一律刷卡。
+      const res = kind === "topup"
+        ? await apiRequest("POST", pay.checkoutPath, { amount: finalAmount, ...pay.checkoutExtra })
+        : await apiRequest("POST", pay.cardCheckoutPath, { kind });
       const data = await res.json();
-      if (data.url) {
+      if (data.form?.action && data.form?.fields) {
+        // 藍新的付款頁要用表單送過去，不能只給網址。
+        sendMetaEvent("InitiateCheckout");
+        const form = document.createElement("form");
+        form.method = "POST";
+        form.action = data.form.action;
+        for (const [name, value] of Object.entries(data.form.fields as Record<string, string>)) {
+          const input = document.createElement("input");
+          input.type = "hidden"; input.name = name; input.value = value;
+          form.appendChild(input);
+        }
+        document.body.appendChild(form);
+        form.submit();
+      }
+      else if (data.url) {
         if (kind !== "gold") sendMetaEvent("InitiateCheckout");
         window.location.href = data.url;
       }
@@ -223,8 +247,8 @@ export default function StorePage() {
             <div>
               <p className="flex items-center gap-2 text-sm text-indigo-200">
                 {tr("會員商城")}
-                <span className={`px-2 py-0.5 rounded-full text-[11px] font-semibold ${isMember ? "bg-amber-400 text-amber-950" : "bg-white/15 text-white"}`} data-testid="store-badge">
-                  {user.isGold ? tr("黃金會員") : isMember ? tr("會員") : tr("尚未開通會員")}
+                <span className={`px-2 py-0.5 rounded-full text-[11px] font-semibold ${user.isGold ? "bg-amber-400 text-amber-950" : "bg-white/15 text-white"}`} data-testid="store-badge">
+                  {user.isGold ? tr("黃金會員") : tr("一般帳號")}
                 </span>
               </p>
               <p className="mt-1 flex items-baseline gap-2">
@@ -236,7 +260,19 @@ export default function StorePage() {
           </div>
         </section>
 
-        <SubscriptionPlans />
+        {/* 兩個分頁：充值積分｜月費方案（老闆 2026-12-23）。黃金會員在兩個分頁下面都看得到。 */}
+        <div className="grid grid-cols-2 gap-2 p-1.5 bg-white border border-indigo-100 rounded-2xl" role="tablist" data-testid="store-tabs">
+          {([["topup", tr("充值積分"), "fa-coins"], ["plan", tr("月費方案"), "fa-rotate"]] as const).map(([id, label, icon]) => (
+            <button key={id} type="button" role="tab" aria-selected={tab === id} onClick={() => setTab(id)} data-testid={`store-tab-${id}`}
+              className={`h-14 rounded-xl text-lg font-extrabold flex items-center justify-center gap-2 transition-colors ${tab === id ? "bg-brand text-white shadow" : "text-slate-600 hover:bg-indigo-50"}`}>
+              <i className={`fas ${icon}`} aria-hidden="true" />{label}
+            </button>
+          ))}
+        </div>
+
+        {tab === "plan" && <SubscriptionPlans />}
+
+        {tab === "topup" && (<>
 
         <PaymentPicker {...pay} className="bg-white border border-slate-200 rounded-3xl p-4" />
 
@@ -276,7 +312,7 @@ export default function StorePage() {
                 </button>
               </div>
             </div>
-            <p className="text-[11px] text-slate-500 mt-3">{tr("註冊並完成信箱驗證已送你 {0} 積分。", { 0: SIGNUP_CREDITS })}{pay.note}</p>
+            <p className="text-[11px] text-slate-500 mt-3">{tr("註冊並完成信箱驗證已送你 {0} 積分。", { 0: SIGNUP_CREDITS })}{pay.cardNote}</p>
           </section>
         )}
 
@@ -322,6 +358,7 @@ export default function StorePage() {
             </>
           )}
         </section>
+        </>)}
 
         {/* 階段三：正式會員完成黃金會員申請後才出現 */}
         {goldReady ? (
@@ -349,7 +386,7 @@ export default function StorePage() {
                 {paying === "gold" ? tr("前往付款中…") : tr("加入黃金會員 US${0}", { 0: GOLD_MEMBERSHIP.priceUsd })}
               </button>
             </div>
-            <p className="text-[11px] text-slate-500 mt-3">{tr("積分與一般區共用，用完可以隨時加購。")}{pay.note}</p>
+            <p className="text-[11px] text-slate-500 mt-3">{tr("積分與一般區共用，用完可以隨時加購。")}{pay.cardNote}</p>
           </section>
         )}
 

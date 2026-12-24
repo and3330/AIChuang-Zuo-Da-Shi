@@ -540,7 +540,8 @@ export default function PhotosetPage({ variant = "studio" }: { variant?: Variant
   // members whose balance can no longer pay for a set of the same size. Once per finished set.
   const [nudgedBatch, setNudgedBatch] = useState("");
   const [showStoreNudge, setShowStoreNudge] = useState(false);
-  const isMember = !!user?.isMember || !!user?.isAdmin;
+  // 最低一階的會員方案已取消（老闆 2026-12-23）：不再分會員與非會員，每個人都能儲值、訂月費、申請黃金會員。
+  const isMember = true;
   useEffect(() => {
     if (isSheet || !batchDone || !batch || batch.completedCount === 0 || nudgedBatch === batch.batchId) return;
     setNudgedBatch(batch.batchId);

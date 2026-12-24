@@ -420,6 +420,40 @@ a:focus-visible > .lp-cta, .lp a:focus-visible { outline: 2px solid #a21caf; out
 @keyframes lp-scroll-up { from { transform: translateY(0); } to { transform: translateY(-50%); } }
 @keyframes lp-scroll-down { from { transform: translateY(-50%); } to { transform: translateY(0); } }
 @keyframes lp-pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.35; } }
+/* Dark homepage (pages/landing.tsx, root has both .lp and .hp): glows, grid, marquee of real results. */
+.hp a:focus-visible, .hp a:focus-visible > .lp-cta { outline-color: #e9d5ff; }
+.hp-gradient-text {
+  background-image: linear-gradient(100deg, #a78bfa 0%, #e879f9 50%, #fb7185 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+.hp-outline-text { color: transparent; -webkit-text-stroke: 1.5px rgba(196, 181, 253, 0.55); }
+.hp-grid {
+  background-image:
+    linear-gradient(rgba(255, 255, 255, 0.05) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(255, 255, 255, 0.05) 1px, transparent 1px);
+  background-size: 64px 64px;
+  mask-image: radial-gradient(ellipse 75% 60% at 50% 25%, #000 25%, transparent 75%);
+  -webkit-mask-image: radial-gradient(ellipse 75% 60% at 50% 25%, #000 25%, transparent 75%);
+}
+.hp-glow { position: absolute; border-radius: 9999px; filter: blur(110px); will-change: transform; }
+.hp-glow-a { width: 44rem; height: 30rem; left: 50%; top: -12rem; margin-left: -34rem; background: #6d28d9; opacity: 0.45; animation: lp-drift 20s ease-in-out infinite alternate; }
+.hp-glow-b { width: 36rem; height: 26rem; left: 50%; top: -6rem; margin-left: 2rem; background: #be185d; opacity: 0.3; animation: lp-drift 24s ease-in-out infinite alternate-reverse; }
+.hp-glow-c { width: 56rem; height: 26rem; left: 50%; top: 50%; margin: -13rem 0 0 -28rem; background: linear-gradient(100deg, #6d28d9, #be185d); opacity: 0.35; }
+.hp-card { transition: transform 300ms ease-out, border-color 300ms ease-out, opacity 600ms ease-out; }
+.hp-card:hover { transform: translateY(-4px); border-color: rgba(196, 181, 253, 0.55); }
+.hp-reel-mask {
+  mask-image: linear-gradient(90deg, transparent, #000 8%, #000 92%, transparent);
+  -webkit-mask-image: linear-gradient(90deg, transparent, #000 8%, #000 92%, transparent);
+}
+.hp-marquee { animation: hp-marquee 60s linear infinite; }
+.hp-marquee:hover { animation-play-state: paused; }
+@keyframes hp-marquee { from { transform: translateX(0); } to { transform: translateX(-50%); } }
+@media (prefers-reduced-motion: reduce) {
+  .hp-glow, .hp-marquee { animation: none; }
+  .hp-card { transition: none; }
+}
 @media (prefers-reduced-motion: reduce) {
   .lp-aurora, .lp-col-up, .lp-col-down, .lp-pulse { animation: none; }
   .lp-rise { animation: none; }

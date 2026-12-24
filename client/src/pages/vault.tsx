@@ -1,6 +1,6 @@
 import { dateLocale, tr } from "@/lib/i18n";
 import { SensitiveGate } from "@/components/SensitiveGate";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link } from "wouter";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { apiRequest } from "@/lib/queryClient";
@@ -14,15 +14,35 @@ import { useSendBack } from "@/components/EmbedBar";
 // 黃金專區做的作品（sensitive）不能公開；嵌入模式（客戶小鎮工作區）也沒有公開功能。
 
 type VaultItem = {
-  id: string; kind: "image" | "video"; url: string; prompt: string;
-  source: "image" | "edit" | "photoset" | "video"; generationId: string; createdAt: string | null; sensitive?: boolean;
+  id: string; kind: "image" | "video"; url: string; poster?: string; prompt: string;
+  source: "image" | "edit" | "photoset" | "video" | "avatar" | "finished"; generationId: string; createdAt: string | null; sensitive?: boolean;
 };
+// 影片縮圖：有封面圖（做影片時用的照片）就只載圖；沒有的才載影片第一格，而且捲到看得見才載，
+// 不然一頁 60 支影片同時下載，手機會等很久（老闆 2026-12-23 回報）。#t=0.1 讓 iPhone 也顯示畫面。
+function VideoThumb({ url }: { url: string }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [seen, setSeen] = useState(false);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el || seen) return;
+    if (typeof IntersectionObserver === "undefined") { setSeen(true); return; }
+    const io = new IntersectionObserver(es => { if (es.some(e => e.isIntersecting)) setSeen(true); }, { rootMargin: "200px" });
+    io.observe(el);
+    return () => io.disconnect();
+  }, [seen]);
+  return (
+    <div ref={ref} className="w-full h-full bg-slate-300">
+      {seen && <video src={`${url}#t=0.1`} muted playsInline preload="metadata" className="w-full h-full object-cover" />}
+    </div>
+  );
+}
+
 type VaultResponse = { items: VaultItem[]; total: number; counts: { image: number; video: number }; page: number; pageSize: number };
 
 type MyPost = { id: string; mediaUrl: string; status: string };
 
 const PAGE_SIZE = 60;
-const SOURCE_LABEL: Record<VaultItem["source"], string> = { image: tr("文字生圖"), edit: tr("圖片編輯"), photoset: tr("寫真套圖"), video: tr("影片") };
+const SOURCE_LABEL: Record<VaultItem["source"], string> = { image: tr("文字生圖"), edit: tr("圖片編輯"), photoset: tr("寫真套圖"), video: tr("影片"), avatar: tr("數字人"), finished: tr("成片") };
 
 function formatDate(iso: string | null): string {
   return iso ? new Date(iso).toLocaleString(dateLocale(), { hour12: false, month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" }) : "";
@@ -58,8 +78,28 @@ export default function VaultPage() {
     }
   };
 
+  const [deleting, setDeleting] = useState<VaultItem | null>(null);
+  const [deleteBusy, setDeleteBusy] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
+  const confirmDelete = async () => {
+    if (!deleting || deleteBusy) return;
+    setDeleteBusy(true); setDeleteError(null);
+    try {
+      await apiRequest("DELETE", "/api/vault/items", { id: deleting.id, url: deleting.url });
+      setDeleting(null); setOpen(null);
+      await queryClient.invalidateQueries({ predicate: q => String(q.queryKey[0]).startsWith("/api/vault") });
+    } catch (e) {
+      const m = e instanceof Error ? e.message.replace(/^\d+:\s*/, "") : "";
+      let text = m; try { text = JSON.parse(m).error || m; } catch { /* 不是 JSON 就照原文 */ }
+      setDeleteError(text || tr("刪除失敗，請稍後再試。"));
+    } finally { setDeleteBusy(false); }
+  };
+
   const { data, isLoading, error } = useQuery<VaultResponse>({
     queryKey: [`/api/vault?kind=${kind}&page=${page}&pageSize=${PAGE_SIZE}`],
+    // 全站預設 staleTime 是 Infinity：不加這兩行，剛做好的作品要重新整理才看得到。
+    staleTime: 0,
+    refetchOnMount: "always",
   });
 
   const items = data?.items ?? [];
@@ -108,7 +148,9 @@ export default function VaultPage() {
                 <button key={it.id} onClick={() => setOpen(it)} className="relative aspect-square rounded-lg sm:rounded-xl overflow-hidden bg-slate-200 group" data-testid={`vault-item-${it.id}`}>
                   {it.kind === "image"
                     ? <SensitiveGate on={it.sensitive} compact><img src={it.url} alt="" loading="lazy" className="w-full h-full object-cover group-hover:scale-105 transition-transform" /></SensitiveGate>
-                    : <video src={it.url} muted playsInline preload="metadata" className="w-full h-full object-cover" />}
+                    : it.poster
+                      ? <img src={it.poster} alt="" loading="lazy" className="w-full h-full object-cover" />
+                      : <VideoThumb url={it.url} />}
                   {it.kind === "video" && (
                     <span className="absolute top-1.5 right-1.5 w-6 h-6 rounded-full bg-black/60 text-white flex items-center justify-center"><i className="fas fa-play text-[9px]" /></span>
                   )}
@@ -132,7 +174,7 @@ export default function VaultPage() {
             <div className="bg-slate-900 flex items-center justify-center min-h-[240px]">
               {open.kind === "image"
                 ? <div className="max-w-full"><SensitiveGate on={open.sensitive}><img src={open.url} alt="" className="max-w-full max-h-[60vh] md:max-h-[85vh] object-contain" /></SensitiveGate></div>
-                : <video src={open.url} controls playsInline className="max-w-full max-h-[60vh] md:max-h-[85vh]" />}
+                : <video src={open.url} poster={open.poster} controls playsInline className="max-w-full max-h-[60vh] md:max-h-[85vh]" />}
             </div>
             <div className="p-5 space-y-4 pb-[calc(20px+env(safe-area-inset-bottom))]">
               <div className="flex items-center justify-between">
@@ -180,7 +222,28 @@ export default function VaultPage() {
                   <button onClick={() => copy(open.prompt)} className="h-11 rounded-xl border border-slate-200 text-slate-700 text-sm font-medium hover:border-indigo-300">{tr("複製提示詞")}</button>
                 )}
                 <button onClick={() => setOpen(null)} className="h-11 rounded-xl text-slate-400 text-sm hover:text-slate-600">{tr("關閉")}</button>
+                {!sendBack && (
+                  <button onClick={() => { setDeleteError(null); setDeleting(open); }} className="col-span-2 flex items-center justify-center gap-2 h-11 rounded-xl border border-red-200 text-red-600 text-sm font-medium hover:bg-red-50" data-testid="button-vault-delete">
+                    <i className="fas fa-trash text-xs" />{tr("刪除這件作品")}
+                  </button>
+                )}
               </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {deleting && (
+        <div className="fixed inset-0 z-[70] bg-slate-900/60 flex items-end md:items-center justify-center md:p-4" onClick={() => !deleteBusy && setDeleting(null)}>
+          <div className="bg-white w-full md:max-w-md rounded-t-3xl md:rounded-3xl p-5 pb-[calc(20px+env(safe-area-inset-bottom))]" onClick={e => e.stopPropagation()} role="alertdialog" aria-modal="true">
+            <h3 className="text-lg font-bold text-slate-900"><i className="fas fa-trash text-red-500 mr-2" />{tr("確定要刪除嗎？")}</h3>
+            <p className="text-base text-slate-600 mt-2">{tr("刪除後這件作品會從作品庫消失，沒辦法復原，用掉的積分也不會退回。")}</p>
+            {deleteError && <p className="text-sm text-red-600 mt-3" role="alert">{deleteError}</p>}
+            <div className="grid grid-cols-2 gap-3 mt-5">
+              <button onClick={() => setDeleting(null)} disabled={deleteBusy} className="h-12 rounded-xl border border-slate-200 text-slate-700 text-base font-medium">{tr("先不要")}</button>
+              <button onClick={confirmDelete} disabled={deleteBusy} className="h-12 rounded-xl bg-red-600 text-white text-base font-bold disabled:opacity-60" data-testid="button-vault-delete-confirm">
+                {deleteBusy ? tr("刪除中…") : tr("刪除")}
+              </button>
             </div>
           </div>
         </div>

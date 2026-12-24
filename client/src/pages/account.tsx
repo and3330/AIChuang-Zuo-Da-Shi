@@ -1,4 +1,5 @@
 import { dateLocale, tr } from "@/lib/i18n";
+import { realEmail } from "@shared/lineAccount";
 import { useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { Link } from "wouter";
@@ -60,7 +61,8 @@ export default function AccountPage() {
 
   if (!user) return null;
 
-  const isMember = !!user.isMember || !!user.isAdmin;
+  // 最低一階的會員方案已取消（老闆 2026-12-23）：不再分會員與非會員，每個人都能儲值、訂月費、申請黃金會員。
+  const isMember = true;
   const age = ageFromBirthDate(user.birthDate);
   const draftAge = ageFromBirthDate(birthDraft);
   const joined = user.createdAt ? new Date(user.createdAt).toLocaleDateString(dateLocale(), { year: "numeric", month: "long", day: "numeric" }) : "";
@@ -121,15 +123,15 @@ export default function AccountPage() {
             <div className="min-w-0">
               <p className="flex items-center gap-2 text-sm text-indigo-200">
                 <span className="truncate">{user.username}</span>
-                <span className={`px-2 py-0.5 rounded-full text-[11px] font-semibold ${isMember ? "bg-amber-400 text-amber-950" : "bg-white/15 text-white"}`} data-testid="badge-member">
-                  {user.isGold ? tr("黃金會員") : isMember ? tr("會員") : tr("尚未開通會員")}
+                <span className={`px-2 py-0.5 rounded-full text-[11px] font-semibold ${user.isGold ? "bg-amber-400 text-amber-950" : "bg-white/15 text-white"}`} data-testid="badge-member">
+                  {user.isGold ? tr("黃金會員") : tr("一般帳號")}
                 </span>
               </p>
               <p className="mt-1 flex items-baseline gap-2">
                 <span className="text-4xl font-bold tabular-nums" data-testid="account-credits">{(user.credits ?? 0).toLocaleString()}</span>
                 <span className="text-sm text-indigo-200">{tr("積分")}</span>
               </p>
-              <p className="text-xs text-indigo-300 mt-1 truncate">{user.email}{joined ? tr("・{0} 加入", { 0: joined }) : ""}</p>
+              <p className="text-xs text-indigo-300 mt-1 truncate">{realEmail(user.email) ?? tr("LINE 登入")}{joined ? tr("・{0} 加入", { 0: joined }) : ""}</p>
             </div>
             <div className="flex items-center gap-4">
               <Link href="/transactions"><span className="text-sm text-indigo-100 underline underline-offset-4 cursor-pointer">{tr("交易記錄")}</span></Link>

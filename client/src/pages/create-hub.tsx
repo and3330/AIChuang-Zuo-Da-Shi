@@ -1,3 +1,4 @@
+import { FINISH_BASE_COST } from "@shared/finishedVideo";
 import { tr } from "@/lib/i18n";
 import { IMAGE_COST, TEXT_IMAGE_COST, VIDEO_COST_PER_SECOND } from "@shared/pricing";
 import { AVATAR_COST_PER_SECOND } from "@shared/avatarVideo";
@@ -42,6 +43,7 @@ const TILES: Tile[] = [
   { href: "/create/image", label: tr("圖片生成"), icon: "fa-image", short: tr("打一句話，AI 幫你畫圖"), meta: tr("{n} 積分／張起", { n: TEXT_IMAGE_COST }), tile: "from-violet-500 to-indigo-600" },
   { href: "/create/video", label: tr("影片生成"), icon: "fa-clapperboard", short: tr("把文字或照片變成短影片"), meta: tr("{n} 積分／秒起", { n: VIDEO_COST_PER_SECOND["720p"] }), tile: "from-fuchsia-500 to-pink-500" },
   { href: "/avatar", label: tr("數字人區"), icon: "fa-user-tie", short: tr("讓你的分身開口說話"), meta: tr("{n} 積分／秒", { n: AVATAR_COST_PER_SECOND }), tile: "from-amber-400 to-orange-500" },
+  { href: "/finish", label: tr("成片"), icon: "fa-film", short: tr("加標題、字幕和穿插畫面"), meta: tr("{n} 積分起", { n: FINISH_BASE_COST }), tile: "from-rose-500 to-fuchsia-600" },
   { href: "/vault", label: tr("我的作品"), icon: "fa-photo-film", short: tr("看我做過的圖片和影片"), meta: tr("作品庫"), tile: "from-sky-500 to-teal-500" },
 ];
 
@@ -63,20 +65,20 @@ const ME: Action[] = [
 function TemplateCard({ tpl }: { tpl: Template }) {
   return (
     <Link href={tpl.href}>
-      <span className="group block w-40 sm:w-48 lg:w-auto shrink-0 snap-start cursor-pointer" data-testid={`hub-template-${tpl.href}`}>
-        <span className="relative block rounded-3xl overflow-hidden shadow-md ring-1 ring-black/5 transition-all group-hover:shadow-glow group-active:scale-[0.98]" style={{ aspectRatio: "3 / 4" }}>
+      <span className="group block w-full cursor-pointer" data-testid={`hub-template-${tpl.href}`}>
+        <span className="relative block rounded-3xl overflow-hidden shadow-md ring-1 ring-black/5 transition-all group-hover:shadow-glow group-active:scale-[0.98] aspect-[16/9] lg:aspect-[3/4]">
           {tpl.image
-            ? <img src={tpl.image} alt="" loading="lazy" className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-105" />
+            ? <img src={tpl.image} alt="" loading="lazy" className="w-full h-full object-cover object-[50%_25%] transition-transform duration-300 group-hover:scale-105" />
             : <span className={`w-full h-full flex items-center justify-center bg-gradient-to-br ${tpl.tile} text-white text-4xl`}><i className={`fas ${tpl.icon}`} aria-hidden="true" /></span>}
           {/* A short silent loop made once from the cover and shipped as a static file; the cover stays underneath
               as the poster and is all that shows when the visitor prefers reduced motion. */}
           {tpl.video && (
             <video src={tpl.video} poster={tpl.image} muted loop playsInline autoPlay preload="metadata" aria-hidden="true" tabIndex={-1}
-              className="absolute inset-0 w-full h-full object-cover motion-reduce:hidden" />
+              className="absolute inset-0 w-full h-full object-cover object-[50%_25%] motion-reduce:hidden" />
           )}
           <span className="absolute top-2.5 left-2.5 px-2.5 py-1 rounded-full bg-black/60 text-white text-xs font-bold">{tpl.tag}</span>
           <span className="absolute inset-x-0 bottom-0 pt-12 pb-3 px-3 bg-gradient-to-t from-black/85 via-black/40 to-transparent">
-            <span className="block text-lg font-extrabold text-white leading-tight drop-shadow">{tpl.title}</span>
+            <span className="block text-xl lg:text-lg font-extrabold text-white leading-tight drop-shadow">{tpl.title}</span>
           </span>
         </span>
         <span className="block text-xs text-slate-600 leading-snug mt-2 line-clamp-2">{tpl.desc}</span>
@@ -133,7 +135,7 @@ export default function CreateHub() {
         </section>
 
         <section data-testid="hub-tiles" aria-label={tr("自由創作")}>
-          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+          <div className="grid grid-cols-2 lg:grid-cols-5 gap-3 sm:gap-4 [&>*:last-child:nth-child(odd)]:col-span-2 lg:[&>*:last-child:nth-child(odd)]:col-span-1">
             {TILES.map(t => <TileCard key={t.label} t={t} />)}
           </div>
         </section>
@@ -150,7 +152,8 @@ export default function CreateHub() {
             <h2 className="text-xl font-bold text-slate-900">{tr("熱門範本")}</h2>
             <span className="text-xs text-slate-500">{tr("選一個想要的成果，直接開始")}</span>
           </div>
-          <div className="flex gap-3 overflow-x-auto snap-x scroll-pl-4 sm:scroll-pl-6 pb-2 -mx-4 px-4 sm:-mx-6 sm:px-6 lg:mx-0 lg:px-0 lg:grid lg:grid-cols-5 lg:overflow-visible">
+          {/* 手機：橫式卡片一張一張往下排（老闆 2026-12-23：不要左右滑）；寬螢幕維持一列五張直式。 */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 lg:grid-cols-5">
             {TEMPLATES.map(tpl => <TemplateCard key={tpl.href + tpl.title} tpl={tpl} />)}
           </div>
         </section>

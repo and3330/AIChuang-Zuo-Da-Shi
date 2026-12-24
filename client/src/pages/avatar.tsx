@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { Link } from "wouter";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { apiRequest } from "@/lib/queryClient";
+import { useStoredString } from "@/lib/stored";
 import { useUser } from "@/hooks/use-user";
 import { NavigationHeader } from "@/components/AppNav";
 import { PICKABLE_VOICES } from "@shared/dramaVoices";
@@ -67,12 +68,15 @@ export default function AvatarPage() {
   const [image, setImage] = useState<string | null>(null);
   const [preview, setPreview] = useState<string | null>(null);
   const [uploading, setUploading] = useState(false);
-  const [text, setText] = useState("");
+  const [text, setText] = useStoredString("draft-avatar");
   const [voice, setVoice] = useState(PICKABLE_VOICES[0].id);
   const [consent, setConsent] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [activeId, setActiveId] = useState<string | null>(null);
+  // 進行中的影片編號與打到一半的台詞留在這台裝置上：頁面跳掉再回來接得上（lib/stored.ts）。
+  const [storedId, setStoredId] = useStoredString("job-avatar");
+  const activeId = storedId || null;
+  const setActiveId = (v: string | null) => setStoredId(v ?? "");
   const [tab, setTab] = useState<AvatarScriptTab>("featured");
   const [cardId, setCardId] = useState<AvatarScriptCardId | null>(null);
   const [style, setStyle] = useState<AvatarScriptStyle>("warm");
@@ -80,6 +84,8 @@ export default function AvatarPage() {
   const [writing, setWriting] = useState(false);
   const [before, setBefore] = useState<string | null>(null);
   const [scriptError, setScriptError] = useState<string | null>(null);
+  const [justWrote, setJustWrote] = useState(false);
+  const textRef = useRef<HTMLTextAreaElement>(null);
 
   const { data: characters } = useQuery<Character[]>({ queryKey: ["/api/character-library"] });
   const { data: history } = useQuery<AvatarVideo[]>({ queryKey: ["/api/avatar-videos"] });
@@ -138,13 +144,18 @@ export default function AvatarPage() {
 
   async function writeScript() {
     if (writing) return;
-    if (!clean) { setScriptError(tr("請先在上面照提示寫幾個字，AI 才知道要寫什麼。")); return; }
+    if (!clean && !cardId) { setScriptError(tr("請先選一張卡片，或在上面寫幾個字，AI 才知道要寫什麼。")); return; }
     setScriptError(null);
     setWriting(true);
     try {
       const res = await apiRequest("POST", "/api/avatar-videos/script", { topic: clean.slice(0, AVATAR_TOPIC_MAX_CHARS), card: cardId ?? undefined, style, length });
       const data = await res.json() as { text: string };
-      if (data.text) replaceText(data.text);
+      if (data.text) {
+        replaceText(data.text);
+        // 寫好的內容在上面的輸入框：捲回去讓人看得到，不然會以為按了沒反應。
+        textRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
+        setJustWrote(true);
+      }
     } catch (e) {
       setScriptError(errorText(e));
     } finally {
@@ -251,7 +262,8 @@ export default function AvatarPage() {
               {tr("填入這張卡片的範例")}
             </button>
           )}
-          <textarea value={text} onChange={e => setText(e.target.value.slice(0, AVATAR_MAX_CHARS))} rows={4}
+          {justWrote && <p className="mb-2 text-base font-bold text-emerald-700" role="status" data-testid="avatar-script-done"><i className="fas fa-circle-check mr-2" aria-hidden="true" />{tr("AI 寫好了，可以直接用，也可以再改。")}</p>}
+          <textarea ref={textRef} value={text} onChange={e => { setText(e.target.value.slice(0, AVATAR_MAX_CHARS)); setJustWrote(false); }} rows={4}
             placeholder={card ? tr(card.placeholder) : tr("例如：大家好，我是小美，今天要跟大家分享一件開心的事。")}
             aria-label={tr("要讓數字人說的話")}
             className="w-full text-lg leading-relaxed border-2 border-slate-200 rounded-2xl px-4 py-3 focus:border-orange-400 focus:outline-none resize-none" data-testid="avatar-text" />
@@ -281,6 +293,7 @@ export default function AvatarPage() {
                   data-testid={`avatar-length-${o.id}`}>{tr(o.label)}</button>
               ))}
             </div>
+            {writing && <p className="text-base font-semibold text-indigo-700 mt-3" role="status">{tr("AI 正在寫，大約 5 秒，寫好會自動填到上面的框框。")}</p>}
             <button type="button" onClick={writeScript} disabled={writing}
               className="mt-4 w-full h-14 rounded-2xl bg-indigo-600 text-white text-lg font-extrabold active:scale-[0.99] disabled:opacity-60" data-testid="avatar-ai-write">
               <i className={`fas ${writing ? "fa-spinner fa-spin" : "fa-pen-nib"} mr-2`} aria-hidden="true" />
@@ -348,6 +361,19 @@ export default function AvatarPage() {
                     <i className="fas fa-download" aria-hidden="true" />{tr("下載")}
                   </a>
                 </div>
+                {/* 做完就問要不要做成成片（老闆 2026-12-23）。 */}
+                <div className="mt-4 rounded-2xl border-2 border-fuchsia-200 bg-fuchsia-50 p-4" data-testid="avatar-finish-offer">
+                  <p className="text-lg font-extrabold text-slate-900">{tr("要不要做成可以直接傳出去的成片？")}</p>
+                  <p className="text-base text-slate-600 mt-1">{tr("加上大標題、字幕和穿插畫面，變成一支完整的直式影片。")}</p>
+                  <Link href={`/finish?source=${active.id}`}>
+                    <span className="mt-3 inline-flex items-center justify-center gap-2 h-14 px-6 rounded-full bg-gradient-to-r from-rose-500 to-fuchsia-600 text-white text-lg font-extrabold cursor-pointer" data-testid="avatar-finish-go">
+                      <i className="fas fa-film" aria-hidden="true" />{tr("做成成片")}
+                    </span>
+                  </Link>
+                </div>
+                <a href="/vault" className="mt-3 inline-flex items-center gap-2 text-base font-semibold text-indigo-700 underline" data-testid="avatar-to-vault">
+                  <i className="fas fa-photo-film" aria-hidden="true" />{tr("這支影片也收在「我的作品」")}
+                </a>
               </div>
             )}
             {active.status === "failed" && (

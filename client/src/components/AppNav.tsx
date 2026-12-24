@@ -39,9 +39,10 @@ type Destination = {
 
 export const DESTINATIONS: Destination[] = [
   { href: "/", label: tr("創作"), icon: "fa-wand-magic-sparkles", group: "main" },
+  { href: "/avatar", label: tr("數位人"), icon: "fa-user-tie", group: "main" },
   { href: "/photoset", label: tr("寫真工作室"), short: tr("寫真"), icon: "fa-camera-retro", group: "main" },
   { href: "/product", label: tr("商品帶貨"), short: tr("商品"), icon: "fa-bag-shopping", group: "main" },
-  { href: "/drama", label: tr("漫劇工作室"), short: tr("漫劇"), icon: "fa-film", group: "main" },
+  { href: "/drama", label: tr("漫劇工作室"), short: tr("AI 劇"), icon: "fa-film", group: "main" },
   { href: "/library", label: tr("素材圖庫"), short: tr("圖庫"), icon: "fa-images", group: "main" },
   { href: "/wall", label: tr("作品牆"), icon: "fa-globe", group: "main" },
   { href: "/vault", label: tr("作品庫"), icon: "fa-photo-film", group: "me" },
@@ -57,9 +58,10 @@ export const DESTINATIONS: Destination[] = [
 ];
 
 /** The main modules: desktop bar and the first four mobile tabs. */
-const PRIMARY = ["/", "/photoset", "/drama", "/library"];
+// 手機底部分頁的順序（老闆 2026-12-23）：創作、數位人、AI 劇、寫真，最後是「我的」。圖庫收進「我的」。
+const PRIMARY = ["/", "/avatar", "/drama", "/photoset"];
 /** Desktop bar only: the phone tab bar has room for four, so 商品帶貨 and 作品牆 are in the 「我的」 sheet there. */
-const DESKTOP_PRIMARY = ["/", "/photoset", "/product", "/drama", "/library", "/wall"];
+const DESKTOP_PRIMARY = ["/", "/avatar", "/photoset", "/product", "/drama", "/library", "/wall"];
 /** Shortcuts shown as tiles at the top of the mobile 「我的」 sheet. */
 const QUICK = ["/vault", "/edit", "/character-library", "/scene-library"];
 
@@ -281,7 +283,7 @@ export default function MobileTabBar() {
   const listed = rest.filter(d => !QUICK.includes(d.href));
 
   const tabCls = (active: boolean) => `flex-1 h-full flex flex-col items-center justify-center gap-0.5 select-none ${active ? "text-indigo-600" : "text-slate-400 active:text-slate-600"}`;
-  const iconCls = (active: boolean) => `h-7 w-12 rounded-full flex items-center justify-center transition-all ${active ? "bg-brand text-white shadow-glow" : ""}`;
+  const iconCls = (active: boolean) => `h-8 w-14 rounded-full flex items-center justify-center transition-all ${active ? "bg-brand text-white shadow-glow" : ""}`;
 
   return (
     <>
@@ -291,14 +293,14 @@ export default function MobileTabBar() {
             const active = isActive(location, tab.href);
             return (
               <Link key={tab.href} href={tab.href} className={tabCls(active)} aria-current={active ? "page" : undefined} data-testid={`tab-${tab.href}`}>
-                <span className={iconCls(active)}><i className={`fas ${tab.icon} text-[16px]`} /></span>
-                <span className={`text-[10px] leading-none ${active ? "font-semibold" : "font-medium"}`}>{tab.short ?? tab.label}</span>
+                <span className={iconCls(active)}><i className={`fas ${tab.icon} text-[22px]`} /></span>
+                <span className={`text-[13px] leading-none ${active ? "font-semibold" : "font-medium"}`}>{tab.short ?? tab.label}</span>
               </Link>
             );
           })}
           <button onClick={() => setSheetOpen(true)} className={tabCls(meActive)} aria-haspopup="dialog" data-testid="tab-me">
-            <span className={iconCls(meActive)}><i className="fas fa-user text-[16px]" /></span>
-            <span className={`text-[10px] leading-none ${meActive ? "font-semibold" : "font-medium"}`}>{tr("我的")}</span>
+            <span className={iconCls(meActive)}><i className="fas fa-user text-[22px]" /></span>
+            <span className={`text-[13px] leading-none ${meActive ? "font-semibold" : "font-medium"}`}>{tr("我的")}</span>
           </button>
         </div>
       </nav>

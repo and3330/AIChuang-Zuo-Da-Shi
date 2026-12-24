@@ -9,6 +9,8 @@ export const users = pgTable("users", {
   password: text("password").notNull().default(""),
   email: text("email").notNull().unique(),
   googleId: text("google_id").unique(),
+  /** LINE 使用者編號（LINE Login 的 sub，U 開頭 33 碼）。用 LINE 登入的帳號才有。 */
+  lineId: text("line_id").unique(),
   avatarUrl: text("avatar_url"),
   credits: integer("credits").default(0),
   isAdmin: boolean("is_admin").default(false),

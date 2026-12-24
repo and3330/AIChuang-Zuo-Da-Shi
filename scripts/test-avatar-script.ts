@@ -19,6 +19,8 @@ async function main() {
   assert.equal(Object.keys(CARD_RULES).length, AVATAR_SCRIPT_CARDS.length);
   assert.equal(parseAvatarScriptInput({ topic: "x", style: "warm", card: "food" }).card, "food");
   assert.equal(parseAvatarScriptInput({ topic: "x", style: "warm", card: "nope" }).card, undefined);
+  // 選了卡片、沒寫字也可以寫；沒卡片又沒字才擋。
+  assert.ok(parseAvatarScriptInput({ topic: "", style: "warm", card: "birthday" }).topic.includes("生日祝福"));
 
   // 驗證。
   assert.throws(() => parseAvatarScriptInput({ topic: "  ", style: "warm" }), /主題/);
