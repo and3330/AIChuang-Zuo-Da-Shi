@@ -29,6 +29,8 @@ export function dramaScriptPrompt(input: {
   cast?: DramaCast; storySoFar?: string; direction?: string;
   /** 長鏡頭模式：一幕 12–30 秒、2–4 個連續鏡頭，幕數少、影片模型一次拍完一整段。 */
   longTakes?: boolean;
+  /** 使用者選好的畫風：G1 照抄這一段。 */
+  styleLock?: string;
 }): string {
   const { pitch, genre, charA, charB, count } = input;
   const series = (input.seriesAssets ?? []).slice(0, 16);
@@ -55,6 +57,10 @@ export function dramaScriptPrompt(input: {
   const seriesBlock = series.length
     ? `\n【前幾集已經定好的資產】\n${series.map(a => `${a.id}｜${a.name}｜${a.lock}`).join("\n")}\n這是同一部劇：同一個角色、道具、場景再出現時，沿用上面的 id、name 與 lock 原文，一個字都不要改，也要列進 assets；新的資產用上面沒用過的編號。\n`
     : "";
+  // 還沒取名字的角色請 AI 取，畫面上才不會出現「角色A」
+  const unnamed = [charA === "角色A" ? "S1" : "", charB === "角色B" ? "S2" : ""].filter(Boolean);
+  const nameBlock = unnamed.length ? `\n${unnamed.join("、")} 還沒有名字：劇情概念裡有名字就用那個，沒有就取一個符合故事的名字（2 到 3 個字），寫在它的 name。\n` : "";
+  const styleBlock = input.styleLock?.trim() ? `\n【指定畫風】${input.styleLock.trim()}\nG1 的 lock 照抄這一段，視聽基調也配合它。\n` : "";
   return `你是短劇導演兼分鏡師。你不是劇本的執行者，而是資訊的組織者：決定觀眾看到什麼、什麼時候看到、什麼永遠不讓他看到。
 這一集是直式短劇（漫劇）：每一幕先用 Seedream 5.5 生成一張分鏡圖，再用 WAN 3.0 圖生影片把這張圖變成「一個鏡頭」的動畫（一幕不切鏡），最後各幕接成一集。
 
@@ -63,7 +69,7 @@ export function dramaScriptPrompt(input: {
 【角色 A 名稱】${charA}
 【角色 B 名稱】${charB}
 【總幕數】${count}
-${seriesBlock}${castBlock}${storyBlock}${directionBlock}
+${seriesBlock}${castBlock}${nameBlock}${styleBlock}${storyBlock}${directionBlock}
 一、導演意圖 intent（繁體中文，6 行以內，每行「項目｜內容」）
 - 鉤子｜從「誤會／資訊差、身分反差、時間壓力、情緒累積、規則禁忌、冷開場倒敘」選一種，寫出前 3 秒讓觀眾心裡冒出的疑問
 - 敘事模板｜從「克制悲劇、釋放場景、懸疑公式、遮蔽敘事、循環敘事、受限空間、童話變奏」選一到兩種

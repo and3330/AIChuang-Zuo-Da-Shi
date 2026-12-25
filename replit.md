@@ -202,3 +202,8 @@ The platform features a React-based frontend with shadcn/ui and Tailwind CSS for
 - 後端 `server/modelRelay.ts`（注入式，測試 `scripts/test-model-relay.ts`）＋ `server/modelRelayStore.ts`；共用計價與排除規則在 `shared/modelRelay.ts`。端點 `/api/v1/relay/*`（金鑰）、`/api/developer/*`（登入）、`/api/admin/relay*`（管理員）。MCP 工具 `relay_*` 在 `server/agentMcp.ts`，繞回 `/api/v1/relay`。
 - 新表 `relay_accounts`、`relay_jobs`、`relay_model_overrides`（需建表）。設定用環境變數：`MODEL_RELAY=off` 關閉整個功能，`RELAY_MARKUP`（1.4）、`RELAY_MARKUP_VOLUME`（1.3）、`RELAY_DAILY_CAP_CREDITS`、`RELAY_MAX_CREDITS_PER_CALL`、`RELAY_MAX_CONCURRENT`、`RELAY_GLOBAL_DAILY_USD`、`RELAY_ACTIVATION`。
 - 規則：成品一律轉存本站 CDN，不回上游網址與任務代號；先報價再扣款，失敗、逾時、轉存失敗全額退；只收模型規格列出的參數；文字、3D、語音轉文字、聲音複製、換臉對嘴、LoRA、成人模型不開放（後台可逐個覆寫，文字類除外）。
+- 漫劇簡單模式（2026-12-25，`client/src/pages/drama-simple.tsx`、`client/src/components/drama/`、`shared/dramaSimple.ts`、`server/dramaSimple.ts`）：
+  - `/drama` 改成「我的漫劇」＋四步驟（說故事 → 選演員 → 看漫畫 → 出影片），`/drama/new` 新作品、`/drama/e/:id` 一集。停在哪一步由 `simpleStage()` 依伺服器資料決定。原本的編輯器在 `/drama/pro`（可帶 `?project=&episode=`），兩邊是同一份資料，沒有新增資料表。
+  - 新路由：`GET /api/drama/works`、`POST projects/:id/write-episode`（背景寫腳本）、`POST episodes/:id/cast`、`POST projects/:id/portrait`（`PORTRAIT_COST` 積分）、`POST episodes/:id/scenes/:i/revise`。出圖、動畫、配音、合成沿用原路由；`animate-all` 多了 `thenFinish: true`，由伺服器接著配音與合成。
+  - 退款：分鏡圖改成一格一格退；圖片沒存進 CDN 算失敗。伺服器重啟而卡住超過 45 分鐘的作品，打開時由 `releaseStalledEpisode()` 放開並退回積分（超過 7 天的只放開）。
+  - 角色 A／B 的參考圖現在也接受 CDN 網址；單格重畫會帶角色庫的角色；重畫的圖用新檔名，不會看到舊圖。測試：`scripts/test-drama-simple.ts`。
