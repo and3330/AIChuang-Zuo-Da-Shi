@@ -196,7 +196,7 @@ The platform features a React-based frontend with shadcn/ui and Tailwind CSS for
 - 多語系（2026-11-16）：介面支援繁中、简体中文（`zh-CN`）、English、日本語（`ja`）、Tiếng Việt（`vi`）。英文字典手寫在 `client/src/locales/en*.ts`；其他三種是 `scripts/translate-locales.ts` 用 Atlas 的 GPT 5.6 Terra 從繁中原文（英文當參考）翻成的 `client/src/locales/<語言>.json`，`main.tsx` 先下載目前語言再載入 App。新增字串後要補英文，再跑 `npx tsx --tsconfig tsconfig.json scripts/translate-locales.ts ja vi zh-CN`（只翻缺的，會計費）。缺字時日文、越南文顯示英文，簡體顯示繁中。瀏覽器語言：zh-CN/SG/Hans → 簡體，其他中文 → 繁中，ja、vi 各自，其餘英文。伺服器的 `server/lang.ts` 依 `X-Lang` 決定 AI 輸出語言；日文、越南文時交給影像模型的欄位（寫真鏡頭 prompt、場景 description、照片標籤 prompt）仍用英文。驗證信與付款頁商品名稱：簡體用繁中、日越用英文。
 - 角色生成器補強（2026-11-16）：臉部照片最多 8 張；每張上傳後的 AI 判讀（角度、外貌標籤、外貌描述）重新顯示在照片下方與「AI 讀到的外貌描述」清單，描述可以修改，建立時以修改後的為準；判讀失敗可按「重新判讀」。正面圖確認畫面重新生成前可以「上傳新照片」（`retry-front` 的 `newPhotos`，只收 `/objects/` 路徑），新照片加入角色並自動重做臉卡。
 
-## 開發者專區／模型中轉站（2026-12）
+## 開發者 STUDIO／模型中轉站（2026-12）
 
 - 說明與 Atlas 政策查證在 `docs/model-relay.md`。開通後可用 `ptk_` 金鑰或 MCP 直接調用 AtlasCloud 目錄裡的圖片、影片、聲音模型，價格＝上游美金報價 × 匯率 × 加價，以毫積分（1 積分 = 1000）計，零頭留在 `relay_accounts.carry_milli`。
 - 後端 `server/modelRelay.ts`（注入式，測試 `scripts/test-model-relay.ts`）＋ `server/modelRelayStore.ts`；共用計價與排除規則在 `shared/modelRelay.ts`。端點 `/api/v1/relay/*`（金鑰）、`/api/developer/*`（登入）、`/api/admin/relay*`（管理員）。MCP 工具 `relay_*` 在 `server/agentMcp.ts`，繞回 `/api/v1/relay`。

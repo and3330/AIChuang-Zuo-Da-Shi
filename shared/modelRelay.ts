@@ -1,4 +1,4 @@
-// 模型中轉站（開發者專區）：前後端共用的計價與排除規則。
+// 模型中轉站（開發者 STUDIO）：前後端共用的計價與排除規則。
 // 說明文件：docs/model-relay.md。伺服器：server/modelRelay.ts。
 
 /** 積分記帳的最小單位：1 積分 = 1000 毫積分。中轉站的單價常常不到 1 積分，所以用毫積分算，零頭留在帳上。 */
@@ -119,13 +119,53 @@ export function relayExclusion(m: CatalogLike): RelayExclusion | null {
   return null;
 }
 
+/* ───────── 模型市集的分類 ───────── */
+
+/** 模型功能，順序就是左側篩選的順序。 */
+export const RELAY_FEATURES = ["t2i", "i2i", "t2v", "i2v", "r2v", "v2v", "a2v", "t2a", "v2a", "a2a", "tool"] as const;
+export type RelayFeature = (typeof RELAY_FEATURES)[number];
+
+const FEATURE_OF: Record<string, RelayFeature> = {
+  "TEXT-TO-IMAGE": "t2i", "IMAGE-TO-IMAGE": "i2i", "TEXT-TO-VIDEO": "t2v", "IMAGE-TO-VIDEO": "i2v", "REFERENCE-TO-VIDEO": "r2v",
+  "VIDEO-TO-VIDEO": "v2v", "VIDEO-EDIT": "v2v", "VIDEO-EXTEND": "v2v", "AUDIO-TO-VIDEO": "a2v",
+  "TEXT-TO-AUDIO": "t2a", "TEXT-TO-SPEECH": "t2a", "TEXT-TO-MUSIC": "t2a", "VIDEO-TO-AUDIO": "v2a", "AUDIO-TO-AUDIO": "a2a",
+  "IMAGE-TOOLS": "tool", "TOOLS": "tool", "UPSCALE": "tool",
+};
+
+/** 一個模型的功能（可能不只一種）。目錄的 categories 有時是空的，所以連 tags 和 id 一起看。 */
+export function relayFeatures(m: CatalogLike): RelayFeature[] {
+  const found = new Set<RelayFeature>();
+  for (const c of [...(m.categories ?? []), ...(m.tags ?? [])]) {
+    const f = FEATURE_OF[c.trim().toUpperCase().replace(/_/g, "-")];
+    if (f) found.add(f);
+  }
+  if (/reference-to-video/i.test(m.id)) { found.add("r2v"); found.delete("i2v"); }
+  if (found.size === 0) {
+    const kind = relayKind(m.type);
+    found.add(/upscal|cleanup|relight|reframe|analysis/i.test(m.id) ? "tool" : kind === "image" ? "t2i" : kind === "video" ? "t2v" : "t2a");
+  }
+  return RELAY_FEATURES.filter(f => found.has(f));
+}
+
+const VENDOR_NAMES: Record<string, string> = {
+  openai: "OpenAI", google: "Google", xai: "Grok", qwen: "Qwen & Wan", alibaba: "Qwen & Wan", tongyimai: "Qwen & Wan", bytedance: "ByteDance", byteplus: "ByteDance",
+  "black-forest-labs": "FLUX", kuaishou: "Kling", kwaivgi: "Kling", minimax: "MiniMax", vidu: "Vidu", pixverse: "PixVerse", tencent: "Tencent",
+  meta: "Meta", ltx: "LTX", lightricks: "LTX", luma: "Luma", elevenlabs: "ElevenLabs", mureka: "Mureka", sonilo: "Sonilo", topazlabs: "Topaz", mirelo: "Mirelo",
+  "sand-ai": "Sand AI", "rebirth-video": "Video Rebirth", "video-rebirth": "Video Rebirth", ideogram: "Ideogram", bria: "Bria", "krea-2": "Krea", heygen: "HeyGen", veed: "VEED",
+};
+
+/** 模型系列的顯示名稱；認不出來的一律歸在「Other」。 */
+export function relayVendor(vendor: string, id: string): string {
+  return VENDOR_NAMES[vendor.trim().toLowerCase()] ?? VENDOR_NAMES[id.split("/")[0].toLowerCase()] ?? "Other";
+}
+
 /** Atlas 目錄的 type → 我們的三種類別；其他回傳 null。 */
 export function relayKind(type: string | null | undefined): RelayKind | null {
   const t = (type ?? "").toLowerCase();
   return t === "image" || t === "video" || t === "audio" ? t : null;
 }
 
-/** 開發者專區的使用條款（開通時要勾選同意）。改內容時要改版本號，舊帳號會被要求重新同意。 */
+/** 開發者 STUDIO 的使用條款（開通時要勾選同意）。改內容時要改版本號，舊帳號會被要求重新同意。 */
 export const RELAY_TERMS_VERSION = "2026-12-23";
 export const RELAY_TERMS: string[] = [
   "中轉站是把你的請求轉給上游模型供應商（AtlasCloud），你送出的提示詞與素材會傳給對方處理。",

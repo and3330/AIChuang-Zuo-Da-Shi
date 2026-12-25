@@ -930,10 +930,10 @@ export const claimRedemptions = pgTable("claim_redemptions", {
 export type ClaimCampaign = typeof claimCampaigns.$inferSelect;
 export type ClaimRedemption = typeof claimRedemptions.$inferSelect;
 
-// ─── 模型中轉站（開發者專區）─────────────────────────────────────────────
+// ─── 模型中轉站（開發者 STUDIO）─────────────────────────────────────────────
 // server/modelRelay.ts、docs/model-relay.md。三張新表，不更動既有的表。
 
-/** 開發者專區的開通狀態與積分零頭（一個帳號一列）。 */
+/** 開發者 STUDIO 的開通狀態與積分零頭（一個帳號一列）。 */
 export const relayAccounts = pgTable("relay_accounts", {
   userId: varchar("user_id").primaryKey(),
   enabledAt: timestamp("enabled_at").defaultNow(),

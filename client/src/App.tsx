@@ -453,7 +453,7 @@ function Router() {
       <Route path="/store" component={StorePage} />
       <Route path="/account" component={AccountPage} />
       <Route path="/transactions" component={TransactionsPage} />
-      <Route path="/developer" component={DeveloperPage} />
+      <Route path="/developer/*?" component={DeveloperPage} />
       <Route path="/claim/:code" component={ClaimPage} />
       <Route path="/oauth/consent" component={OAuthConsentPage} />
       <Route path="/admin" component={AdminPage} />
