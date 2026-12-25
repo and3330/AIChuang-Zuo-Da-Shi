@@ -24,6 +24,9 @@ export type DramaCast = {
   aNotes?: string; bNotes?: string;
 };
 
+/** 漫畫模式最少要有幾幕有台詞：一半（4 格 2 句、6 格 3 句、8 格 4 句）。 */
+export const comicMinLines = (count: number) => Math.ceil(count / 2);
+
 export function dramaScriptPrompt(input: {
   pitch: string; genre: string; charA: string; charB: string; count: number; seriesAssets?: DramaLock[];
   cast?: DramaCast; storySoFar?: string; direction?: string;
@@ -31,6 +34,8 @@ export function dramaScriptPrompt(input: {
   longTakes?: boolean;
   /** 使用者選好的畫風：G1 照抄這一段。 */
   styleLock?: string;
+  /** 漫畫（簡單模式）：靠對白看懂故事，至少一半的幕要有台詞。 */
+  comic?: boolean;
 }): string {
   const { pitch, genre, charA, charB, count } = input;
   const series = (input.seriesAssets ?? []).slice(0, 16);
@@ -96,7 +101,9 @@ lock 是用逗號分隔的關鍵詞堆疊，不寫句子，只寫鏡頭看得到
 4. framing（景別）從「${FRAMINGS.join("、")}」選一個；angle（角度）從「${ANGLES.join("、")}」選一個；相鄰兩幕的景別要有變化。
 5. cameraMovement 從以下選一個：${DRAMA_CAMERAS.join(" / ")}
 6. assetIds：這一幕畫面裡會出現的資產 id（角色、道具、場景都要列）；有台詞時，說話的角色放第一個。
-7. dialogue：台詞要少而精，最多一半的幕有台詞，能用動作表達的就不要說出口；劇情概念裡有給的台詞優先照用。沒有就空字串。一幕只有一個人說話，兩人對話就拆成兩幕輪流拍（正反打），中間可以插一幕聽的人的反應。台詞每秒約 4 個字，一幕最多 ${DIALOGUE_MAX_CHARS} 字。
+7. dialogue：${input.comic
+    ? `這一集也會當漫畫看，讀者靠對白看懂故事：${count} 幕裡至少 ${comicMinLines(count)} 幕要有台詞，兩個角色都要開口，看完台詞就知道他們是誰、發生什麼事、結局是什麼。台詞口語、簡短、像真人說話，不要旁白；劇情概念裡有給的台詞優先照用。其餘的幕填空字串。`
+    : "台詞要少而精，最多一半的幕有台詞，能用動作表達的就不要說出口；劇情概念裡有給的台詞優先照用。沒有就空字串。"}一幕只有一個人說話，兩人對話就拆成兩幕輪流拍（正反打），中間可以插一幕聽的人的反應。台詞每秒約 4 個字，一幕最多 ${DIALOGUE_MAX_CHARS} 字。
 7.1 emotion：有台詞時，這句怎麼說（4 到 10 字，例如「壓低聲音、帶著怒氣」「哽咽、斷斷續續」）；沒有台詞就空字串。
 8. sound：這一幕的聲音（環境音、動作音效、呼吸或嘆氣等人聲），20 字以內，不寫配樂。
 9. useCharA、useCharB：這一幕是否需要該角色出現（boolean）。

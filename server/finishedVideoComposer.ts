@@ -72,14 +72,17 @@ export function buildFinishFilter(a: Pick<ComposeArgs, "broll" | "fontsDir"> & {
   const top = a.titleBand ? TITLE_BAND : 0;
   const parts: string[] = [
     `[0:v]fps=${FPS},split=${n ? 3 : 2}[s0][s1]${n ? "[s2]" : ""}`,
-    `[s0]scale=${W}:${H}:force_original_aspect_ratio=increase,crop=${W}:${H},boxblur=24:4,eq=brightness=-0.12[bg]`,
+    // 先縮到 1/4 再模糊、再放大：看起來一樣，計算量少很多。直接在 1080x1920 上模糊，長一點的影片在主機上會超過時間上限而失敗。
+    `[s0]scale=${W / 4}:${H / 4}:force_original_aspect_ratio=increase,crop=${W / 4}:${H / 4},boxblur=6:4,eq=brightness=-0.12,scale=${W}:${H}:flags=bilinear[bg]`,
     `[s1]scale=${W}:${H - top}:force_original_aspect_ratio=decrease[fg]`,
     `[bg][fg]overlay=(W-w)/2:${top}+(H-${top}-h)/2[v0]`,
   ];
   let last = "v0";
   a.broll.forEach((b, i) => {
     const t = (x: number) => x.toFixed(3);
-    parts.push(`[${i + 1}:v]fps=${FPS},scale=${W * 2}:${H * 2}:force_original_aspect_ratio=increase,crop=${W * 2}:${H * 2},zoompan=z='min(zoom+0.0007,1.12)':d=1:x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':s=${W}x${H}:fps=${FPS},setpts=PTS-STARTPTS+${t(b.start)}/TB[b${i}]`);
+    // 配圖只讀進來一格，由 zoompan 展開成整段：放大只做一次，不用每一格重做。
+    const frames = Math.ceil((b.end - b.start + 0.2) * FPS);
+    parts.push(`[${i + 1}:v]scale=${W * 2}:${H * 2}:force_original_aspect_ratio=increase,crop=${W * 2}:${H * 2},zoompan=z='min(zoom+0.0007,1.12)':d=${frames}:x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':s=${W}x${H}:fps=${FPS},setpts=PTS-STARTPTS+${t(b.start)}/TB[b${i}]`);
     parts.push(`[${last}][b${i}]overlay=0:0:eof_action=pass:enable='between(t,${t(b.start)},${t(b.end)})'[v${i + 1}]`);
     last = `v${i + 1}`;
   });
@@ -110,7 +113,7 @@ export async function composeFinishedVideo(a: ComposeArgs): Promise<void> {
   if (ass) await fs.writeFile(path.join(a.workDir, "subs.ass"), ass, "utf8");
   const { filter, out } = buildFinishFilter({ broll: a.broll, fontsDir: a.fontsDir, ass: !!ass, progress: style === "variety" ? a.duration : 0, titleBand: !!a.title.trim() });
   const args = ["-y", "-i", a.sourceFile];
-  for (const b of a.broll) args.push("-loop", "1", "-framerate", String(FPS), "-t", (b.end - b.start + 0.2).toFixed(3), "-i", b.file);
+  for (const b of a.broll) args.push("-i", b.file);
   args.push("-filter_complex", filter, "-map", `[${out}]`);
   if (a.hasAudio) args.push("-map", "0:a:0", "-c:a", "aac", "-b:a", "160k");
   args.push("-t", a.duration.toFixed(3), "-c:v", "libx264", "-preset", "veryfast", "-crf", "21", "-pix_fmt", "yuv420p", "-movflags", "+faststart", a.outFile);
