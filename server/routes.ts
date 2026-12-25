@@ -29,6 +29,7 @@ import { clearSceneVideo } from "@shared/dramaSimple";
 import { makeImageLoader, writeDramaScript, dramaDirections, planNextEpisode, scriptToScenes } from "./dramaWriter";
 import { DRAMA_VOICE_COST, speechRequest, dramaSceneVoice, needsDramaVoice, isDramaVoice } from "@shared/dramaVoices";
 import { ugcFinishCost } from "@shared/ugcFinish";
+import { mediaToolsReady, MEDIA_TOOLS_MISSING } from "./mediaTools";
 import { registerPhotosetRoutes, createPhotosetPlanner } from "./photoset";
 import { registerEnhanceRoutes } from "./enhancePrompt";
 import { registerAvatarScriptRoutes } from "./avatarScript";
@@ -1926,7 +1927,7 @@ Sitemap: ${CANONICAL_URL}/sitemap.xml`;
     listRows: (userId) => storage.getUserVideoGenerations(userId),
     failAndRefund: (id, message) => storage.failVideoGenerationAndRefund(id, message, 0),
     refuse: (text, user, req) => promptRefusal(text, false, !!user.isAdmin),
-    configured: () => atlasIsConfigured() && bunnyStorage.isConfigured(),
+    configured: () => atlasIsConfigured() && bunnyStorage.isConfigured() && mediaToolsReady(),
     cdnUrl: fixBunnyCdnUrl,
     async downloadSource(url, dest) { const { downloadVideo } = await import("./dramaCompiler"); await downloadVideo(url, dest); },
     async probe(file) {
@@ -4147,6 +4148,8 @@ ${Array.from({ length: total }, (_, i) => `第 ${i + 1} 幕：${getNarrativeRole
         if (scenes.length === 0 || scenes.some(s => s.imageStatus !== "completed" || !s.bunnyUrl)) {
           return res.status(400).json({ error: "還有漫畫沒畫好，請先完成漫畫。" });
         }
+        // 接不了片就別先收動畫和配音的積分
+        if (!mediaToolsReady()) return res.status(503).json({ error: MEDIA_TOOLS_MISSING });
       } else if (targets.length === 0) {
         return res.status(400).json({ error: "沒有需要生成影片的場景（請先完成圖片生成）" });
       }
@@ -4399,6 +4402,7 @@ ${Array.from({ length: total }, (_, i) => `第 ${i + 1} 幕：${getNarrativeRole
       if (episode.compiledStatus === "compiling") {
         return res.status(400).json({ error: "正在剪接中，請稍候" });
       }
+      if (!mediaToolsReady()) return res.status(503).json({ error: MEDIA_TOOLS_MISSING });
 
       const scenes: any[] = JSON.parse(episode.scenes);
       if (scenes.length === 0) return res.status(400).json({ error: "沒有可剪接的場景" });
@@ -4557,6 +4561,7 @@ ${Array.from({ length: total }, (_, i) => `第 ${i + 1} 幕：${getNarrativeRole
   app.post("/api/ugc/finish", requireAuth, async (req, res) => {
     const userId = req.session.userId!;
     const parsed = ugcFinishSchema.safeParse(req.body);
+    if (!mediaToolsReady()) return res.status(503).json({ error: MEDIA_TOOLS_MISSING });
     if (!parsed.success) return res.status(400).json({ error: "完片資料不完整" });
     const body = parsed.data;
     const voice = body.voice && isDramaVoice(body.voice) ? body.voice : null;

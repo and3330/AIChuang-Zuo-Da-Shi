@@ -88,7 +88,7 @@ export async function processFinishedVideo(id: string, deps: FinishDeps): Promis
     await deps.downloadSource(row.originalImageUrl || "", path.join(dir, "src.mp4"));
     const info = await deps.probe(path.join(dir, "src.mp4"));
     const duration = info.seconds ?? 0;
-    if (duration < 1) throw new Error("source has no duration");
+    if (duration < 1) throw new Error("source has no duration (empty file, or ffprobe could not run)");
     if (duration > FINISH_MAX_SOURCE_SECONDS + 1) throw new Error(FINISH_TOO_LONG);
 
     const lines = o.subtitles ? timeSubtitleLines(splitSubtitleLines(row.prompt), duration) : [];

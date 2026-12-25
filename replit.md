@@ -207,3 +207,4 @@ The platform features a React-based frontend with shadcn/ui and Tailwind CSS for
   - 新路由：`GET /api/drama/works`、`POST projects/:id/write-episode`（背景寫腳本）、`POST episodes/:id/cast`、`POST projects/:id/portrait`（`PORTRAIT_COST` 積分）、`POST episodes/:id/scenes/:i/revise`。出圖、動畫、配音、合成沿用原路由；`animate-all` 多了 `thenFinish: true`，由伺服器接著配音與合成。
   - 退款：分鏡圖改成一格一格退；圖片沒存進 CDN 算失敗。伺服器重啟而卡住超過 45 分鐘的作品，打開時由 `releaseStalledEpisode()` 放開並退回積分（超過 7 天的只放開）。
   - 角色 A／B 的參考圖現在也接受 CDN 網址；單格重畫會帶角色庫的角色；重畫的圖用新檔名，不會看到舊圖。測試：`scripts/test-drama-simple.ts`。
+- **ffmpeg 必須在正式主機上**：`.replit` 的 `[nix] packages` 要有 `"ffmpeg"`（含 ffprobe），改完要重新發布。成片、漫劇接片、帶貨影片後製都靠它；`server/mediaTools.ts` 開機時檢查並寫進紀錄，缺少時在扣積分前回 503。

@@ -146,7 +146,7 @@ export function registerDramaSimpleRoutes(app: Express, deps: {
           }
           const script = await writeDramaScript({
             project: fresh, episodeId: episode.id, episodeNumber: number, pitch: story, count,
-            direction: direction || undefined, load: loadImage, outputNote, castNotes, styleLock: styleLock ?? undefined,
+            direction: direction || undefined, load: loadImage, outputNote, castNotes, styleLock: styleLock ?? undefined, comic: true,
           });
           const scenes = castFlagsFromLocks(applyCast(scriptToScenes(script, number), null, styleLock).scenes);
           const cast = dramaCast(scenes);
