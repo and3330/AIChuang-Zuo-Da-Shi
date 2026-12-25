@@ -7,7 +7,7 @@ import { useToast } from "@/hooks/use-toast";
 import { NavigationHeader } from "@/components/AppNav";
 import { AgentConnectionsPanel } from "@/components/AgentConnectionsPanel";
 
-// 開發者專區（/developer）：開通後可以用自己的金鑰或 MCP 直接調用模型目錄裡的圖片、影片、聲音模型。
+// 開發者 STUDIO（/developer）：開通後可以用自己的金鑰或 MCP 直接調用模型目錄裡的圖片、影片、聲音模型。
 // 沒開通：說明、條件、條款、開通按鈕。已開通：用量、金鑰、模型目錄（可換幣別）、串接範例、最近任務。
 // 後端在 server/modelRelay.ts，說明在 docs/model-relay.md。
 
@@ -108,7 +108,7 @@ function EnablePanel({ status }: { status: Status }) {
         toast({ title: message, variant: "destructive" });
         return;
       }
-      toast({ title: tr("開發者專區已開通") });
+      toast({ title: tr("開發者 STUDIO 已開通") });
       await queryClient.invalidateQueries({ queryKey: ["/api/developer/status"] });
     } finally { setBusy(false); }
   };
@@ -148,7 +148,7 @@ function EnablePanel({ status }: { status: Status }) {
         </label>
         <button onClick={enable} disabled={!accept || !req.ok || busy || status.suspended} data-testid="developer-enable"
           className="mt-4 w-full md:w-auto px-6 py-2.5 rounded-xl bg-indigo-600 text-white text-sm font-semibold disabled:opacity-40">
-          {busy ? tr("開通中...") : tr("開通開發者專區")}
+          {busy ? tr("開通中...") : tr("開通開發者 STUDIO")}
         </button>
         {!req.ok && <p className="mt-2 text-xs text-slate-500">{tr("請先完成上面的開通條件。")}</p>}
         {status.suspended && <p className="mt-2 text-xs text-red-600">{tr("這個帳號的開發者功能已被停用，請聯絡客服。")}</p>}
@@ -349,7 +349,7 @@ function QuickStart() {
 }
 
 export default function DeveloperPage() {
-  useSeo({ title: tr("開發者專區 | AI 創意工坊"), description: tr("用 API 金鑰或 MCP 直接調用圖片、影片、聲音模型，以積分計價。") });
+  useSeo({ title: tr("開發者 STUDIO | AI 創意工坊"), description: tr("用 API 金鑰或 MCP 直接調用圖片、影片、聲音模型，以積分計價。") });
   const [currency, setCurrency] = useState<Currency>(() => {
     try { const v = localStorage.getItem("developerCurrency"); return v === "twd" || v === "usd" ? v : "credits"; } catch { return "credits"; }
   });
@@ -366,7 +366,7 @@ export default function DeveloperPage() {
           <div className="relative p-5 md:p-7 flex items-end justify-between gap-4 flex-wrap">
             <div>
               <p className="text-xs text-white/70">{tr("API・MCP")}</p>
-              <h1 className="text-2xl font-bold mt-1">{tr("開發者專區")}</h1>
+              <h1 className="text-2xl font-bold mt-1">{tr("開發者 STUDIO")}</h1>
               <p className="text-sm text-white/80 mt-1.5">{tr("用一把金鑰調用幾百個圖片、影片、聲音模型，以積分計價。")}</p>
             </div>
             {status?.enabled && (
@@ -379,7 +379,7 @@ export default function DeveloperPage() {
 
         {isLoading ? <p className="text-sm text-slate-500">{tr("載入中...")}</p>
           : error || !status ? <p className="text-sm text-red-600">{(error as Error)?.message ?? tr("讀取失敗，請稍後再試。")}</p>
-          : !status.available ? <Card title={tr("暫未開放")} icon="fa-clock"><p className="text-sm text-slate-700">{tr("開發者專區目前沒有開放，請稍後再來。")}</p></Card>
+          : !status.available ? <Card title={tr("暫未開放")} icon="fa-clock"><p className="text-sm text-slate-700">{tr("開發者 STUDIO 目前沒有開放，請稍後再來。")}</p></Card>
           : !status.enabled ? <EnablePanel status={status} />
           : (
             <>

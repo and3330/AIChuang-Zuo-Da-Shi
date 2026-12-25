@@ -53,7 +53,7 @@ export function createAgentMcpDeps(opts: {
       return { status: resp.status, body };
     },
 
-    // 開發者專區（模型中轉）：一樣繞回自己的 /api/v1/relay，扣款、上限、檢查都在那裡。
+    // 開發者 STUDIO（模型中轉）：一樣繞回自己的 /api/v1/relay，扣款、上限、檢查都在那裡。
     relay: async (raw, req) => {
       const resp = await fetch(`http://127.0.0.1:${port}/api/v1/relay${req.path}`, {
         method: req.method,

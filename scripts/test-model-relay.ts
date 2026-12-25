@@ -1,4 +1,4 @@
-// 模型中轉站（開發者專區）測試：npx tsx scripts/test-model-relay.ts
+// 模型中轉站（開發者 STUDIO）測試：npx tsx scripts/test-model-relay.ts
 // 用記憶體假資料庫與假的上游跑真的 express 路由。不連 AtlasCloud、不花錢。
 import assert from "node:assert/strict";
 import express from "express";
@@ -557,7 +557,7 @@ await test("MCP 工具：繞回同一組端點", async () => {
   assert.equal(again.id, g.id);
   const res: any = await callTool(deps, ctx, "relay_get_result", { job_id: g.id });
   assert.equal(res.id, g.id);
-  await assert.rejects(callTool(deps, { token: "ptk_newbie", tokenId: "t2", userId: "newbie" }, "relay_list_models", {}), (e: any) => e.code === "relay_not_enabled" && /開發者專區/.test(e.message));
+  await assert.rejects(callTool(deps, { token: "ptk_newbie", tokenId: "t2", userId: "newbie" }, "relay_list_models", {}), (e: any) => e.code === "relay_not_enabled" && /開發者 STUDIO/.test(e.message));
 });
 
 server.close();

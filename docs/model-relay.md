@@ -1,8 +1,8 @@
-# 模型中轉站（開發者專區）方案
+# 模型中轉站（開發者 STUDIO）方案
 
 2026-12-23 整理，2026-12-24 做完程式。分支 `feat/model-relay`，尚未提交、未推送、未部署。
 
-**老闆 2026-12-23 決定：不先問 Atlas，直接做；放在「開發者專區」，要開通才能用。** 第二節查到的政策風險仍然存在，沒有因為做了而消失。
+**老闆 2026-12-23 決定：不先問 Atlas，直接做；放在「開發者 STUDIO」，要開通才能用。** 第二節查到的政策風險仍然存在，沒有因為做了而消失。
 
 ## 一、先講結論
 
@@ -63,7 +63,7 @@
 
 ### 開通
 
-- 入口：`/developer`「開發者專區」，放在「我的」選單。
+- 入口：`/developer`「開發者 STUDIO」，放在「我的」選單。
 - 預設要同時符合三個條件才能開通：信箱已認證（或 Google 登入）、已是正式會員或訂閱中、勾選同意開發者條款。
 - 管理員可以停用個別帳號。全站另有總開關：程式上線後預設開啟（老闆已決定直接做），設 `MODEL_RELAY=off` 就整個關掉。被停用的帳號不能自己重新開通。嵌入模式（客戶小鎮）的工作階段不能開通。
 
@@ -105,7 +105,7 @@
 
 ### MCP 工具（加在現有的 `/api/mcp`）
 
-`relay_list_models`、`relay_get_model`、`relay_quote`、`relay_generate`（必帶 `max_credits`）、`relay_get_result`。沒開通的帳號呼叫時，會回覆請先到開發者專區開通。
+`relay_list_models`、`relay_get_model`、`relay_quote`、`relay_generate`（必帶 `max_credits`）、`relay_get_result`。沒開通的帳號呼叫時，會回覆請先到開發者 STUDIO 開通。
 
 ### 不開放的模型
 
@@ -170,7 +170,7 @@
 ### 建議
 
 - **一般開發者 1.4 倍，大量使用者 1.3 倍**（近 30 天中轉站消費滿 5,000 積分自動適用）。最差情況仍有 7% 毛利。
-- 如果老闆希望對外說「只加兩成」，要另外規定中轉站消費不適用儲值加贈（例如開發者專區用另一種不加贈的儲值），這要多做一套儲值，建議第二階段再談。
+- 如果老闆希望對外說「只加兩成」，要另外規定中轉站消費不適用儲值加贈（例如開發者 STUDIO 用另一種不加贈的儲值），這要多做一套儲值，建議第二階段再談。
 - 程式裡倍數是設定值，隨時可調，不用改程式。
 
 ## 六、風險
@@ -190,7 +190,7 @@
 已決定（老闆 2026-12-23）：
 
 1. 不先問 Atlas，直接做。
-2. 放在開發者專區，要開通才能用。
+2. 放在開發者 STUDIO，要開通才能用。
 
 老闆沒有指定、先照建議值做的（都是設定值，改了不用動程式）：
 
@@ -235,7 +235,7 @@
 - `server/modelRelay.ts`、`server/modelRelayStore.ts`：目錄同步與快取、參數檢查、報價、扣款、送出、背景輪詢、轉存到本站 CDN、結算與退款、開通、後台端點。
 - `server/routes.ts` 接上路由；`server/costs.ts` 把上游成本記進後台「成本」帳。
 - `server/agentMcp.ts`、`server/agentMcpStore.ts`：MCP 多五個工具 `relay_list_models`、`relay_get_model`、`relay_quote`、`relay_generate`、`relay_get_result`。
-- `client/src/pages/developer.tsx`：開發者專區頁面（開通、用量、模型目錄、幣別切換、串接範例、金鑰）。導覽在「我的」選單。英文翻譯已補。
+- `client/src/pages/developer.tsx`：開發者 STUDIO 頁面（開通、用量、模型目錄、幣別切換、串接範例、金鑰）。導覽在「我的」選單。英文翻譯已補。
 - `scripts/test-model-relay.ts`：24 項測試（`npx tsx scripts/test-model-relay.ts`），用假資料，不連 Atlas、不花錢。
 
 端點：

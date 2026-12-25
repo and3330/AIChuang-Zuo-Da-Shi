@@ -53,7 +53,7 @@ export type AgentMcpDeps = {
   resourceMetadataUrl?(req: Request): string;
   /** Calls /api/v1/partner{path} with this token. */
   partner(rawToken: string, req: { method: "GET" | "POST"; path: string; body?: unknown; idempotencyKey?: string }): Promise<{ status: number; body: any }>;
-  /** Calls /api/v1/relay{path}（開發者專區／模型中轉）with this token. 沒接就不提供 relay_* 工具。 */
+  /** Calls /api/v1/relay{path}（開發者 STUDIO／模型中轉）with this token. 沒接就不提供 relay_* 工具。 */
   relay?(rawToken: string, req: { method: "GET" | "POST"; path: string; body?: unknown; idempotencyKey?: string }): Promise<{ status: number; body: any }>;
   listCharacters(userId: string): Promise<McpCharacter[]>;
   listScenes(userId: string): Promise<McpScene[]>;
@@ -324,12 +324,12 @@ const BASE_MCP_TOOLS = [
 
 export const MCP_TOOLS = [...BASE_MCP_TOOLS, ...STUDIO_TOOLS];
 
-/** 開發者專區（模型中轉）：直接調用模型目錄裡的模型。帳號要先在網站「開發者專區」開通。 */
+/** 開發者 STUDIO（模型中轉）：直接調用模型目錄裡的模型。帳號要先在網站「開發者 STUDIO」開通。 */
 export const RELAY_TOOLS = [
   {
     name: "relay_list_models",
-    title: "開發者專區：列出模型",
-    description: "列出可直接調用的圖片、影片、聲音模型與參考價（不扣積分）。帳號需先在網站的「開發者專區」開通。",
+    title: "開發者 STUDIO：列出模型",
+    description: "列出可直接調用的圖片、影片、聲音模型與參考價（不扣積分）。帳號需先在網站的「開發者 STUDIO」開通。",
     inputSchema: {
       type: "object",
       properties: {
@@ -344,7 +344,7 @@ export const RELAY_TOOLS = [
   },
   {
     name: "relay_get_model",
-    title: "開發者專區：模型參數",
+    title: "開發者 STUDIO：模型參數",
     description: "看一個模型的參數（名稱、型別、必填、可選值、預設）與參考價（不扣積分）。",
     inputSchema: {
       type: "object",
@@ -356,7 +356,7 @@ export const RELAY_TOOLS = [
   },
   {
     name: "relay_quote",
-    title: "開發者專區：報價",
+    title: "開發者 STUDIO：報價",
     description: "用實際的參數算這次生成要多少積分（不扣積分、不生成）。價格以積分、台幣、美金三種顯示。",
     inputSchema: {
       type: "object",
@@ -371,7 +371,7 @@ export const RELAY_TOOLS = [
   },
   {
     name: "relay_generate",
-    title: "開發者專區：生成",
+    title: "開發者 STUDIO：生成",
     description: "調用模型生成，會扣積分；失敗全額退回。回傳任務 id，之後用 relay_get_result 取結果。",
     inputSchema: {
       type: "object",
@@ -387,7 +387,7 @@ export const RELAY_TOOLS = [
   },
   {
     name: "relay_get_result",
-    title: "開發者專區：取結果",
+    title: "開發者 STUDIO：取結果",
     description: "查 relay_generate 的任務狀態；成功時回傳成品網址與實際扣的積分。",
     inputSchema: {
       type: "object",
@@ -414,7 +414,7 @@ const SERVER_INSTRUCTIONS = `AI 創意工坊的生成工具。一般流程：
 4. 每 10–20 秒 get_job，直到 status 為 succeeded（或 failed），拿到圖片網址。
 5. write_post 寫文案，再用你自己的社群工具發文。
 規則：不生成成人或性暗示內容；不生成未成年人；真人樣貌只能用已取得同意的角色。
-relay_* 工具是開發者專區：直接調用模型目錄裡的模型（relay_list_models → relay_get_model → relay_quote → relay_generate → relay_get_result），帳號要先在網站的「開發者專區」開通。`;
+relay_* 工具是開發者 STUDIO：直接調用模型目錄裡的模型（relay_list_models → relay_get_model → relay_quote → relay_generate → relay_get_result），帳號要先在網站的「開發者 STUDIO」開通。`;
 
 /* ───────────────────────── tools ───────────────────────── */
 
@@ -515,7 +515,7 @@ const relayGenerateInput = z.object({
 const relayResultInput = z.object({ job_id: z.string().regex(/^[0-9a-fA-F-]{8,64}$/) }).strict();
 
 async function callRelayTool(deps: AgentMcpDeps, ctx: Ctx, name: string, args: unknown): Promise<unknown> {
-  if (!deps.relay) throw new McpToolError("unavailable", "這個伺服器沒有開放開發者專區工具。");
+  if (!deps.relay) throw new McpToolError("unavailable", "這個伺服器沒有開放開發者 STUDIO 工具。");
   const send = async (req: Parameters<NonNullable<AgentMcpDeps["relay"]>>[1]) => {
     const r = await deps.relay!(ctx.token, req);
     if (r.status >= 400) {

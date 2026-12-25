@@ -1,7 +1,7 @@
 /**
- * 模型中轉站（開發者專區）— /api/v1/relay/*、/api/developer/*、/api/admin/relay
+ * 模型中轉站（開發者 STUDIO）— /api/v1/relay/*、/api/developer/*、/api/admin/relay
  *
- * 讓開通了開發者專區的帳號，用本站的金鑰（ptk_…，和對外 API、MCP 同一把）查詢並調用
+ * 讓開通了開發者 STUDIO 的帳號，用本站的金鑰（ptk_…，和對外 API、MCP 同一把）查詢並調用
  * AtlasCloud 上的圖片、影片、聲音模型。說明與查證見 docs/model-relay.md。
  *
  * 這個模組必須守住的規則：
@@ -16,13 +16,13 @@
  * 需要的東西都由 RelayDeps 注入，scripts/test-model-relay.ts 用記憶體假資料測。
  */
 
-import type { Express, Request, Response, NextFunction } from "express";
+import express, { type Express, type Request, type Response, type NextFunction } from "express";
 import { createHash } from "crypto";
 import type { RelayAccount, RelayJob, RelayModelOverride } from "@shared/schema";
 import { containsNsfw } from "@shared/safety";
 import {
   MILLI, RELAY_DEFAULTS, RELAY_EXCLUSION_LABEL, RELAY_TERMS, RELAY_TERMS_VERSION,
-  relayExclusion, relayKind, relayMoney, relayPriceMilli, type RelayExclusion, type RelayKind,
+  relayExclusion, relayFeatures, relayKind, relayMoney, relayPriceMilli, relayVendor, type RelayExclusion, type RelayKind,
 } from "@shared/modelRelay";
 
 /* ───────────────────────── settings ───────────────────────── */
@@ -86,6 +86,8 @@ export type CatalogModel = {
   /** 目錄上的基本單價（美金）；實際價格以報價為準。 */
   baseUsd: number | null;
   unit: string | null;
+  /** 封面圖（上游目錄的公開圖片）。 */
+  coverUrl?: string | null;
 };
 
 export type UpstreamCheck =
@@ -159,6 +161,8 @@ export type RelayDeps = {
   /** 把上游成品轉存到本站 CDN，回傳 CDN 網址。 */
   rehost(sourceUrl: string, remotePath: string): Promise<string>;
   storageReady(): boolean;
+  /** 網頁試用時上傳的參考圖：檢查、去掉拍攝資訊後存到本站 CDN。沒接就不開放上傳。 */
+  storeImage?(userId: string, image: Buffer): Promise<{ url: string }>;
   /** 記一筆上游成本（後台「成本」分頁），失敗不影響任務。 */
   recordCost?(entry: { model: string; kind: RelayKind; usd: number }): void;
   requireAuth: (req: Request, res: Response, next: NextFunction) => void;
@@ -383,9 +387,9 @@ export function createRelayService(deps: RelayDeps) {
   }
 
   async function activeAccount(userId: string): Promise<RelayAccount> {
-    if (!settings.enabled) throw new RelayError(503, "relay_unavailable", "開發者專區目前沒有開放。");
+    if (!settings.enabled) throw new RelayError(503, "relay_unavailable", "開發者 STUDIO 目前沒有開放。");
     const acc = await store.getAccount(userId);
-    if (!acc) throw new RelayError(403, "relay_not_enabled", "這個帳號還沒開通開發者專區。請登入網站，到「開發者專區」按開通。");
+    if (!acc) throw new RelayError(403, "relay_not_enabled", "這個帳號還沒開通開發者 STUDIO。請登入網站，到「開發者 STUDIO」按開通。");
     if (acc.suspendedAt) throw new RelayError(403, "relay_suspended", "這個帳號的開發者功能已被停用，請聯絡客服。");
     return acc;
   }
@@ -410,6 +414,22 @@ export function createRelayService(deps: RelayDeps) {
       // 目錄上的基本單價，只當參考；實際價格請用報價。
       from_price: m.baseUsd && m.baseUsd > 0 ? relayMoney(relayPriceMilli(m.baseUsd, { ...moneyOpts, markup }), moneyOpts) : null,
       price_unit: m.unit,
+    };
+  }
+
+  /** 模型市集：所有開放的模型一次給，分類、搜尋、排序在瀏覽器做。順序照上游目錄（主打的在前）。 */
+  async function browse(userId: string) {
+    const { markup } = await markupFor(await store.getAccount(userId), userId);
+    return {
+      models: (await openModels()).map(m => {
+        const tags = m.tags.map(t => t.toUpperCase());
+        return {
+          id: m.id, name: m.name, type: relayKind(m.type), vendor: relayVendor(m.vendor, m.id), features: relayFeatures(m),
+          description: m.description.length > 180 ? `${m.description.slice(0, 180)}…` : m.description,
+          cover: m.coverUrl ?? null, hot: tags.includes("HOT"),
+          from_price: modelView(m, markup).from_price, price_unit: m.unit,
+        };
+      }),
     };
   }
 
@@ -453,7 +473,7 @@ export function createRelayService(deps: RelayDeps) {
   async function getModel(userId: string, id: string) {
     const m = await findModel(id);
     const { markup } = await markupFor(await store.getAccount(userId), userId);
-    return { ...modelView(m, markup), params: await paramsFor(m) };
+    return { ...modelView(m, markup), vendor_name: relayVendor(m.vendor, m.id), features: relayFeatures(m), cover: m.coverUrl ?? null, params: await paramsFor(m) };
   }
 
   /** 檢查參數與內容，向上游報價，換成要扣的毫積分。不扣款。 */
@@ -462,7 +482,7 @@ export function createRelayService(deps: RelayDeps) {
     const kind = relayKind(m.type)!;
     const input = validateInput(await paramsFor(m), rawInput ?? {});
     if (containsNsfw(allText(input))) {
-      throw new RelayError(400, "content_not_allowed", "內容包含成人或性暗示字詞，開發者專區不提供這類生成。");
+      throw new RelayError(400, "content_not_allowed", "內容包含成人或性暗示字詞，開發者 STUDIO 不提供這類生成。");
     }
     const payload = { ...input, model: m.id };
     let quoted: { usd: number; estimated: boolean };
@@ -544,7 +564,7 @@ export function createRelayService(deps: RelayDeps) {
       throw e;
     }
     try {
-      await store.charge(caller.userId, need, `開發者專區 ${p.model.id}，${credits(need)} 積分`);
+      await store.charge(caller.userId, need, `開發者 STUDIO ${p.model.id}，${credits(need)} 積分`);
     } catch (e) {
       await store.deleteJob(job.id);
       if (e instanceof RelayInsufficient) throw new RelayError(402, "insufficient_credits", `積分不足：這次需要 ${credits(need)} 積分。`);
@@ -572,8 +592,8 @@ export function createRelayService(deps: RelayDeps) {
     const won = await store.finishJob(job.id, { ...patch, refundedMilli: job.refundedMilli + refund, finishedAt: new Date(now()) });
     if (won && refund > 0) {
       await store.refund(job.userId, refund, patch.status === "failed"
-        ? `開發者專區任務失敗退還 ${Number((refund / MILLI).toFixed(3))} 積分`
-        : `開發者專區結算退還 ${Number((refund / MILLI).toFixed(3))} 積分`);
+        ? `開發者 STUDIO 任務失敗退還 ${Number((refund / MILLI).toFixed(3))} 積分`
+        : `開發者 STUDIO 結算退還 ${Number((refund / MILLI).toFixed(3))} 積分`);
     }
     return won;
   }
@@ -692,13 +712,13 @@ export function createRelayService(deps: RelayDeps) {
   }
 
   async function enable(userId: string, accepted: boolean) {
-    if (!settings.enabled) throw new RelayError(503, "relay_unavailable", "開發者專區目前沒有開放。");
+    if (!settings.enabled) throw new RelayError(503, "relay_unavailable", "開發者 STUDIO 目前沒有開放。");
     const user = await deps.getUser(userId);
     if (!user) throw new RelayError(401, "unauthorized", "請先登入。");
-    if (!accepted) throw new RelayError(400, "terms_required", "請先勾選同意開發者專區使用條款。");
+    if (!accepted) throw new RelayError(400, "terms_required", "請先勾選同意開發者 STUDIO 使用條款。");
     const req = requirements(user);
     if (!req.verified && !user.isAdmin) throw new RelayError(403, "verification_required", "請先到帳戶設定完成 Email 認證。");
-    if (!req.ok) throw new RelayError(403, "membership_required", "開發者專區限正式會員開通，請先到會員商城加入會員。");
+    if (!req.ok) throw new RelayError(403, "membership_required", "開發者 STUDIO 限正式會員開通，請先到會員商城加入會員。");
     const existing = await store.getAccount(userId);
     if (existing?.suspendedAt) throw new RelayError(403, "relay_suspended", "這個帳號的開發者功能已被停用，請聯絡客服。");
     await store.enableAccount(userId, RELAY_TERMS_VERSION);
@@ -744,7 +764,7 @@ export function createRelayService(deps: RelayDeps) {
     overrideCache = null;
   }
 
-  return { settings, listModels, getModel, quote, generate, getJob, usage, status, enable, tick, activeAccount, adminOverview, adminSearchModels, adminSetOverride, refreshCatalog: () => { cache = null; return catalog(); } };
+  return { settings, browse, listModels, getModel, quote, generate, getJob, usage, status, enable, tick, activeAccount, adminOverview, adminSearchModels, adminSetOverride, refreshCatalog: () => { cache = null; return catalog(); } };
 }
 
 export type RelayService = ReturnType<typeof createRelayService>;
@@ -845,7 +865,7 @@ export function registerRelayRoutes(app: Express, deps: RelayDeps): RelayService
     res.json(await service.usage(req.relayCaller!.userId));
   }));
 
-  /* ── 網站（登入後）的開發者專區頁面 ── */
+  /* ── 網站（登入後）的開發者 STUDIO 頁面 ── */
   const uid = (req: Request) => (req.session as any).userId as string;
   const noEmbed = (req: Request) => {
     if ((req.session as any).embed) throw new RelayError(403, "embed_not_allowed", "這個功能在嵌入模式中無法使用。");
@@ -859,10 +879,50 @@ export function registerRelayRoutes(app: Express, deps: RelayDeps): RelayService
     res.json(await service.enable(uid(req), req.body?.accept === true));
   }));
   app.get("/api/developer/models", deps.requireAuth, wrap(async (req, res) => {
-    if (!deps.settings.enabled) throw new RelayError(503, "relay_unavailable", "開發者專區目前沒有開放。");
+    if (!deps.settings.enabled) throw new RelayError(503, "relay_unavailable", "開發者 STUDIO 目前沒有開放。");
     const id = str(req.query.id);
     if (id) return res.json(await service.getModel(uid(req), readModel(id)));
     res.json(await service.listModels(uid(req), { type: str(req.query.type), query: str(req.query.q), limit: int(req.query.limit), offset: int(req.query.offset) }));
+  }));
+  app.get("/api/developer/catalog", deps.requireAuth, wrap(async (req, res) => {
+    if (!deps.settings.enabled) throw new RelayError(503, "relay_unavailable", "開發者 STUDIO 目前沒有開放。");
+    res.setHeader("Cache-Control", "private, max-age=300");
+    res.json(await service.browse(uid(req)));
+  }));
+
+  /* 網頁上直接試用：和金鑰端點走同一套報價、上限、扣退款。 */
+  const siteCaller = async (req: Request): Promise<RelayCaller> => {
+    noEmbed(req);
+    const userId = uid(req);
+    const wait = (req.method === "GET" ? reads : writes).take(userId, req.method === "GET" ? deps.settings.readsPerMinute : deps.settings.writesPerMinute, now());
+    if (wait > 0) throw new RelayError(429, "rate_limited", "請求過於頻繁，請稍後再試。", { "Retry-After": String(wait) });
+    await service.activeAccount(userId);
+    return { userId, tokenId: null };
+  };
+  app.post("/api/developer/quote", deps.requireAuth, wrap(async (req, res) => {
+    const caller = await siteCaller(req);
+    res.json(await service.quote(caller.userId, readModel(req.body?.model), req.body?.input));
+  }));
+  app.post("/api/developer/generations", deps.requireAuth, wrap(async (req, res) => {
+    const caller = await siteCaller(req);
+    // 網頁一定要帶這兩個：連點不會重複扣款、扣的不會比畫面上顯示的多。
+    const idempotencyKey = readIdempotencyKey(req, req.body?.request_id);
+    const maxCredits = readMaxCredits(req.body?.max_credits);
+    if (!idempotencyKey || maxCredits === null) throw new RelayError(400, "invalid_request", "請求內容有誤：request_id 與 max_credits 必填。");
+    res.status(202).json(await service.generate(caller, { model: readModel(req.body?.model), input: req.body?.input, maxCredits, idempotencyKey }));
+  }));
+  app.get("/api/developer/generations/:id", deps.requireAuth, wrap(async (req, res) => {
+    res.setHeader("Cache-Control", "no-store");
+    const caller = await siteCaller(req);
+    res.json(await service.getJob(caller.userId, req.params.id));
+  }));
+  const rawImage = express.raw({ type: ["image/jpeg", "image/png", "image/webp"], limit: "10mb" });
+  app.post("/api/developer/uploads", deps.requireAuth, wrap(async (req, res) => {
+    const caller = await siteCaller(req);
+    if (!deps.storeImage || !deps.storageReady()) throw new RelayError(503, "storage_unavailable", "儲存服務尚未就緒，暫時無法上傳。");
+    await new Promise<void>((resolve, reject) => rawImage(req, res, (e?: unknown) => (e ? reject(new RelayError(413, "file_too_large", "圖片太大：單檔上限 10 MB。")) : resolve())));
+    if (!Buffer.isBuffer(req.body) || req.body.length === 0) throw new RelayError(415, "unsupported_file_type", "只接受 JPG、PNG、WEBP 圖片。");
+    res.status(201).json({ url: (await deps.storeImage(caller.userId, req.body)).url });
   }));
   app.get("/api/developer/usage", deps.requireAuth, wrap(async (req, res) => {
     res.setHeader("Cache-Control", "no-store");
@@ -892,7 +952,7 @@ export function registerRelayRoutes(app: Express, deps: RelayDeps): RelayService
     if (b.dailyCapCredits === null || (Number.isInteger(b.dailyCapCredits) && b.dailyCapCredits >= 1 && b.dailyCapCredits <= 1_000_000)) patch.dailyCapCredits = b.dailyCapCredits;
     else if (b.dailyCapCredits !== undefined) throw new RelayError(400, "invalid_request", "每日上限要是 1 到 1,000,000 的整數。");
     const updated = await deps.store.updateAccount(req.params.userId, patch);
-    if (!updated) throw new RelayError(404, "not_found", "這個帳號還沒開通開發者專區。");
+    if (!updated) throw new RelayError(404, "not_found", "這個帳號還沒開通開發者 STUDIO。");
     res.json({ success: true });
   }));
 
@@ -971,6 +1031,7 @@ export function createAtlasUpstream(env: Record<string, string | undefined> = pr
           schemaUrl: typeof m.schema === "string" && m.schema.startsWith("https://static.atlascloud.ai/") ? m.schema : null,
           baseUsd: Number.isFinite(base) && base > 0 ? base : null,
           unit: typeof m.price?.actual?.unit === "string" ? m.price.actual.unit : null,
+          coverUrl: typeof m.coverUrl === "string" && m.coverUrl.startsWith("https://static.atlascloud.ai/") ? m.coverUrl : null,
         });
       }
       return models;
