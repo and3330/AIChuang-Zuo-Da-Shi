@@ -44,7 +44,7 @@ export function makeImageLoader(objectStorage: ObjectStorageService): ImageLoade
 
 const parseScenes = (ep: { scenes: string | null }): any[] => { try { return JSON.parse(ep.scenes || "[]"); } catch { return []; } };
 
-async function askSeed(text: string, images: string[] = [], maxTokens = 4000): Promise<string> {
+export async function askSeed(text: string, images: string[] = [], maxTokens = 4000): Promise<string> {
   const content: any[] = [
     ...images.map(data => {
       const m = data.match(/^data:([^;]+);base64,(.*)$/);
@@ -101,6 +101,8 @@ export async function writeDramaScript(input: {
   genre?: string; direction?: string; load: ImageLoader; outputNote?: string;
   castNotes?: { aNotes?: string; bNotes?: string };
   longTakes?: boolean;
+  /** 使用者選好的畫風：G1 照抄這一段。 */
+  styleLock?: string;
 }): Promise<DramaScript> {
   const { project } = input;
   const before = await otherEpisodes(project.id, input.episodeId, input.episodeNumber);
@@ -112,7 +114,7 @@ export async function writeDramaScript(input: {
   const charB = project.characterBName?.trim() || "角色B";
   const prompt = dramaScriptPrompt({
     pitch: input.pitch, genre: input.genre?.trim() || project.genre?.trim() || "短劇", charA, charB, count: input.count,
-    seriesAssets, cast, storySoFar: storySoFarOf(before), direction: input.direction, longTakes: input.longTakes,
+    seriesAssets, cast, storySoFar: storySoFarOf(before), direction: input.direction, longTakes: input.longTakes, styleLock: input.styleLock,
   });
   // 一次重試：模型偶爾回傳壞掉的 JSON
   for (let attempt = 0; attempt < 2; attempt++) {

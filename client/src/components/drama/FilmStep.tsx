@@ -1,0 +1,101 @@
+import { tr, trServer } from "@/lib/i18n";
+import { useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
+import { apiRequest } from "@/lib/queryClient";
+import { dramaSceneSeconds, dramaVideoCost } from "@shared/dramaMotion";
+import { filmQuote, sceneImage, sceneVideo, trialScene } from "@shared/dramaSimple";
+import { Card, errorText, ErrorNote, MainButton, SoftButton, Working, type StepProps } from "./shared";
+
+// 第四步「出影片」：先讓一格動起來，喜歡再做整集。
+// 整集由伺服器一路做完（動畫 → 配音 → 接片加字幕），關掉頁面也不會停。
+
+export function FilmStep({ episode, scenes, refresh, go }: StepProps) {
+  const queryClient = useQueryClient();
+  const [busy, setBusy] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  const trial = trialScene(scenes);
+  const trialClip = sceneVideo(scenes[trial]);
+  const trialCost = dramaVideoCost(dramaSceneSeconds(scenes[trial]), "720p");
+  const quote = filmQuote(scenes);
+  const clips = scenes.length - quote.clips;
+  const batch = !!episode.animateAllInProgress;
+  const joining = episode.compiledStatus === "compiling";
+  const oneRunning = !batch && scenes.some(s => s.videoStatus === "generating");
+  const failed = scenes.map((s, i) => (s.videoStatus === "failed" ? { n: i + 1, why: s.videoError } : null)).filter((x): x is { n: number; why: string | undefined } => !!x);
+  const finished = quote.clips === 0 && episode.compiledStatus === "completed" && !!episode.compiledVideoUrl;
+
+  async function run(key: string, work: () => Promise<unknown>) {
+    setError(null); setBusy(key);
+    try { await work(); } catch (e) { setError(errorText(e)); }
+    finally {
+      await refresh().catch(() => undefined);
+      queryClient.invalidateQueries({ queryKey: ["/api/auth/me"] });
+      setBusy(null);
+    }
+  }
+  const tryOne = () => run("trial", () => apiRequest("POST", `/api/drama/episodes/${episode.id}/animate-scene/${trial}`, { resolution: "720p", generateAudio: true }));
+  const finish = () => run("finish", () => apiRequest("POST", `/api/drama/episodes/${episode.id}/animate-all`, { resolution: "720p", generateAudio: true, thenFinish: true }));
+
+  if (scenes.some(s => s.imageStatus !== "completed")) {
+    return <Card title={tr("漫畫還沒畫完")} hint={tr("先把漫畫畫好，才能做成影片。")}><MainButton onClick={() => go("comic")}>{tr("回去看漫畫")}</MainButton></Card>;
+  }
+
+  if (batch || joining) {
+    const title = joining ? tr("最後一步：接成一支影片、加上字幕") : quote.clips > 0 ? tr("正在讓漫畫動起來，做好 {0}／{1} 格", { 0: clips, 1: scenes.length }) : tr("正在配音");
+    return (
+      <div className="space-y-4">
+        <Working title={title} done={clips} total={scenes.length + 1} />
+        {batch && quote.clips > 1 && (episode.animateAllCancelRequested
+          ? <p className="text-base text-slate-600 text-center">{tr("做完手上這一格就停，沒做的會退積分。")}</p>
+          : <SoftButton onClick={() => void run("stop", () => apiRequest("POST", `/api/drama/episodes/${episode.id}/cancel-animate-all`, {}))} busy={busy === "stop"} disabled={!!busy} testId="drama-stop">{tr("先停下來（沒做的退積分）")}</SoftButton>)}
+      </div>
+    );
+  }
+
+  if (finished) {
+    return (
+      <div className="space-y-4" data-testid="drama-done">
+        <h2 className="text-2xl font-extrabold text-slate-900 text-center">{tr("你的漫劇完成了！")}</h2>
+        <video src={episode.compiledVideoUrl!} poster={sceneImage(scenes[0]) ?? undefined} controls playsInline className="block max-w-full max-h-[56dvh] mx-auto rounded-3xl bg-black shadow-lg" />
+        <a href={episode.compiledVideoUrl!} download target="_blank" rel="noreferrer" className="w-full min-h-[60px] rounded-2xl text-lg font-extrabold flex items-center justify-center gap-2 bg-indigo-600 text-white" data-testid="drama-download"><i className="fas fa-download" aria-hidden />{tr("下載影片")}</a>
+        <SoftButton onClick={() => go("comic")}>{tr("想改哪一格，回去看漫畫")}</SoftButton>
+      </div>
+    );
+  }
+
+  const rest = quote.clips > 0
+    ? tr("包含 {0} 格動畫（{1} 秒）、{2} 句配音，字幕和接片免費。整集約 {3} 秒。", { 0: quote.clips, 1: quote.seconds, 2: quote.lines, 3: quote.totalSeconds })
+    : tr("動畫都做好了，剩下 {0} 句配音，字幕和接片免費。", { 0: quote.lines });
+
+  return (
+    <div className="space-y-4">
+      {quote.clips > 0 && (
+        <Card title={trialClip ? tr("喜歡這個效果嗎？") : tr("先試一格")} hint={trialClip ? undefined : tr("先看第 {0} 格動起來的樣子，喜歡再做整集。", { 0: trial + 1 })}>
+          <div className="max-w-[260px] mx-auto">
+            {trialClip
+              ? <video key={trialClip} src={trialClip} poster={sceneImage(scenes[trial]) ?? undefined} controls playsInline className="w-full rounded-2xl bg-black" data-testid="drama-trial-video" />
+              : <img src={sceneImage(scenes[trial]) ?? ""} alt="" className="w-full rounded-2xl" />}
+          </div>
+          {trialClip && !oneRunning && <div className="mt-3"><SoftButton onClick={() => void tryOne()} busy={busy === "trial"} disabled={!!busy} testId="drama-trial-again">{tr("不喜歡，再試一次（{0} 積分）", { 0: trialCost })}</SoftButton></div>}
+        </Card>
+      )}
+
+      {oneRunning && <Working title={tr("正在讓這一格動起來，約 2 到 5 分鐘")} />}
+      {!oneRunning && failed.length > 0 && <ErrorNote text={`${tr("第 {0} 格沒做成功，積分已退回。", { 0: failed.map(f => f.n).join("、") })}${failed[0].why ? ` ${trServer(failed[0].why)}` : ""}`} />}
+      {!oneRunning && episode.compiledStatus === "failed" && <ErrorNote text={tr("影片沒有接成功，再按一次就會重接，做好的格子不用再付積分。")} />}
+      <ErrorNote text={error} />
+
+      {!oneRunning && !trialClip && quote.clips > 0 && <MainButton onClick={() => void tryOne()} busy={busy === "trial"} disabled={!!busy} cost={trialCost} testId="drama-trial">{tr("試一格")}</MainButton>}
+      {!oneRunning && (trialClip || quote.clips === 0
+        ? <div className="space-y-2">
+            <MainButton onClick={() => void finish()} busy={busy === "finish"} disabled={!!busy} cost={quote.credits} testId="drama-finish">{quote.credits ? tr("做完整集") : tr("接成影片（免費）")}</MainButton>
+            <p className="text-base text-slate-600 text-center">{rest}</p>
+          </div>
+        : <div className="space-y-2">
+            <SoftButton onClick={() => void finish()} busy={busy === "finish"} disabled={!!busy} testId="drama-finish-now">{tr("不用試，直接做整集（{0} 積分）", { 0: quote.credits })}</SoftButton>
+            <p className="text-base text-slate-600 text-center">{rest}</p>
+          </div>)}
+    </div>
+  );
+}
