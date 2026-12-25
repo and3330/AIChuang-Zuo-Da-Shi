@@ -30,7 +30,7 @@ import { ugcFinishCost } from "@shared/ugcFinish";
 import { registerPhotosetRoutes, createPhotosetPlanner } from "./photoset";
 import { registerEnhanceRoutes } from "./enhancePrompt";
 import { registerAvatarScriptRoutes } from "./avatarScript";
-import { registerPartnerRoutes, partnerEmbedGuard, hashPartnerToken } from "./partnerApi";
+import { registerPartnerRoutes, partnerEmbedGuard, hashPartnerToken, sniffImageFormat, PartnerUploadError } from "./partnerApi";
 import { registerFinishedVideoRoutes } from "./finishedVideo";
 import { FINISH_VIDEO_TYPE } from "@shared/finishedVideo";
 import { registerAgentMcp } from "./agentMcp";
@@ -40,7 +40,7 @@ import { registerAssetLibraryRoutes } from "./assetLibrary";
 import { registerVaultRoutes } from "./vault";
 import { registerShowcaseRoutes } from "./showcase";
 import { registerCostRoutes, recordProviderUsage, recordRelayCost } from "./costs";
-import { registerRelayRoutes, relaySettings, createAtlasUpstream } from "./modelRelay";
+import { registerRelayRoutes, relaySettings, createAtlasUpstream, RelayError } from "./modelRelay";
 import { relayStore } from "./modelRelayStore";
 import { registerSubscriptionRoutes } from "./subscriptions";
 import { registerOAuth, resourceMetadataUrl } from "./oauth";
@@ -5253,7 +5253,7 @@ ${Array.from({ length: total }, (_, i) => `第 ${i + 1} 幕：${getNarrativeRole
   registerOAuth(app, { store: oauthStore, getUser: (id) => storage.getUser(id), requireAuth });
   registerAgentMcp(app, { ...createAgentMcpDeps({ cdnUrl: fixBunnyCdnUrl, isCdnUrl: (url) => bunnyStorage.isOwnCdnUrl(url), ingestImage: createPartnerImageIngestor(bunnyStorage, fixBunnyCdnUrl) }), resourceMetadataUrl });
 
-  // ─── 模型中轉站／開發者專區（/api/v1/relay/*、/api/developer/*）──────────
+  // ─── 模型中轉站／開發者 STUDIO（/api/v1/relay/*、/api/developer/*）──────────
   // 同一把 ptk_ 金鑰；開通、報價、扣退款見 server/modelRelay.ts 與 docs/model-relay.md。
   registerRelayRoutes(app, {
     store: relayStore,
@@ -5266,6 +5266,16 @@ ${Array.from({ length: total }, (_, i) => `第 ${i + 1} 幕：${getNarrativeRole
     getUser: (id) => storage.getUser(id),
     rehost: async (sourceUrl, remotePath) => fixBunnyCdnUrl(await bunnyStorage.uploadFromUrl(sourceUrl, remotePath)) as string,
     storageReady: () => bunnyStorage.isConfigured(),
+    storeImage: async (userId, image) => {
+      const format = sniffImageFormat(image);
+      if (!format) throw new RelayError(415, "unsupported_file_type", "只接受 JPG、PNG、WEBP 圖片。");
+      try {
+        return await createPartnerUploadStore(bunnyStorage, fixBunnyCdnUrl)({ buffer: image, format, folder: `relay/u/${userId}/inputs` });
+      } catch (e) {
+        if (e instanceof PartnerUploadError) throw new RelayError(e.status, e.code, e.message);
+        throw e;
+      }
+    },
     recordCost: recordRelayCost,
     requireAuth,
     requireAdmin,

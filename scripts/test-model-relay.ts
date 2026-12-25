@@ -1,4 +1,4 @@
-// 模型中轉站（開發者專區）測試：npx tsx scripts/test-model-relay.ts
+// 模型中轉站（開發者 STUDIO）測試：npx tsx scripts/test-model-relay.ts
 // 用記憶體假資料庫與假的上游跑真的 express 路由。不連 AtlasCloud、不花錢。
 import assert from "node:assert/strict";
 import express from "express";
@@ -81,7 +81,7 @@ const model = (id: string, type: string, extra: Partial<CatalogModel> = {}): Cat
   schemaUrl: `https://static.atlascloud.ai/model/schema/${id.replace(/\//g, "-")}.json`, baseUsd: 0.05, unit: null, ...extra,
 });
 const CATALOG = [
-  model("acme/painter/text-to-image", "Image", { categories: ["Text-to-Image"], baseUsd: 0.03 }),
+  model("acme/painter/text-to-image", "Image", { categories: ["Text-to-Image"], baseUsd: 0.03, tags: ["HOT"], coverUrl: "https://static.atlascloud.ai/cover.png" }),
   model("acme/mover/text-to-video", "Video", { categories: ["Text-to-Video"], baseUsd: 0.08 }),
   model("acme/talker/tts", "Audio", { categories: ["Text-to-Speech"], baseUsd: 0.001 }),
   model("acme/chat-large", "Text"),
@@ -144,6 +144,10 @@ const service = registerRelayRoutes(app, {
   getUser: async (id) => users.get(id),
   rehost: async (src, path) => { if (rehostFails > 0) { rehostFails--; throw new Error("cdn down"); } rehosted.push({ src, path }); return `https://cdn.example/${path}`; },
   storageReady: () => storageUp,
+  storeImage: async (userId, data) => {
+    if (data[0] !== 0x89) throw new RelayError(415, "unsupported_file_type", "只接受 JPG、PNG、WEBP 圖片。");
+    return { url: `https://cdn.example/relay/u/${userId}/inputs/${data.length}.png` };
+  },
   requireAuth: (req, res, next) => ((req as any).session.userId ? next() : res.status(401).json({ error: "請先登入" })),
   requireAdmin: (req, res, next) => (users.get((req as any).session.userId)?.isAdmin ? next() : res.status(403).json({ error: "需要管理員" })),
   now: () => clock,
@@ -451,6 +455,69 @@ await test("每日上限、同時任務數、全站每日成本上限", async ()
   (settings as any).maxCreditsPerCall = 500;
 });
 
+await test("STUDIO 目錄：登入就能逛，有功能、系列、封面、加價後的參考價；不開放的模型不出現", async () => {
+  assert.equal((await call("GET", "/api/developer/catalog")).status, 401);
+  const r = await call("GET", "/api/developer/catalog", { user: "newbie" });
+  assert.equal(r.status, 200, "沒開通也能逛");
+  assert.deepEqual(r.body.models.map((m: any) => m.id), ["acme/painter/text-to-image", "acme/mover/text-to-video", "acme/talker/tts"]);
+  const m = r.body.models[0];
+  assert.deepEqual([m.features, m.vendor, m.cover, m.hot, m.from_price.credits], [["t2i"], "Other", "https://static.atlascloud.ai/cover.png", true, 1.344]);
+  assert.deepEqual(r.body.models[1].features, ["t2v"]);
+  assert.equal(/base_?usd|schema/i.test(r.text), false, "不回成本價");
+});
+
+await test("STUDIO 試用：要登入、要開通、嵌入模式不行；request_id 與 max_credits 必填，都在扣款前擋", async () => {
+  const body = { model: "acme/painter/text-to-image", input: { prompt: "a cat" }, max_credits: 10, request_id: "web-1" };
+  const before = balance("other"); const sent = submitted.length;
+  assert.equal((await call("POST", "/api/developer/quote", { body })).status, 401);
+  assert.equal((await call("POST", "/api/developer/generations", { body })).status, 401);
+  assert.equal((await call("POST", "/api/developer/quote", { user: "newbie", body })).body.code, "relay_not_enabled");
+  assert.equal((await call("POST", "/api/developer/generations", { user: "newbie", body })).body.code, "relay_not_enabled");
+  assert.equal((await call("POST", "/api/developer/generations", { user: "other", body, headers: { "x-embed": "1" } })).body.code, "embed_not_allowed");
+  assert.equal((await call("POST", "/api/developer/generations", { user: "other", body: { ...body, request_id: undefined } })).status, 400);
+  assert.equal((await call("POST", "/api/developer/generations", { user: "other", body: { ...body, max_credits: undefined } })).status, 400);
+  assert.equal((await call("POST", "/api/developer/generations", { user: "other", body: { ...body, max_credits: 1 } })).status, 400, "比畫面上的價格低就不扣");
+  assert.equal(balance("other"), before);
+  assert.equal(submitted.length, sent);
+});
+
+await test("STUDIO 試用：報價不扣款；同時送兩次只扣一次；別人看不到我的任務；失敗全退", async () => {
+  const before = balance("other"); const sent = submitted.length;
+  const body = { model: "acme/painter/text-to-image", input: { prompt: "a dog" }, max_credits: 10, request_id: "web-2" };
+  const q = await call("POST", "/api/developer/quote", { user: "other", body });
+  assert.equal(q.body.price.credits, 4.48);
+  assert.equal(balance("other"), before);
+  const [a, b] = await Promise.all([1, 2].map(() => call("POST", "/api/developer/generations", { user: "other", body })));
+  assert.equal(a.status, 202); assert.equal(b.status, 202);
+  assert.equal(a.body.id, b.body.id);
+  assert.equal(before - balance("other"), 4480);
+  assert.equal(submitted.length, sent + 1);
+  assert.equal((await call("GET", `/api/developer/generations/${a.body.id}`, { user: "dev" })).status, 404);
+  checks.set(`pred_${submitted.length}`, { state: "failed", reason: "boom" });
+  await service.tick();
+  const done = await call("GET", `/api/developer/generations/${a.body.id}`, { user: "other" });
+  assert.equal(done.body.status, "failed");
+  assert.equal(balance("other"), before);
+});
+
+await test("STUDIO 上傳參考圖：要開通、只收圖片、存在自己的資料夾、儲存沒就緒回 503", async () => {
+  const up = async (user: string, type: string, data: Uint8Array) => {
+    const r = await fetch(base + "/api/developer/uploads", { method: "POST", headers: { "x-user": user, "Content-Type": type }, body: data as any });
+    return { status: r.status, body: await r.json() as any };
+  };
+  const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 1, 2]);
+  const ok = await up("other", "image/png", png);
+  assert.equal(ok.status, 201);
+  assert.equal(ok.body.url, "https://cdn.example/relay/u/other/inputs/6.png");
+  assert.equal((await up("newbie", "image/png", png)).status, 403);
+  assert.equal((await up("other", "text/html", png)).status, 415);
+  assert.equal((await up("other", "image/png", new Uint8Array([60, 104])) ).status, 415);
+  assert.equal((await up("other", "image/png", new Uint8Array(10 * 1024 * 1024 + 10))).status, 413);
+  storageUp = false;
+  assert.equal((await up("other", "image/png", png)).status, 503);
+  storageUp = true;
+});
+
 await test("用量頁與大量級距", async () => {
   const u = await call("GET", "/api/v1/relay/usage", { token: "ptk_dev" });
   assert.equal(u.status, 200);
@@ -557,7 +624,7 @@ await test("MCP 工具：繞回同一組端點", async () => {
   assert.equal(again.id, g.id);
   const res: any = await callTool(deps, ctx, "relay_get_result", { job_id: g.id });
   assert.equal(res.id, g.id);
-  await assert.rejects(callTool(deps, { token: "ptk_newbie", tokenId: "t2", userId: "newbie" }, "relay_list_models", {}), (e: any) => e.code === "relay_not_enabled" && /開發者專區/.test(e.message));
+  await assert.rejects(callTool(deps, { token: "ptk_newbie", tokenId: "t2", userId: "newbie" }, "relay_list_models", {}), (e: any) => e.code === "relay_not_enabled" && /開發者 STUDIO/.test(e.message));
 });
 
 server.close();
