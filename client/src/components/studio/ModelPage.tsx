@@ -2,9 +2,10 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "wouter";
 import { dateLocale, tr, trServer } from "@/lib/i18n";
+import { SensitiveGate } from "@/components/SensitiveGate";
 import {
   Code, Cover, FeatureBadge, JobStatus, money, netCharge, postJson, studioFetch, unitLabel, useCopy,
-  type Currency, type Job, type ModelDetail, type Param, type Quote, type Usage,
+  type Currency, type Job, type ModelDetail, type Param, type Quote, type Status, type Usage,
 } from "./shared";
 import { buildInput, fieldKind, formOrder, initialForm, isMain, paramLabel, visibleParams, type FormState, type FormValue } from "./params";
 
@@ -113,7 +114,14 @@ function Field({ p, value, onChange }: { p: Param; value: FormValue; onChange: (
 
 /* ───────── 成品 ───────── */
 
+/** 能用黃金專區規則的帳號，成品和黃金專區一樣先模糊。狀態還沒回來前也先模糊。 */
+function useBlurOutputs() {
+  const { data } = useQuery<Status>({ queryKey: ["/api/developer/status"], queryFn: () => studioFetch<Status>("/api/developer/status") });
+  return data?.blur_outputs ?? true;
+}
+
 function Outputs({ job, currency }: { job: Job | null; currency: Currency }) {
+  const blur = useBlurOutputs();
   if (!job) {
     return (
       <div className="h-full min-h-[18rem] flex flex-col items-center justify-center text-center px-6">
@@ -145,9 +153,12 @@ function Outputs({ job, currency }: { job: Job | null; currency: Currency }) {
     <div className="space-y-4" data-testid="studio-outputs">
       {job.outputs.map((u, i) => (
         <figure key={u} className="space-y-2">
-          {job.type === "video" ? <video src={u} controls playsInline className="w-full max-h-[70vh] rounded-2xl bg-slate-950" />
-            : job.type === "audio" ? <audio src={u} controls className="w-full" />
-            : <img src={u} alt={tr("成品 {0}", { 0: i + 1 })} className="w-full max-h-[70vh] object-contain rounded-2xl bg-slate-100" />}
+          {job.type === "audio" ? <audio src={u} controls className="w-full" /> : (
+            <div className="rounded-2xl overflow-hidden"><SensitiveGate on={blur}>
+              {job.type === "video" ? <video src={u} controls playsInline className="w-full max-h-[70vh] rounded-2xl bg-slate-950" />
+                : <img src={u} alt={tr("成品 {0}", { 0: i + 1 })} className="w-full max-h-[70vh] object-contain rounded-2xl bg-slate-100" />}
+            </SensitiveGate></div>
+          )}
           <a href={u} target="_blank" rel="noreferrer" className="inline-flex items-center gap-2 text-sm font-medium px-4 py-2 rounded-xl border border-slate-200 text-slate-800"><i className="fas fa-up-right-from-square text-xs" />{tr("開啟原檔")}</a>
         </figure>
       ))}
@@ -342,6 +353,7 @@ function ApiPanel({ model }: { model: ModelDetail }) {
 }
 
 function HistoryPanel({ model, currency }: { model: ModelDetail; currency: Currency }) {
+  const blur = useBlurOutputs();
   const { data, error } = useQuery<Usage>({ queryKey: ["/api/developer/usage"], queryFn: () => studioFetch<Usage>("/api/developer/usage"), refetchInterval: 15000 });
   const jobs = data?.jobs.filter(j => j.model === model.id) ?? [];
   return (
@@ -352,9 +364,12 @@ function HistoryPanel({ model, currency }: { model: ModelDetail; currency: Curre
           <ul className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
             {jobs.map(j => (
               <li key={j.id} className="border border-slate-200 rounded-2xl p-3 space-y-2">
-                {j.outputs[0] && (j.type === "video" ? <video src={j.outputs[0]} controls playsInline preload="metadata" className="w-full aspect-video rounded-xl bg-slate-950" />
-                  : j.type === "audio" ? <audio src={j.outputs[0]} controls preload="none" className="w-full" />
-                  : <a href={j.outputs[0]} target="_blank" rel="noreferrer"><img src={j.outputs[0]} alt="" loading="lazy" className="w-full aspect-video object-cover rounded-xl bg-slate-100" /></a>)}
+                {j.outputs[0] && (j.type === "audio" ? <audio src={j.outputs[0]} controls preload="none" className="w-full" /> : (
+                  <div className="rounded-xl overflow-hidden"><SensitiveGate on={blur} compact>
+                    {j.type === "video" ? <video src={j.outputs[0]} controls playsInline preload="metadata" className="w-full aspect-video rounded-xl bg-slate-950" />
+                      : <a href={j.outputs[0]} target="_blank" rel="noreferrer"><img src={j.outputs[0]} alt="" loading="lazy" className="w-full aspect-video object-cover rounded-xl bg-slate-100" /></a>}
+                  </SensitiveGate></div>
+                ))}
                 <div className="flex items-center justify-between gap-2"><JobStatus status={j.status} /><span className="text-sm text-slate-700">{money(netCharge(j), currency)}</span></div>
                 {j.error && <p className="text-xs text-red-600">{trServer(j.error)}</p>}
                 <p className="text-xs text-slate-500">{j.created_at ? new Date(j.created_at).toLocaleString(dateLocale()) : ""}</p>

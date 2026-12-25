@@ -277,6 +277,22 @@ await test("模型詳情：路徑與 ?id= 都可以；沒開放的模型一律 4
   }
 });
 
+await test("黃金專區規則：只給網頁上有資格的帳號；金鑰呼叫不變", async () => {
+  users.set("gold", { id: "gold", credits: 100, emailVerifiedAt: new Date(), isMember: true, isGold: true, nsfwEnabled: true, birthDate: "1990-01-01" });
+  const run = async (userId: string, prompt: string, site: boolean) => {
+    try { await service.quote(userId, "acme/painter/text-to-image", { prompt }, site); return "ok"; }
+    catch (e: any) { return e.code; }
+  };
+  assert.equal(await run("gold", "nude adult woman", true), "ok");
+  assert.equal(await run("gold", "nude schoolgirl", true), "minor_content");
+  assert.equal(await run("gold", "a student reading", true), "minor_content");
+  assert.equal(await run("gold", "nude adult woman", false), "content_not_allowed");
+  assert.equal(await run("dev", "nude adult woman", true), "content_not_allowed");
+  users.get("gold")!.nsfwEnabled = false;
+  assert.equal(await run("gold", "nude adult woman", true), "content_not_allowed");
+  users.delete("gold");
+});
+
 await test("報價：不扣款；成人字詞、參數錯誤、上游拒絕、上游掛掉各有答案", async () => {
   const before = balance("dev");
   const r = await call("POST", "/api/v1/relay/quote", { token: "ptk_dev", body: { model: "acme/painter/text-to-image", input: { prompt: "a cat" } } });

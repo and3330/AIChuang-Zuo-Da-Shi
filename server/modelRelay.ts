@@ -11,7 +11,8 @@
  *   - 先扣報價（估算價多扣一成多），完成照實際結算退差額，失敗、逾時、轉存失敗全額退。
  *   - 成品一律轉存到本站 CDN 再回傳，不回上游網址與上游任務代號。
  *   - 錯誤只回 { error, code }，不帶上游原文、堆疊或內部路徑。
- *   - 只收模型規格列出的參數；提示詞先過本站一般區的成人詞檢查。
+ *   - 只收模型規格列出的參數。提示詞規則：網頁試用且帳號能進黃金專區（或管理員）時照黃金專區
+ *     （只擋未成年、學生相關，成品先模糊）；其他帳號與所有金鑰呼叫照一般區（擋成人詞）。
  *
  * 需要的東西都由 RelayDeps 注入，scripts/test-model-relay.ts 用記憶體假資料測。
  */
@@ -19,7 +20,7 @@
 import express, { type Express, type Request, type Response, type NextFunction } from "express";
 import { createHash } from "crypto";
 import type { RelayAccount, RelayJob, RelayModelOverride } from "@shared/schema";
-import { containsNsfw } from "@shared/safety";
+import { canUseNsfw, containsMinorTerms, containsNsfw } from "@shared/safety";
 import {
   MILLI, RELAY_DEFAULTS, RELAY_EXCLUSION_LABEL, RELAY_TERMS, RELAY_TERMS_VERSION,
   relayExclusion, relayFeatures, relayKind, relayMoney, relayPriceMilli, relayVendor, type RelayExclusion, type RelayKind,
@@ -149,6 +150,7 @@ export type RelayUser = {
   isAdmin?: boolean | null; isMember?: boolean | null;
   emailVerifiedAt?: Date | null; googleId?: string | null;
   stripeSubscriptionId?: string | null; subscriptionStatus?: string | null;
+  isGold?: boolean | null; birthDate?: string | null; nsfwEnabled?: boolean | null;
 };
 
 export type RelayDeps = {
@@ -477,12 +479,18 @@ export function createRelayService(deps: RelayDeps) {
   }
 
   /** 檢查參數與內容，向上游報價，換成要扣的毫積分。不扣款。 */
-  async function price(userId: string, modelId: string, rawInput: unknown) {
+  /** 和黃金專區同一個資格。只用在網頁登入的請求。 */
+  const goldRules = (user: RelayUser | undefined) => !!user && (!!user.isAdmin || canUseNsfw(user));
+
+  async function price(userId: string, modelId: string, rawInput: unknown, site: boolean) {
     const m = await findModel(modelId);
     const kind = relayKind(m.type)!;
     const input = validateInput(await paramsFor(m), rawInput ?? {});
-    if (containsNsfw(allText(input))) {
-      throw new RelayError(400, "content_not_allowed", "內容包含成人或性暗示字詞，開發者 STUDIO 不提供這類生成。");
+    const words = allText(input);
+    if (site && goldRules(await deps.getUser(userId))) {
+      if (containsMinorTerms(words)) throw new RelayError(400, "minor_content", "這裡不接受與未成年人或學生相關的內容，請修改提示詞。");
+    } else if (containsNsfw(words)) {
+      throw new RelayError(400, "content_not_allowed", "這段提示詞包含目前無法生成的內容，請修改後再試。");
     }
     const payload = { ...input, model: m.id };
     let quoted: { usd: number; estimated: boolean };
@@ -500,8 +508,8 @@ export function createRelayService(deps: RelayDeps) {
     return { model: m, kind, payload, usd: quoted.usd, estimated: quoted.estimated, markup, tier, milli, holdMilli, account: acc };
   }
 
-  async function quote(userId: string, modelId: string, rawInput: unknown) {
-    const p = await price(userId, modelId, rawInput);
+  async function quote(userId: string, modelId: string, rawInput: unknown, site = false) {
+    const p = await price(userId, modelId, rawInput, site);
     const user = await deps.getUser(userId);
     const balanceMilli = (user?.credits ?? 0) * MILLI + (p.account?.carryMilli ?? 0);
     return {
@@ -528,7 +536,7 @@ export function createRelayService(deps: RelayDeps) {
     }
     if (!deps.storageReady()) throw new RelayError(503, "storage_unavailable", "儲存服務尚未就緒，暫時無法接受生成請求。");
 
-    const p = await price(caller.userId, body.model, body.input);
+    const p = await price(caller.userId, body.model, body.input, caller.tokenId === null);
     const need = p.holdMilli;
     const credits = (n: number) => Number((n / MILLI).toFixed(3));
 
@@ -705,6 +713,7 @@ export function createRelayService(deps: RelayDeps) {
       suspended: !!acc?.suspendedAt,
       needs_terms_update: !!acc && acc.termsVersion !== RELAY_TERMS_VERSION,
       requirements: req,
+      blur_outputs: goldRules(user),
       terms: RELAY_TERMS,
       terms_version: RELAY_TERMS_VERSION,
       rates: { usd_twd: settings.usdTwd, credit_twd: settings.creditTwd },
@@ -901,7 +910,7 @@ export function registerRelayRoutes(app: Express, deps: RelayDeps): RelayService
   };
   app.post("/api/developer/quote", deps.requireAuth, wrap(async (req, res) => {
     const caller = await siteCaller(req);
-    res.json(await service.quote(caller.userId, readModel(req.body?.model), req.body?.input));
+    res.json(await service.quote(caller.userId, readModel(req.body?.model), req.body?.input, true));
   }));
   app.post("/api/developer/generations", deps.requireAuth, wrap(async (req, res) => {
     const caller = await siteCaller(req);

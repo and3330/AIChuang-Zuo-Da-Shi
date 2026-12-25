@@ -3774,7 +3774,6 @@
     "這個帳號還沒開通開發者 STUDIO。請登入網站，到「開發者 STUDIO」按開通。": "Tài khoản này chưa kích hoạt Developer Studio. Hãy đăng nhập và kích hoạt ở trang Developer Studio.",
     "這個帳號還沒開通開發者 STUDIO。": "Tài khoản này chưa kích hoạt Developer Studio.",
     "這個帳號的開發者功能已被停用，請聯絡客服。": "Chức năng nhà phát triển của tài khoản này đã bị khóa, vui lòng liên hệ hỗ trợ.",
-    "內容包含成人或性暗示字詞，開發者 STUDIO 不提供這類生成。": "Nội dung chứa từ ngữ người lớn hoặc gợi dục; Developer Studio không hỗ trợ loại này.",
     "暫時無法取得這個請求的價格，請稍後再試。": "Tạm thời không lấy được giá, vui lòng thử lại sau.",
     "儲存服務尚未就緒，暫時無法接受生成請求。": "Dịch vụ lưu trữ chưa sẵn sàng, tạm thời chưa nhận yêu cầu tạo.",
     "儲存服務尚未就緒，暫時無法上傳。": "Dịch vụ lưu trữ chưa sẵn sàng, tạm thời chưa tải lên được.",
@@ -3793,7 +3792,7 @@
     "只接受 JPG、PNG、WEBP 圖片。": "Chỉ nhận ảnh JPG, PNG, WEBP.",
     "中轉站是把你的請求轉給上游模型供應商（AtlasCloud），你送出的提示詞與素材會傳給對方處理。": "Dịch vụ chuyển yêu cầu của bạn đến nhà cung cấp mô hình (AtlasCloud); câu lệnh và tư liệu bạn gửi sẽ được chuyển cho họ xử lý.",
     "每次生成依「上游美金報價 × 匯率 × 加價」換算成積分，從你的帳戶扣除；失敗全額退回，價格可能隨上游調整。": "Mỗi lần tạo được quy đổi sang điểm theo \"giá USD của nhà cung cấp × tỷ giá × phụ phí\" và trừ vào tài khoản; thất bại hoàn toàn bộ, giá có thể thay đổi theo nhà cung cấp.",
-    "不得生成成人或性暗示內容、未成年人相關內容、未經同意的真人肖像或聲音、仇恨與違法內容；被上游擋下的請求不另外補償。": "Không được tạo nội dung người lớn hoặc gợi dục, nội dung liên quan trẻ vị thành niên, hình ảnh hoặc giọng nói người thật khi chưa được đồng ý, nội dung thù ghét hoặc trái pháp luật; yêu cầu bị nhà cung cấp chặn không được bồi thường thêm.",
+    "不得生成未成年人相關內容、未經同意的真人肖像或聲音、仇恨與違法內容，或你的帳號目前無法生成的內容；被上游擋下的請求不另外補償。": "Không được tạo nội dung liên quan trẻ vị thành niên, hình ảnh hoặc giọng nói người thật khi chưa được đồng ý, nội dung thù ghét hoặc trái pháp luật, hoặc nội dung mà tài khoản của bạn hiện không được tạo; yêu cầu bị nhà cung cấp chặn không được bồi thường thêm.",
     "金鑰只能自己使用，不得轉售、公開或提供給第三人；外洩請立刻到帳戶頁撤銷。因金鑰外洩產生的用量由帳戶持有人負擔。": "Khóa chỉ dành cho bạn, không được bán lại, công khai hoặc đưa cho bên thứ ba; nếu lộ hãy thu hồi ngay ở trang tài khoản. Mức sử dụng do lộ khóa do chủ tài khoản chịu.",
     "你用成品做什麼、是否侵害他人權利，由你自己負責；平台可以在發現濫用時暫停開發者功能並保留紀錄。": "Bạn tự chịu trách nhiệm về việc dùng kết quả và việc có xâm phạm quyền của người khác hay không; khi phát hiện lạm dụng, nền tảng có thể tạm khóa chức năng nhà phát triển và lưu hồ sơ.",
     "成品保存在本站 CDN，平台不保證永久保存，請自行下載備份。": "Kết quả được lưu trên CDN của trang nhưng không bảo đảm lưu vĩnh viễn, hãy tự tải về sao lưu."

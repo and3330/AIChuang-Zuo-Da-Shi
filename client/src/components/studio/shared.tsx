@@ -10,7 +10,7 @@ export type Currency = "credits" | "twd" | "usd";
 export type Status = {
   available: boolean; enabled: boolean; suspended: boolean;
   requirements: { verified: boolean; member: boolean; needMember: boolean; ok: boolean };
-  terms: string[]; rates: { usd_twd: number; credit_twd: number };
+  blur_outputs: boolean; terms: string[]; rates: { usd_twd: number; credit_twd: number };
 };
 export type StudioModel = {
   id: string; name: string; type: "image" | "video" | "audio"; vendor: string; features: RelayFeature[];
