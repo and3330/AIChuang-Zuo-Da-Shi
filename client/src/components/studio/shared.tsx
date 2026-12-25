@@ -132,3 +132,14 @@ export function CurrencyToggle({ value, onChange }: { value: Currency; onChange:
 }
 
 export const modelHref = (id: string) => `/developer/model/${id}`;
+
+/** 扣掉退款後實際花的。 */
+export function netCharge(j: Job): Money {
+  return { credits: +(j.charged.credits - j.refunded.credits).toFixed(3), twd: +(j.charged.twd - j.refunded.twd).toFixed(2), usd: +(j.charged.usd - j.refunded.usd).toFixed(4) };
+}
+
+export function JobStatus({ status }: { status: string }) {
+  const label: Record<string, string> = { queued: tr("排隊中"), processing: tr("生成中"), succeeded: tr("完成"), failed: tr("失敗") };
+  const tone = status === "succeeded" ? "bg-emerald-50 text-emerald-700" : status === "failed" ? "bg-red-50 text-red-700" : "bg-amber-50 text-amber-700";
+  return <span className={`text-xs px-2 py-0.5 rounded-full whitespace-nowrap ${tone}`}>{label[status] ?? status}</span>;
+}

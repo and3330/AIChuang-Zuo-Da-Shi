@@ -235,8 +235,11 @@
 - `server/modelRelay.ts`、`server/modelRelayStore.ts`：目錄同步與快取、參數檢查、報價、扣款、送出、背景輪詢、轉存到本站 CDN、結算與退款、開通、後台端點。
 - `server/routes.ts` 接上路由；`server/costs.ts` 把上游成本記進後台「成本」帳。
 - `server/agentMcp.ts`、`server/agentMcpStore.ts`：MCP 多五個工具 `relay_list_models`、`relay_get_model`、`relay_quote`、`relay_generate`、`relay_get_result`。
-- `client/src/pages/developer.tsx`：開發者 STUDIO 頁面（開通、用量、模型目錄、幣別切換、串接範例、金鑰）。導覽在「我的」選單。英文翻譯已補。
-- `scripts/test-model-relay.ts`：24 項測試（`npx tsx scripts/test-model-relay.ts`），用假資料，不連 Atlas、不花錢。
+- `client/src/pages/developer.tsx`：開發者 STUDIO 外框（模型、用量、API 文件、金鑰四個分頁，`/developer/*`）。導覽在「我的」選單。英、日、越、簡中翻譯已補。
+- `client/src/components/studio/`：`Market.tsx`（精選、搜尋、依功能與系列分類、排序）、`ModelPage.tsx`（單一模型：試用、API、紀錄）、`params.ts`（把上游參數說明變成表單）、`shared.tsx`。登入就能逛模型，生成、用量、金鑰要先開通。
+- 試用時停手 0.9 秒自動報價，報價和目前內容一致才能按生成；送出時帶 `max_credits`（畫面上的價格）與 `request_id`（防重複扣款）。
+- 模型封面是直接連 Atlas 的圖（static.atlascloud.ai），沒有轉存。模型卡上是參考單價，沒有顯示 Atlas 的折扣。
+- `scripts/test-model-relay.ts`：28 項測試（`npx tsx scripts/test-model-relay.ts`），用假資料，不連 Atlas、不花錢。表單轉換另有 `scripts/test-studio-form.ts`。
 
 端點：
 
@@ -248,6 +251,8 @@
 | 查結果 | `GET /api/v1/relay/generations/{id}` | 金鑰 |
 | 用量 | `GET /api/v1/relay/usage` | 金鑰 |
 | 開通狀態、開通、目錄、用量 | `/api/developer/status`、`/enable`、`/models`、`/usage` | 網站登入 |
+| STUDIO 目錄 | `GET /api/developer/catalog` | 網站登入 |
+| STUDIO 試用：報價、生成、查結果、上傳參考圖 | `/api/developer/quote`、`/generations`（`max_credits` 與 `request_id` 必填）、`/generations/{id}`、`/uploads` | 網站登入＋已開通 |
 | 後台總覽、模型開關、帳號停用與個別加價 | `/api/admin/relay`、`/api/admin/relay/models`、`/api/admin/relay/accounts/{userId}` | 管理員 |
 
 後台目前只有端點，還沒有畫面。
