@@ -7,10 +7,15 @@
 // 很多長輩的 LINE 沒有綁 Email，或 LINE 頻道還沒申請讀取 Email 的權限。這種情況帳號用
 // 「<LINE 編號>@line.invalid」當佔位信箱（.invalid 是保留網域，寄不出去），見 shared/lineAccount.ts。
 //
+// 手機要直接打開 LINE App，登入鈕必須是使用者親手點的真連結（登入頁先向 /api/auth/line/url 拿授權網址）；
+// iPhone 上用 JavaScript 跳轉只會停在網頁登入。
+//
 // 環境變數（只寫名稱，值放在 Replit Secrets）：
 //   LINE_CHANNEL_ID, LINE_CHANNEL_SECRET   LINE Developers 後台「LINE Login」頻道的 Channel ID／Channel secret
 //   LINE_REDIRECT_URI                      選填；預設 https://cmai-marker.com/api/auth/line/callback
 //                                          （要和 LINE 後台登記的 Callback URL 一字不差）
+
+import { randomBytes } from "crypto";
 
 export type LineProfile = { lineId: string; name: string; picture?: string; email?: string };
 
@@ -24,8 +29,28 @@ export function lineLoginConfigured(): boolean {
   return !!(channelId() && channelSecret());
 }
 
-/** LINE 授權頁的網址。 */
-export function lineAuthorizeUrl(state: string, nonce: string): string {
+export type LineLoginState = { state: string; nonce: string };
+
+// 重試的 state 有固定開頭，這樣就算瀏覽器不收 cookie，也看得出已經重試過，不會一直繞圈。
+const RETRY_PREFIX = "retry-";
+
+export function newLineLoginState(retry = false): LineLoginState {
+  return { state: (retry ? RETRY_PREFIX : "") + randomBytes(32).toString("hex"), nonce: randomBytes(16).toString("hex") };
+}
+
+/**
+ * LINE 轉回來之後要怎麼處理。
+ * retry：有授權碼但 state 對不上，通常是 LINE App 登入後開到另一個瀏覽器；
+ * 依 LINE 官方建議，改用不開 App 的網頁登入重來一次（只重試一次，原本的授權碼一律不用）。
+ */
+export function lineCallbackAction(code: unknown, state: unknown, saved: LineLoginState | undefined): "ok" | "retry" | "fail" {
+  if (typeof code !== "string" || !code || code.length > 2000 || typeof state !== "string" || !state) return "fail";
+  if (saved && state === saved.state) return "ok";
+  return state.startsWith(RETRY_PREFIX) ? "fail" : "retry";
+}
+
+/** LINE 授權頁的網址。webOnly：不開 LINE App，直接用網頁登入。 */
+export function lineAuthorizeUrl(state: string, nonce: string, webOnly = false): string {
   const qs = new URLSearchParams({
     response_type: "code",
     client_id: channelId(),
@@ -34,6 +59,7 @@ export function lineAuthorizeUrl(state: string, nonce: string): string {
     scope: "profile openid email",
     nonce,
   });
+  if (webOnly) qs.set("disable_auto_login", "true");
   return `https://access.line.me/oauth2/v2.1/authorize?${qs.toString()}`;
 }
 
