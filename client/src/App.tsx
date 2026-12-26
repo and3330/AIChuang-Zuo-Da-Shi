@@ -43,6 +43,7 @@ import LibraryPage from "@/pages/library";
 import VaultPage from "@/pages/vault";
 import EditPage from "@/pages/edit";
 import NotFound from "@/pages/not-found";
+import AiChat from "@/components/AiChat";
 import ChatWidget from "@/components/ChatWidget";
 import MobileTabBar from "@/components/MobileTabBar";
 import PWAInstallPrompt from "@/components/PWAInstallPrompt";
@@ -517,6 +518,7 @@ function App() {
       <Toaster />
       <AppContent />
       <MobileTabBar />
+      <AiChat />
       <EmbedBar />
       <PersonalExtras />
     </QueryClientProvider>

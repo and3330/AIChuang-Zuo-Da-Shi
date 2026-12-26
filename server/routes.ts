@@ -33,6 +33,7 @@ import { mediaToolsReady, MEDIA_TOOLS_MISSING } from "./mediaTools";
 import { registerPhotosetRoutes, createPhotosetPlanner } from "./photoset";
 import { registerEnhanceRoutes } from "./enhancePrompt";
 import { registerAvatarScriptRoutes } from "./avatarScript";
+import { registerAiChatRoutes } from "./aiChat";
 import { registerPartnerRoutes, partnerEmbedGuard, hashPartnerToken, sniffImageFormat, PartnerUploadError } from "./partnerApi";
 import { registerFinishedVideoRoutes } from "./finishedVideo";
 import { FINISH_VIDEO_TYPE } from "@shared/finishedVideo";
@@ -5294,6 +5295,7 @@ ${Array.from({ length: total }, (_, i) => `第 ${i + 1} 幕：${getNarrativeRole
   registerPhotosetRoutes(app, { requireAuth, objectStorageService });
   registerEnhanceRoutes(app, { requireAuth });
   registerAvatarScriptRoutes(app, { requireAuth });
+  registerAiChatRoutes(app, { requireAuth });
 
   // ─── 作品庫：使用者所有完成的圖片與影片 ───────────────────────────────
   registerVaultRoutes(app, {

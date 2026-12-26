@@ -1,4 +1,5 @@
 import { tr } from "@/lib/i18n";
+import { takeBrief } from "@/lib/aiChat";
 import { useEffect, useRef, useState } from "react";
 import { useLocation } from "wouter";
 import { apiRequest } from "@/lib/queryClient";
@@ -66,6 +67,12 @@ export function StoryStep({ episode, initialPitch, note }: {
   const [error, setError] = useState<string | null>(null);
   const resultRef = useRef<HTMLDivElement>(null);
   const speech = useSpeech(t => change(`${pitch}${t}`));
+
+  // AI+ 對話框帶過來的故事；已經有寫到一半的，先問過再換掉。
+  useEffect(() => {
+    const brief = episode ? "" : takeBrief("drama", SIMPLE_PITCH_MAX);
+    if (brief && (!pitch.trim() || window.confirm(tr("要換成 AI+ 幫你想的故事嗎？你原本寫的會被取代。")))) change(brief);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const directions: Direction[] = (() => { try { return JSON.parse(saved || "[]"); } catch { return []; } })();
   const clean = pitch.trim();

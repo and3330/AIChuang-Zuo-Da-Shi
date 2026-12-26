@@ -1,7 +1,8 @@
 import { LangSwitch } from "@/components/LangSwitch";
-import { tr } from "@/lib/i18n";
+import { getLang, tr } from "@/lib/i18n";
 import { useState } from "react";
 import { useEmbed } from "@/components/EmbedBar";
+import { AiPlusButton } from "@/components/AiChat";
 import { Link, useLocation } from "wouter";
 import { useQueryClient } from "@tanstack/react-query";
 import { apiRequest } from "@/lib/queryClient";
@@ -20,7 +21,7 @@ import {
 //   次要素材   角色庫、場景庫 —— 桌面的「素材」選單、手機的「我的」
 //
 //   桌面（md 以上）：頂部導覽列。
-//   手機（md 以下）：上方精簡標題列（子頁面有返回鍵），下方五格底部分頁列。
+//   手機（md 以下）：上方精簡標題列（子頁面有返回鍵），下方五格底部分頁列，正中間是圓形的 AI+（對話框，components/AiChat.tsx）。
 //
 // 新增頁面時只要在 DESTINATIONS 加一筆，桌面與手機的導覽、頁面標題就會一起更新。
 
@@ -62,6 +63,13 @@ export const DESTINATIONS: Destination[] = [
 const PRIMARY = ["/", "/avatar", "/drama", "/photoset"];
 /** Desktop bar only: the phone tab bar has room for four, so 商品帶貨 and 作品牆 are in the 「我的」 sheet there. */
 const DESKTOP_PRIMARY = ["/", "/avatar", "/photoset", "/product", "/drama", "/library", "/wall"];
+/** 英、日、越文的字比中文長：底部分頁在 AI+ 旁邊只剩一小格，換成更短的說法、字小一號；桌面導覽列一律用短名稱。 */
+const LONG_WORDS = !getLang().startsWith("zh");
+const TAB_NAMES: Record<string, Record<string, string>> = {
+  en: { "/avatar": "Avatar", "/drama": "Drama" },
+  ja: { "/avatar": "アバター", "/drama": "ドラマ", me: "マイ" },
+};
+const tabName = (id: string, fallback: string) => TAB_NAMES[getLang()]?.[id] ?? fallback;
 /** Shortcuts shown as tiles at the top of the mobile 「我的」 sheet. */
 const QUICK = ["/vault", "/edit", "/character-library", "/scene-library"];
 
@@ -158,7 +166,7 @@ export function NavigationHeader() {
   const assetsActive = [...inGroup("assets"), ...inGroup("admin")].some(d => isActive(location, d.href));
   const meActive = inGroup("me").some(d => isActive(location, d.href));
   const navCls = (active: boolean) =>
-    `relative inline-flex items-center gap-2 h-9 px-2.5 lg:px-3 rounded-lg text-sm font-medium cursor-pointer whitespace-nowrap transition-colors ${active ? "text-indigo-700 bg-indigo-50" : "text-slate-600 hover:bg-slate-100 hover:text-slate-900"}`;
+    `relative inline-flex items-center gap-2 h-9 px-2 lg:px-2.5 rounded-lg text-sm font-medium cursor-pointer whitespace-nowrap transition-colors ${active ? "text-indigo-700 bg-indigo-50" : "text-slate-600 hover:bg-slate-100 hover:text-slate-900"}`;
 
   return (
     <header className="sticky top-0 z-40 glass border-b border-indigo-100/70 pt-[env(safe-area-inset-top)]" data-testid="app-header">
@@ -177,33 +185,34 @@ export function NavigationHeader() {
       </div>
 
       {/* ── 桌面：導覽列 ── */}
-      <div className="hidden md:flex max-w-7xl mx-auto h-14 px-6 items-center gap-5">
+      <div className="hidden md:flex max-w-7xl mx-auto h-14 px-4 lg:px-6 items-center gap-2 lg:gap-3">
         <Link href="/">
           <span className="flex items-center gap-2.5 cursor-pointer shrink-0">
             <Logo />
             <span className="text-base font-bold text-slate-900 hidden xl:inline whitespace-nowrap">{tr("AI 創意工坊")}</span>
           </span>
         </Link>
-        <nav className="flex items-center gap-0.5 lg:gap-1 flex-1 min-w-0">
+        {/* 放不下時可以左右捲，不會壓到右邊的 AI+。 */}
+        <nav className="flex items-center h-14 gap-0.5 lg:gap-1 flex-1 min-w-0 overflow-x-auto overflow-y-hidden [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
           {DESKTOP_PRIMARY.map(find).map(d => {
             const active = isActive(location, d.href);
             return (
               <Link key={d.href} href={d.href}>
                 <span className={navCls(active)} aria-current={active ? "page" : undefined} data-testid={`nav-${d.href}`}>
-                  <i className={`fas ${d.icon} text-xs hidden lg:inline-block ${active ? "text-indigo-600" : "text-slate-400"}`} />
+                  <i className={`fas ${d.icon} text-xs hidden ${LONG_WORDS ? "" : "lg:inline-block"} ${active ? "text-indigo-600" : "text-slate-400"}`} />
                   {/* Six entries only fit with the full names on wide screens. */}
-                  <span className="xl:hidden">{d.short ?? d.label}</span>
-                  <span className="hidden xl:inline">{d.label}</span>
-                  {active && <span className="absolute -bottom-[11px] inset-x-3 h-0.5 rounded-full bg-brand" />}
+                  <span className={LONG_WORDS ? "" : "xl:hidden"}>{LONG_WORDS ? tabName(d.href, d.short ?? d.label) : d.short ?? d.label}</span>
+                  {!LONG_WORDS && <span className="hidden xl:inline">{d.label}</span>}
+                  {active && <span className="absolute -bottom-[10px] inset-x-3 h-0.5 rounded-full bg-brand" />}
                 </span>
               </Link>
             );
           })}
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
-              <button className={navCls(assetsActive)} data-testid="nav-more">
-                <i className={`fas fa-layer-group text-xs hidden lg:inline-block ${assetsActive ? "text-indigo-600" : "text-slate-400"}`} />
-                {tr("角色與場景")}<i className="fas fa-chevron-down text-[10px]" />
+              <button className={navCls(assetsActive)} aria-label={tr("角色與場景")} data-testid="nav-more">
+                <i className={`fas fa-layer-group text-xs ${assetsActive ? "text-indigo-600" : "text-slate-400"}`} />
+                <span className={LONG_WORDS ? "hidden" : "hidden lg:inline"}>{tr("角色與場景")}</span><i className="fas fa-chevron-down text-[10px]" />
               </button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="start" className="w-48">
@@ -213,7 +222,8 @@ export function NavigationHeader() {
             </DropdownMenuContent>
           </DropdownMenu>
         </nav>
-        <div className="flex items-center gap-3 shrink-0">
+        <div className="flex items-center gap-2 xl:gap-3 shrink-0">
+          <AiPlusButton size="bar" />
           <CreditsPill credits={user.credits ?? 0} />
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
@@ -221,7 +231,7 @@ export function NavigationHeader() {
                 <span className="w-7 h-7 rounded-full bg-brand text-white text-xs font-semibold flex items-center justify-center">
                   {(user.username || "?").slice(0, 1).toUpperCase()}
                 </span>
-                <span className="text-sm font-medium text-slate-700">{tr("我的")}</span>
+                <span className="text-sm font-medium text-slate-700 hidden lg:inline">{tr("我的")}</span>
                 <i className="fas fa-chevron-down text-[10px] text-slate-400" />
               </button>
             </DropdownMenuTrigger>
@@ -282,26 +292,34 @@ export default function MobileTabBar() {
   const quick = QUICK.map(find);
   const listed = rest.filter(d => !QUICK.includes(d.href));
 
-  const tabCls = (active: boolean) => `flex-1 h-full flex flex-col items-center justify-center gap-0.5 select-none ${active ? "text-indigo-600" : "text-slate-400 active:text-slate-600"}`;
-  const iconCls = (active: boolean) => `h-8 w-14 rounded-full flex items-center justify-center transition-all ${active ? "bg-brand text-white shadow-glow" : ""}`;
+  const tabCls = (active: boolean) => `flex-1 min-w-0 h-full flex flex-col items-center justify-center gap-0.5 select-none ${active ? "text-indigo-600" : "text-slate-400 active:text-slate-600"}`;
+  const iconCls = (active: boolean) => `h-8 w-full max-w-[48px] rounded-full flex items-center justify-center transition-all ${active ? "bg-brand text-white shadow-glow" : ""}`;
+  const labelCls = (active: boolean) => `max-w-full truncate leading-[1.15] ${LONG_WORDS ? "text-[12px] tracking-tight" : "text-[13px]"} ${active ? "font-semibold" : "font-medium"}`;
+
+  const tabLink = (tab: Destination) => {
+    const active = isActive(location, tab.href);
+    return (
+      <Link key={tab.href} href={tab.href} className={tabCls(active)} aria-current={active ? "page" : undefined} data-testid={`tab-${tab.href}`}>
+        <span className={iconCls(active)}><i className={`fas ${tab.icon} text-[22px]`} /></span>
+        <span className={labelCls(active)}>{tabName(tab.href, tab.short ?? tab.label)}</span>
+      </Link>
+    );
+  };
 
   return (
     <>
       <nav className="md:hidden fixed bottom-0 inset-x-0 z-50 glass border-t border-indigo-100/70 pb-[env(safe-area-inset-bottom)]" aria-label={tr("主要導覽")} data-testid="mobile-tab-bar">
+        {/* 左右兩半一樣寬，AI+ 才會在螢幕正中間（左邊兩格、右邊三格）。 */}
         <div className="flex items-stretch h-14">
-          {tabs.map(tab => {
-            const active = isActive(location, tab.href);
-            return (
-              <Link key={tab.href} href={tab.href} className={tabCls(active)} aria-current={active ? "page" : undefined} data-testid={`tab-${tab.href}`}>
-                <span className={iconCls(active)}><i className={`fas ${tab.icon} text-[22px]`} /></span>
-                <span className={`text-[13px] leading-none ${active ? "font-semibold" : "font-medium"}`}>{tab.short ?? tab.label}</span>
-              </Link>
-            );
-          })}
-          <button onClick={() => setSheetOpen(true)} className={tabCls(meActive)} aria-haspopup="dialog" data-testid="tab-me">
-            <span className={iconCls(meActive)}><i className="fas fa-user text-[22px]" /></span>
-            <span className={`text-[13px] leading-none ${meActive ? "font-semibold" : "font-medium"}`}>{tr("我的")}</span>
-          </button>
+          <div className="flex-1 min-w-0 flex">{tabs.slice(0, 2).map(tabLink)}</div>
+          <div className="w-[68px] shrink-0 relative"><AiPlusButton size="tab" /></div>
+          <div className="flex-1 min-w-0 flex">
+            {tabs.slice(2).map(tabLink)}
+            <button onClick={() => setSheetOpen(true)} className={tabCls(meActive)} aria-haspopup="dialog" data-testid="tab-me">
+              <span className={iconCls(meActive)}><i className="fas fa-user text-[22px]" /></span>
+              <span className={labelCls(meActive)}>{tabName("me", tr("我的"))}</span>
+            </button>
+          </div>
         </div>
       </nav>
 

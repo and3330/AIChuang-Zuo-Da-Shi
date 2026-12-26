@@ -1,3 +1,4 @@
+import { takeBrief } from "@/lib/aiChat";
 import { appearanceNote } from "@shared/photosetPrompt";
 import { tr, getLang } from "@/lib/i18n";
 import { useEffect, useRef, useState } from "react";
@@ -262,6 +263,9 @@ export default function UgcPage() {
         if (s.finished && typeof s.finished.videoUrl === "string") setFinished(s.finished);
       }
     } catch { /* 壞掉的存檔就當沒有 */ }
+    // AI+ 對話框整理好的需求：放在讀檔之後，才不會被舊的存檔蓋掉。
+    const brief = takeBrief("ugc", 300);
+    if (brief) setExtra(brief);
   }, []);
   // 有改就存
   useEffect(() => {

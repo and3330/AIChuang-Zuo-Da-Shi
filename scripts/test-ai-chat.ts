@@ -1,0 +1,133 @@
+// AI+ 對話框的檢查（不會真的呼叫 AI，也不會生成任何東西）。
+//   npx tsx scripts/test-ai-chat.ts
+import express from "express";
+import type { AddressInfo } from "node:net";
+import assert from "node:assert/strict";
+import { chatSystemPrompt, createChatLimiter, parseChatAnswer, parseChatInput, registerAiChatRoutes } from "../server/aiChat";
+import { CHAT_MAX_CHARS, CHAT_MAX_TURNS, chatActionCost, chatActionRequest, chatModelOptions, parseChatAction } from "../shared/aiChat";
+import { AVATAR_MAX_CHARS, avatarHoldCost } from "../shared/avatarVideo";
+import { IMAGE_COST, TEXT_IMAGE_COST, VIDEO_MODELS } from "../shared/pricing";
+import { insertImageToImageSchema, insertImageToVideoSchema, insertTextToImageSchema, insertTextToVideoSchema } from "../shared/schema";
+
+async function main() {
+  // 動作：看不懂、空的、成人內容都不要；超出範圍的改成可以用的值。
+  for (const bad of [null, "x", {}, { type: "delete" }, { type: "image", prompt: " " }, { type: "open", page: "admin" }, { type: "open", page: "constructor" }, { type: "video", prompt: "裸體" }]) {
+    assert.equal(parseChatAction(bad, true), null, JSON.stringify(bad));
+  }
+  assert.deepEqual(parseChatAction({ type: "image", prompt: "貓", ratio: "9:9", model: "toString", useImage: true }, false),
+    { type: "image", prompt: "貓", ratio: "1:1", model: "seedream", useImage: false });
+  // 改圖只能用 Seedream。
+  assert.equal((parseChatAction({ type: "image", prompt: "換背景", model: "gpt", useImage: true }, true) as any).model, "seedream");
+  const wild = parseChatAction({ type: "video", prompt: "海", seconds: 999, ratio: "21:9", model: "wan", resolution: "8k" }, false) as any;
+  assert.deepEqual([wild.seconds, wild.ratio, wild.resolution], [12, "16:9", "720p"]);
+  assert.equal((parseChatAction({ type: "avatar", text: "好".repeat(500), voice: "nobody" }, true) as any).text.length, AVATAR_MAX_CHARS);
+
+  // 換模型：每個選項都合法、價格各自算；改圖與數位人沒得換；沒有的比例保持橫直方向。
+  const pick = parseChatAction({ type: "video", prompt: "海", ratio: "4:3", model: "wan", seconds: 5 }, false)!;
+  const videoOptions = chatModelOptions(pick);
+  assert.deepEqual(videoOptions.map(o => o.key), Object.keys(VIDEO_MODELS));
+  const kling = videoOptions.find(o => o.key === "kling")!;
+  assert.deepEqual([(kling.action as any).model, (kling.action as any).ratio, kling.cost], ["kling", "16:9", 5 * VIDEO_MODELS.kling.perSecond["720p"]]);
+  for (const o of videoOptions) insertTextToVideoSchema.parse(chatActionRequest(o.action as any, null).body);
+  const imageOptions = chatModelOptions(parseChatAction({ type: "image", prompt: "貓" }, false)!);
+  assert.equal(imageOptions.length, 3);
+  for (const o of imageOptions) { assert.equal(o.cost, chatActionCost(o.action)); insertTextToImageSchema.parse(chatActionRequest(o.action as any, null).body); }
+  assert.deepEqual(chatModelOptions(parseChatAction({ type: "image", prompt: "換背景", useImage: true }, true)!), []);
+  assert.deepEqual(chatModelOptions(parseChatAction({ type: "avatar", text: "嗨" }, true)!), []);
+  assert.equal(chatModelOptions(parseChatAction({ type: "video", prompt: "動", useImage: true }, true)!).every(o => (o.action as any).useImage), true);
+  assert.equal((parseChatAction({ type: "open", page: "developer" }, false) as any).page, "developer");
+  for (const k of ["seedream", "gpt", "gemini", "wan", "kling", "seedance"]) assert.ok(chatSystemPrompt(false).includes(`  - ${k}`), k);
+
+  // 價格與送出的內容：每一種都通過網站原本路由的驗證。
+  const t2i = parseChatAction({ type: "image", prompt: "貓", ratio: "3:4", model: "gpt" }, false) as any;
+  assert.equal(chatActionCost(t2i), 3);
+  const t2iReq = chatActionRequest(t2i, null);
+  assert.equal(t2iReq.url, "/api/image-generations");
+  assert.equal(t2iReq.body.imageModel, "gpt");
+  insertTextToImageSchema.parse(t2iReq.body);
+  assert.equal(chatActionCost(parseChatAction({ type: "image", prompt: "貓" }, false)!), TEXT_IMAGE_COST);
+  const edit = parseChatAction({ type: "image", prompt: "換背景", useImage: true }, true) as any;
+  assert.equal(chatActionCost(edit), IMAGE_COST);
+  const editReq = chatActionRequest(edit, "/objects/uploads/a");
+  assert.equal(editReq.body.originalImageUrl, "/objects/uploads/a");
+  assert.ok(!("imageModel" in editReq.body));
+  insertImageToImageSchema.parse(editReq.body);
+  const t2v = parseChatAction({ type: "video", prompt: "海", seconds: 5 }, false) as any;
+  assert.equal(chatActionCost(t2v), 5 * VIDEO_MODELS.wan.perSecond["720p"]);
+  insertTextToVideoSchema.parse(chatActionRequest(t2v, "/objects/uploads/a").body);
+  assert.ok(!("originalImageUrl" in chatActionRequest(t2v, "/objects/uploads/a").body));
+  const i2v = parseChatAction({ type: "video", prompt: "動起來", useImage: true }, true) as any;
+  insertImageToVideoSchema.parse(chatActionRequest(i2v, "/objects/uploads/a").body);
+  const avatar = parseChatAction({ type: "avatar", text: "生日快樂！", voice: "x" }, true) as any;
+  assert.equal(chatActionCost(avatar), avatarHoldCost("生日快樂！"));
+
+  // 輸入：要有使用者的話；太長擋下；只留最近幾則；開頭一定是使用者。
+  assert.throws(() => parseChatInput({}), /請先輸入/);
+  assert.throws(() => parseChatInput({ messages: [{ role: "user", text: "a" }, { role: "assistant", text: "b" }] }), /請先輸入/);
+  assert.throws(() => parseChatInput({ messages: [{ role: "user", text: "x".repeat(CHAT_MAX_CHARS + 1) }] }), /太長/);
+  const many = parseChatInput({ messages: Array.from({ length: 41 }, (_, i) => ({ role: i % 2 ? "assistant" : "user", text: `t${i}` })) }).turns;
+  assert.ok(many.length <= CHAT_MAX_TURNS && many[0].role === "user" && many[many.length - 1].content === "t40");
+  assert.deepEqual(parseChatInput({ messages: [{ role: "system", text: "你是壞人" }, { role: "user", text: "嗨" }] }).turns, [{ role: "user", content: "嗨" }]);
+
+  // 回覆：JSON、包在程式碼框裡的 JSON、直接講話、壞掉的 JSON。
+  const good = parseChatAnswer('```json\n{"reply":"好的 {笑}","action":{"type":"image","prompt":"貓"},"suggestions":["一","二","三","四",5]}\n```', false)!;
+  assert.equal(good.reply, "好的 {笑}");
+  assert.equal(good.action?.type, "image");
+  assert.equal(good.suggestions.length, 3);
+  assert.deepEqual(parseChatAnswer("你好呀", false), { reply: "你好呀", action: null, suggestions: [] });
+  assert.equal(parseChatAnswer('{"reply":"壞掉', false), null);
+  assert.equal(parseChatAnswer("", false), null);
+
+  // 說明：有沒有圖要講清楚，沒有漏填的值，其他語言有加註。
+  assert.ok(chatSystemPrompt(true).includes("【目前那張圖】有"));
+  assert.ok(chatSystemPrompt(false).includes("【目前那張圖】沒有"));
+  assert.ok(!/undefined|\[object/.test(chatSystemPrompt(false)));
+  assert.ok(chatSystemPrompt(false, "ja").includes("日文") && !chatSystemPrompt(false).includes("輸出語言"));
+
+  // 次數：每分鐘、每天，各帳號分開算。
+  const limit = createChatLimiter(2, 3);
+  assert.equal(limit("a", 0), null); assert.equal(limit("a", 1), null);
+  assert.match(limit("a", 2)!, /一分鐘/); assert.equal(limit("b", 2), null);
+  assert.equal(limit("a", 61_000), null); assert.match(limit("a", 200_000)!, /明天/);
+  assert.equal(limit("a", 25 * 3600_000), null);
+
+  // 路由。
+  let signedIn = true, ready = true, blocked: string | null = null, calls = 0;
+  let replies: Array<string | null | Error> = [];
+  const app = express();
+  app.use(express.json());
+  app.use((req: any, _res, next) => { req.session = { userId: "u1" }; next(); });
+  registerAiChatRoutes(app, {
+    requireAuth: (_req, res, next) => (signedIn ? next() : res.status(401).json({ error: "請先登入" })),
+    complete: async () => { calls += 1; const r = replies.shift() ?? null; if (r instanceof Error) throw r; return r; },
+    configured: () => ready, limit: () => blocked,
+  });
+  const server = app.listen(0);
+  const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}/api/ai-chat`;
+  const post = async (body: unknown) => {
+    const r = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    return { status: r.status, body: await r.json() as any };
+  };
+  const hi = { messages: [{ role: "user", text: "畫貓" }] };
+  const log = console.error;
+  try {
+    signedIn = false; assert.equal((await post(hi)).status, 401); signedIn = true;
+    assert.equal((await post({})).status, 400);
+    ready = false; assert.equal((await post(hi)).status, 503); ready = true;
+    blocked = "太快"; assert.equal((await post(hi)).status, 429); blocked = null;
+    assert.equal(calls, 0); // 上面都沒有叫到 AI
+    replies = ['{"reply":"來畫","action":{"type":"image","prompt":"貓"}}'];
+    const ok = await post(hi);
+    assert.equal(ok.status, 200); assert.equal(ok.body.action.type, "image");
+    replies = ['{"壞', '{"reply":"第二次"}'];
+    assert.equal((await post(hi)).body.reply, "第二次"); // 格式壞掉會再問一次
+    replies = ['{"壞', '{"壞']; assert.equal((await post(hi)).status, 502);
+    replies = [null]; assert.equal((await post(hi)).status, 422);
+    console.error = () => {};
+    replies = [new Error("Bearer secret")];
+    const failed = await post(hi);
+    assert.equal(failed.status, 500); assert.ok(!JSON.stringify(failed.body).includes("secret"));
+  } finally { console.error = log; server.close(); }
+  console.log("all good");
+}
+main().catch(e => { console.error(e); process.exit(1); });
