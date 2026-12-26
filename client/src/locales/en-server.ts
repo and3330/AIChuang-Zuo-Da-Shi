@@ -6,6 +6,14 @@
 // Generated from the server source on 2026-11-12; add new server messages here when you write them.
 
 export const serverEn: Record<string, string> = {
+  "內容太長了，請縮短一點再送出。": "That is too long. Please shorten it and send again.",
+  "請先輸入想說的話。": "Please type something first.",
+  "今天聊得夠多了，明天再繼續，或先用下面的功能按鈕創作。": "You have reached today's chat limit. Continue tomorrow, or create with the menu buttons.",
+  "說得太快了，請等一分鐘再試。": "Too many messages. Please wait a minute and try again.",
+  "AI 對話暫時無法使用，請稍後再試。": "AI chat is unavailable right now. Please try again later.",
+  "這個內容沒辦法幫忙，請換個說法或主題再試。": "I can't help with that. Please rephrase it or try another topic.",
+  "AI 沒有回覆，請再說一次。": "The AI did not reply. Please say it again.",
+  "AI 對話失敗，請稍後再試。": "AI chat failed. Please try again later.",
   "（含去浮水印）": " (watermark removed)",
   "批次中斷：": "Batch interrupted:",
   "讀取圖庫狀態失敗": "Could not read the library status",

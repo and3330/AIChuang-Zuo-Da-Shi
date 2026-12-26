@@ -460,3 +460,36 @@ a:focus-visible > .lp-cta, .lp a:focus-visible { outline: 2px solid #a21caf; out
   .lp-reveal { opacity: 1; transform: none; transition: none; }
   .lp-cta, .lp-card { transition: none; }
 }
+/* AI+ 按鈕（components/AiChat.tsx）：深色圓面，外圈彩光慢慢轉，兩顆小星星輪流閃。 */
+.ai-plus { position: relative; display: inline-flex; border-radius: 9999px; padding: 3px; isolation: isolate; flex-shrink: 0; transition: transform 150ms ease-out; }
+.ai-plus::before, .ai-plus::after {
+  content: ""; position: absolute; inset: 0; border-radius: inherit; z-index: -1;
+  background: conic-gradient(from 0deg, #a78bfa, #e879f9, #fb7185, #fbbf24, #38bdf8, #a78bfa);
+  animation: ai-plus-spin 4s linear infinite;
+}
+.ai-plus::after { filter: blur(9px); opacity: 0.75; }
+.ai-plus:active { transform: scale(0.94); }
+.ai-plus:focus-visible { outline: 3px solid #4f46e5; outline-offset: 3px; }
+.ai-plus-face {
+  width: 100%; height: 100%; border-radius: inherit; display: flex; align-items: center; justify-content: center; overflow: hidden; position: relative;
+  color: #fff; font-weight: 800; letter-spacing: -0.02em; line-height: 1;
+  background: radial-gradient(circle at 30% 20%, #6d28d9, #1e1b4b 60%, #0b0b16);
+}
+.ai-plus-face sup { font-size: 0.75em; top: -0.35em; margin-left: 1px; color: #fde68a; }
+.ai-plus-face::after {
+  content: ""; position: absolute; inset: -20% auto -20% -60%; width: 40%; transform: skewX(-20deg);
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.55), transparent);
+  animation: ai-plus-shine 3.2s ease-in-out infinite;
+}
+.ai-plus-tab { position: absolute; left: 50%; bottom: 4px; width: 62px; height: 62px; margin-left: -31px; font-size: 21px; }
+.ai-plus-bar { width: 42px; height: 42px; font-size: 15px; }
+.ai-plus-logo { width: 38px; height: 38px; font-size: 13px; padding: 2px; }
+.ai-plus-star { position: absolute; color: #fde68a; pointer-events: none; animation: ai-plus-twinkle 2.4s ease-in-out infinite; }
+.ai-plus-star-a { top: 0; right: 2px; font-size: 0.5em; }
+.ai-plus-star-b { bottom: 6px; left: 0; font-size: 0.36em; animation-delay: 1.2s; }
+@keyframes ai-plus-spin { to { transform: rotate(360deg); } }
+@keyframes ai-plus-shine { 0%, 55% { left: -60%; } 85%, 100% { left: 130%; } }
+@keyframes ai-plus-twinkle { 0%, 100% { opacity: 0; transform: scale(0.4); } 50% { opacity: 1; transform: scale(1); } }
+@media (prefers-reduced-motion: reduce) {
+  .ai-plus::before, .ai-plus::after, .ai-plus-face::after, .ai-plus-star { animation: none; }
+}

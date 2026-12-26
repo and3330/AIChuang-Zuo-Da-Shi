@@ -1,3 +1,4 @@
+import { takeBrief } from "@/lib/aiChat";
 import { appearanceNote } from "@shared/photosetPrompt";
 import { tr, getLang } from "@/lib/i18n";
 import { useRef, useState } from "react";
@@ -112,7 +113,7 @@ export default function ProductPage() {
     const wanted = new URLSearchParams(window.location.search).get("template");
     return TEMPLATES.some(t => t.id === wanted) ? (wanted as string) : TEMPLATES[0].id;
   });
-  const [extra, setExtra] = useState("");
+  const [extra, setExtra] = useState(() => takeBrief("product", 300)); // AI+ 對話框整理好的需求
   const [ratioId, setRatioId] = useState<ImageRatioId>("3:4");
   const [watermark, setWatermark] = useState(true);
   // ?count=6：從 UGC 完片頁過來做電商詳情頁六張套圖

@@ -1,3 +1,4 @@
+import { takeBrief } from "@/lib/aiChat";
 import { tr, localizeLibrary, getLang, trServer } from "@/lib/i18n";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Link, useLocation } from "wouter";
@@ -219,7 +220,8 @@ export default function PhotosetPage({ variant = "studio" }: { variant?: Variant
   // The furthest step shown so far. Steps beyond it stay hidden until "下一步" reaches them.
   const [reached, setReached] = useState(() => (Object.keys(initial.recipe).length > 0 ? 99 : 0));
   const goTo = (i: number) => { setActive(i); setReached(r => Math.max(r, i)); };
-  const [sceneText, setSceneText] = useState("");
+  // AI+ 對話框整理好的需求會帶到這裡（lib/aiChat.ts）。
+  const [sceneText, setSceneText] = useState(() => (isSheet ? "" : takeBrief("photoset", 400)));
   const [situationPath, setSituationPath] = useState("");
   const [characterId, setCharacterId] = useState(initial.recipe.portrait ? "" : initial.characterId);
   const [portrait, setPortrait] = useState<RecipeItem | undefined>(initial.recipe.portrait);
