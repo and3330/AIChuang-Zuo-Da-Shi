@@ -140,6 +140,7 @@ app.use((req, res, next) => {
     reusePort: true,
   }, () => {
     log(`serving on port ${port}`);
+    import("./mediaTools").then(m => m.mediaToolsReady()).catch(console.error);
     // startTelegramBot();
   });
 })();

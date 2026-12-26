@@ -3921,11 +3921,21 @@ function EpisodeView({
 
 // ─── Main Page ─────────────────────────────────────────────────────────────────
 export default function DramaPage() {
-  const [view, setView] = useState<View>({ kind: "projects" });
+  // 從簡單模式的「用進階模式打開」進來：直接開那一集
+  const [view, setView] = useState<View>(() => {
+    const q = new URLSearchParams(window.location.search);
+    const projectId = q.get("project");
+    const episodeId = q.get("episode");
+    return projectId && episodeId ? { kind: "episode", projectId, episodeId } : projectId ? { kind: "project", projectId } : { kind: "projects" };
+  });
 
   return (
     <div className="min-h-screen bg-[#f8fafc] flex flex-col">
       <NavigationHeader />
+      <div className="px-4 py-2 bg-white border-b border-slate-200 text-sm text-slate-600 flex items-center gap-2" data-testid="drama-pro-bar">
+        <i className="fas fa-sliders" aria-hidden />{tr("進階模式")}
+        <Link href={view.kind === "episode" ? `/drama/e/${view.episodeId}` : "/drama"} className="ml-auto min-h-[36px] px-3 rounded-full border border-slate-300 text-slate-800 font-semibold flex items-center" data-testid="drama-back-simple">{tr("回到簡單模式")}</Link>
+      </div>
       {view.kind === "projects" && (
         <div className="flex-1">
           <ProjectsView onSelect={id => setView({ kind: "project", projectId: id })} />

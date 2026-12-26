@@ -24,11 +24,18 @@ export type DramaCast = {
   aNotes?: string; bNotes?: string;
 };
 
+/** 漫畫模式最少要有幾幕有台詞：一半（4 格 2 句、6 格 3 句、8 格 4 句）。 */
+export const comicMinLines = (count: number) => Math.ceil(count / 2);
+
 export function dramaScriptPrompt(input: {
   pitch: string; genre: string; charA: string; charB: string; count: number; seriesAssets?: DramaLock[];
   cast?: DramaCast; storySoFar?: string; direction?: string;
   /** 長鏡頭模式：一幕 12–30 秒、2–4 個連續鏡頭，幕數少、影片模型一次拍完一整段。 */
   longTakes?: boolean;
+  /** 使用者選好的畫風：G1 照抄這一段。 */
+  styleLock?: string;
+  /** 漫畫（簡單模式）：靠對白看懂故事，至少一半的幕要有台詞。 */
+  comic?: boolean;
 }): string {
   const { pitch, genre, charA, charB, count } = input;
   const series = (input.seriesAssets ?? []).slice(0, 16);
@@ -55,6 +62,10 @@ export function dramaScriptPrompt(input: {
   const seriesBlock = series.length
     ? `\n【前幾集已經定好的資產】\n${series.map(a => `${a.id}｜${a.name}｜${a.lock}`).join("\n")}\n這是同一部劇：同一個角色、道具、場景再出現時，沿用上面的 id、name 與 lock 原文，一個字都不要改，也要列進 assets；新的資產用上面沒用過的編號。\n`
     : "";
+  // 還沒取名字的角色請 AI 取，畫面上才不會出現「角色A」
+  const unnamed = [charA === "角色A" ? "S1" : "", charB === "角色B" ? "S2" : ""].filter(Boolean);
+  const nameBlock = unnamed.length ? `\n${unnamed.join("、")} 還沒有名字：劇情概念裡有名字就用那個，沒有就取一個符合故事的名字（2 到 3 個字），寫在它的 name。\n` : "";
+  const styleBlock = input.styleLock?.trim() ? `\n【指定畫風】${input.styleLock.trim()}\nG1 的 lock 照抄這一段，視聽基調也配合它。\n` : "";
   return `你是短劇導演兼分鏡師。你不是劇本的執行者，而是資訊的組織者：決定觀眾看到什麼、什麼時候看到、什麼永遠不讓他看到。
 這一集是直式短劇（漫劇）：每一幕先用 Seedream 5.5 生成一張分鏡圖，再用 WAN 3.0 圖生影片把這張圖變成「一個鏡頭」的動畫（一幕不切鏡），最後各幕接成一集。
 
@@ -63,7 +74,7 @@ export function dramaScriptPrompt(input: {
 【角色 A 名稱】${charA}
 【角色 B 名稱】${charB}
 【總幕數】${count}
-${seriesBlock}${castBlock}${storyBlock}${directionBlock}
+${seriesBlock}${castBlock}${nameBlock}${styleBlock}${storyBlock}${directionBlock}
 一、導演意圖 intent（繁體中文，6 行以內，每行「項目｜內容」）
 - 鉤子｜從「誤會／資訊差、身分反差、時間壓力、情緒累積、規則禁忌、冷開場倒敘」選一種，寫出前 3 秒讓觀眾心裡冒出的疑問
 - 敘事模板｜從「克制悲劇、釋放場景、懸疑公式、遮蔽敘事、循環敘事、受限空間、童話變奏」選一到兩種
@@ -90,7 +101,9 @@ lock 是用逗號分隔的關鍵詞堆疊，不寫句子，只寫鏡頭看得到
 4. framing（景別）從「${FRAMINGS.join("、")}」選一個；angle（角度）從「${ANGLES.join("、")}」選一個；相鄰兩幕的景別要有變化。
 5. cameraMovement 從以下選一個：${DRAMA_CAMERAS.join(" / ")}
 6. assetIds：這一幕畫面裡會出現的資產 id（角色、道具、場景都要列）；有台詞時，說話的角色放第一個。
-7. dialogue：台詞要少而精，最多一半的幕有台詞，能用動作表達的就不要說出口；劇情概念裡有給的台詞優先照用。沒有就空字串。一幕只有一個人說話，兩人對話就拆成兩幕輪流拍（正反打），中間可以插一幕聽的人的反應。台詞每秒約 4 個字，一幕最多 ${DIALOGUE_MAX_CHARS} 字。
+7. dialogue：${input.comic
+    ? `這一集也會當漫畫看，讀者靠對白看懂故事：${count} 幕裡至少 ${comicMinLines(count)} 幕要有台詞，兩個角色都要開口，看完台詞就知道他們是誰、發生什麼事、結局是什麼。台詞口語、簡短、像真人說話，不要旁白；劇情概念裡有給的台詞優先照用。其餘的幕填空字串。`
+    : "台詞要少而精，最多一半的幕有台詞，能用動作表達的就不要說出口；劇情概念裡有給的台詞優先照用。沒有就空字串。"}一幕只有一個人說話，兩人對話就拆成兩幕輪流拍（正反打），中間可以插一幕聽的人的反應。台詞每秒約 4 個字，一幕最多 ${DIALOGUE_MAX_CHARS} 字。
 7.1 emotion：有台詞時，這句怎麼說（4 到 10 字，例如「壓低聲音、帶著怒氣」「哽咽、斷斷續續」）；沒有台詞就空字串。
 8. sound：這一幕的聲音（環境音、動作音效、呼吸或嘆氣等人聲），20 字以內，不寫配樂。
 9. useCharA、useCharB：這一幕是否需要該角色出現（boolean）。

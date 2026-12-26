@@ -53,6 +53,22 @@ export function createAgentMcpDeps(opts: {
       return { status: resp.status, body };
     },
 
+    // 開發者 STUDIO（模型中轉）：一樣繞回自己的 /api/v1/relay，扣款、上限、檢查都在那裡。
+    relay: async (raw, req) => {
+      const resp = await fetch(`http://127.0.0.1:${port}/api/v1/relay${req.path}`, {
+        method: req.method,
+        headers: {
+          Authorization: `Bearer ${raw}`,
+          ...(req.body !== undefined ? { "Content-Type": "application/json" } : {}),
+          ...(req.idempotencyKey ? { "Idempotency-Key": req.idempotencyKey } : {}),
+        },
+        body: req.body !== undefined ? JSON.stringify(req.body) : undefined,
+      });
+      let body: any = null;
+      try { body = await resp.json(); } catch { body = null; }
+      return { status: resp.status, body };
+    },
+
     listCharacters: async (userId) => {
       const rows = await db.select().from(characterLibrary)
         .where(eq(characterLibrary.userId, userId)).orderBy(desc(characterLibrary.updatedAt)).limit(100);

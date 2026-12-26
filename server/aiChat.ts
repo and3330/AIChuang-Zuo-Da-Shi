@@ -10,10 +10,10 @@
 
 import type { Express, NextFunction, Request, Response } from "express";
 import { AVATAR_COST_PER_SECOND, AVATAR_MAX_CHARS } from "@shared/avatarVideo";
-import { CHAT_MAX_CHARS, CHAT_MAX_TURNS, CHAT_PAGES, parseChatAction, type ChatAction } from "@shared/aiChat";
+import { CHAT_MAX_CHARS, CHAT_MAX_TURNS, CHAT_PAGES, IMAGE_MODEL_NOTES, parseChatAction, type ChatAction } from "@shared/aiChat";
 import { dramaVoiceMenu } from "@shared/dramaVoices";
 import { IMAGE_RATIOS } from "@shared/imageSizes";
-import { IMAGE_COST, MIN_TOPUP, SUBSCRIPTION_PLANS, TEXT_IMAGE_COST, VIDEO_MODELS, VIDEO_SECONDS } from "@shared/pricing";
+import { IMAGE_COST, IMAGE_MODELS, type ImageModelKey, MIN_TOPUP, SUBSCRIPTION_PLANS, TEXT_IMAGE_COST, VIDEO_MODELS, VIDEO_SECONDS } from "@shared/pricing";
 import { ATLAS_SEED_MODEL, createAtlasSeedClient } from "./atlasSeed";
 import { languageNote, requestLang, type RequestLang } from "./lang";
 
@@ -46,7 +46,8 @@ export function parseChatInput(body: any): { turns: ChatTurn[]; hasImage: boolea
 
 export function chatSystemPrompt(hasImage: boolean, lang: RequestLang = "zh"): string {
   const pages = Object.entries(CHAT_PAGES).map(([id, p]) => `  - ${id}：${p.label}，${p.about}`).join("\n");
-  const videos = Object.entries(VIDEO_MODELS).map(([id, m]) => `${id}（${m.label}，720p 每秒 ${m.perSecond["720p"]}、1080p 每秒 ${m.perSecond["1080p"]} 積分）`).join("、");
+  const videos = Object.entries(VIDEO_MODELS).map(([id, m]) => `  - ${id}：${m.desc}720p 每秒 ${m.perSecond["720p"]} 積分、1080p 每秒 ${m.perSecond["1080p"]} 積分${m.audio ? "" : "，沒有聲音"}。`).join("\n");
+  const images = Object.entries(IMAGE_MODELS).map(([id, m]) => `  - ${id}（${m.label}）：${IMAGE_MODEL_NOTES[id as ImageModelKey]}`).join("\n");
   return `你是「AI 創意工坊」的創作助手。使用者什麼年紀都有，很多人不懂 AI。你的工作是聽懂他想做什麼，幫他把內容想好，並叫用下面的功能。
 
 【怎麼說話】
@@ -59,10 +60,10 @@ export function chatSystemPrompt(hasImage: boolean, lang: RequestLang = "zh"): s
 【可以用的動作】一次只給一個。
 1. 做圖片：{"type":"image","prompt":"…","ratio":"1:1","model":"seedream","useImage":false}
    prompt 由你寫：主體、動作、場景、光線、鏡頭、風格都寫具體，80 到 200 字，不要出現浮水印或「第幾張圖」。
-   ratio 可用 ${IMAGE_RATIOS.map(r => r.id).join("、")}。model 預設 seedream；使用者指名才用 gpt 或 gemini。
+   ratio 可用 ${IMAGE_RATIOS.map(r => r.id).join("、")}。model 照下面的【挑模型】選。
    要修改或參考對話裡目前那張圖，useImage 給 true，prompt 只寫要改什麼、其他保持不變。
 2. 做影片：{"type":"video","prompt":"…","ratio":"9:16","seconds":5,"model":"wan","resolution":"720p","useImage":false}
-   prompt 寫一個清楚的動作、運鏡和氣氛。seconds ${VIDEO_SECONDS.min} 到 ${VIDEO_SECONDS.max}。model 預設 wan；可用 ${videos}。
+   prompt 寫一個清楚的動作、運鏡和氣氛。seconds ${VIDEO_SECONDS.min} 到 ${VIDEO_SECONDS.max}。model 照下面的【挑模型】選。
    要讓目前那張圖動起來，useImage 給 true。
 3. 做數位人（照片開口說話）：{"type":"avatar","text":"要說的話","voice":"…"}
    text 是可以直接唸的口語稿，最多 ${AVATAR_MAX_CHARS} 字，不要表情符號、括號、條列。需要一張人像照，還沒有圖就在 reply 請他上傳。
@@ -70,6 +71,16 @@ export function chatSystemPrompt(hasImage: boolean, lang: RequestLang = "zh"): s
 4. 帶到別的頁面（需要很多步驟、對話裡做不完的）：{"type":"open","page":"…","brief":"…"}
    brief 是你整理好的需求，讓他過去可以直接用，500 字以內。page 可用：
 ${pages}
+
+【挑模型】你要替使用者挑模型，他不用懂。使用者指名哪一個就用哪一個。
+圖片：
+${images}
+影片：
+${videos}
+- 沒有特別要求時，圖片用 seedream、影片用 wan，價格最划算。
+- 需求明顯適合別的才換，例如圖上要寫字用 gpt。會變貴的影片模型，只有他要求高品質、動作很細緻，或說不在意價格時才選。
+- 換成別的模型時，在 reply 用一句白話說為什麼。他問哪個模型好，就比較優缺點並給一個建議。只能說上面寫的特點，不要編造。
+- 卡片上可以自己換模型，也會顯示各自的積分。
 
 【目前那張圖】${hasImage ? "有。使用者剛上傳的，或剛做好的那一張。" : "沒有，useImage 一律給 false。需要用到照片時，請他按輸入框旁邊的相片按鈕上傳。"}
 

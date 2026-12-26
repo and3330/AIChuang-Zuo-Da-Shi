@@ -90,4 +90,11 @@ assert.equal(extractJson('好的：\n```json\n{"episodes":[1]}\n```', "episodes"
 assert.equal(extractJson('前言 {"title":"x","pitch":"y"} 結尾', "pitch").title, "x");
 assert.equal(extractJson("沒有 JSON"), null);
 
+// 漫畫（簡單模式）：至少一半的幕要有台詞；進階模式的規則不變（2026-12-25 實測 4 格都沒有台詞）
+{
+  const base = { pitch: "麵店最後一天", genre: "短劇", charA: "阿嬤", charB: "阿明", count: 4 };
+  assert.match(dramaScriptPrompt({ ...base, comic: true }), /4 幕裡至少 2 幕要有台詞/);
+  assert.doesNotMatch(dramaScriptPrompt({ ...base, comic: true }), /最多一半的幕有台詞/);
+  assert.match(dramaScriptPrompt(base), /最多一半的幕有台詞/);
+}
 console.log("drama script tests passed");

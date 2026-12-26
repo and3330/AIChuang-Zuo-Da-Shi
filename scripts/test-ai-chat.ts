@@ -4,7 +4,7 @@ import express from "express";
 import type { AddressInfo } from "node:net";
 import assert from "node:assert/strict";
 import { chatSystemPrompt, createChatLimiter, parseChatAnswer, parseChatInput, registerAiChatRoutes } from "../server/aiChat";
-import { CHAT_MAX_CHARS, CHAT_MAX_TURNS, chatActionCost, chatActionRequest, parseChatAction } from "../shared/aiChat";
+import { CHAT_MAX_CHARS, CHAT_MAX_TURNS, chatActionCost, chatActionRequest, chatModelOptions, parseChatAction } from "../shared/aiChat";
 import { AVATAR_MAX_CHARS, avatarHoldCost } from "../shared/avatarVideo";
 import { IMAGE_COST, TEXT_IMAGE_COST, VIDEO_MODELS } from "../shared/pricing";
 import { insertImageToImageSchema, insertImageToVideoSchema, insertTextToImageSchema, insertTextToVideoSchema } from "../shared/schema";
@@ -19,8 +19,24 @@ async function main() {
   // 改圖只能用 Seedream。
   assert.equal((parseChatAction({ type: "image", prompt: "換背景", model: "gpt", useImage: true }, true) as any).model, "seedream");
   const wild = parseChatAction({ type: "video", prompt: "海", seconds: 999, ratio: "21:9", model: "wan", resolution: "8k" }, false) as any;
-  assert.deepEqual([wild.seconds, wild.ratio, wild.resolution], [12, "9:16", "720p"]);
+  assert.deepEqual([wild.seconds, wild.ratio, wild.resolution], [12, "16:9", "720p"]);
   assert.equal((parseChatAction({ type: "avatar", text: "好".repeat(500), voice: "nobody" }, true) as any).text.length, AVATAR_MAX_CHARS);
+
+  // 換模型：每個選項都合法、價格各自算；改圖與數位人沒得換；沒有的比例保持橫直方向。
+  const pick = parseChatAction({ type: "video", prompt: "海", ratio: "4:3", model: "wan", seconds: 5 }, false)!;
+  const videoOptions = chatModelOptions(pick);
+  assert.deepEqual(videoOptions.map(o => o.key), Object.keys(VIDEO_MODELS));
+  const kling = videoOptions.find(o => o.key === "kling")!;
+  assert.deepEqual([(kling.action as any).model, (kling.action as any).ratio, kling.cost], ["kling", "16:9", 5 * VIDEO_MODELS.kling.perSecond["720p"]]);
+  for (const o of videoOptions) insertTextToVideoSchema.parse(chatActionRequest(o.action as any, null).body);
+  const imageOptions = chatModelOptions(parseChatAction({ type: "image", prompt: "貓" }, false)!);
+  assert.equal(imageOptions.length, 3);
+  for (const o of imageOptions) { assert.equal(o.cost, chatActionCost(o.action)); insertTextToImageSchema.parse(chatActionRequest(o.action as any, null).body); }
+  assert.deepEqual(chatModelOptions(parseChatAction({ type: "image", prompt: "換背景", useImage: true }, true)!), []);
+  assert.deepEqual(chatModelOptions(parseChatAction({ type: "avatar", text: "嗨" }, true)!), []);
+  assert.equal(chatModelOptions(parseChatAction({ type: "video", prompt: "動", useImage: true }, true)!).every(o => (o.action as any).useImage), true);
+  assert.equal((parseChatAction({ type: "open", page: "developer" }, false) as any).page, "developer");
+  for (const k of ["seedream", "gpt", "gemini", "wan", "kling", "seedance"]) assert.ok(chatSystemPrompt(false).includes(`  - ${k}`), k);
 
   // 價格與送出的內容：每一種都通過網站原本路由的驗證。
   const t2i = parseChatAction({ type: "image", prompt: "貓", ratio: "3:4", model: "gpt" }, false) as any;

@@ -10,7 +10,7 @@ import { trackGenerationSubmission } from "@/lib/metaPixel";
 import { uploadToObjectStorage } from "@/lib/uploadImage";
 import { leaveBrief, onOpenAiChat, openAiChat } from "@/lib/aiChat";
 import { readStored, writeStored } from "@/lib/stored";
-import { CHAT_MAX_CHARS, CHAT_MAX_TURNS, CHAT_PAGES, chatActionCost, chatActionRequest, parseChatAction, type ChatAction } from "@shared/aiChat";
+import { CHAT_MAX_CHARS, CHAT_MAX_TURNS, CHAT_PAGES, chatActionCost, chatActionRequest, chatModelOptions, parseChatAction, type ChatAction } from "@shared/aiChat";
 import { IMAGE_MODELS, VIDEO_MODELS } from "@shared/pricing";
 
 // AI+ 對話框：喜歡用講的人，在這裡一句話就能做圖、做影片、做數位人，或被帶到對的頁面。
@@ -302,7 +302,7 @@ function ChatDialog({ userId, credits }: { userId: string; credits: number }) {
                   {m.action && (
                     <ActionCard msg={m} action={m.action} image={currentImage(messages.slice(0, i))} credits={credits} embed={!!embed}
                       starting={starting === m.id} locked={starting !== null || thinking}
-                      onStart={image => start(m, image)} onGo={goTo} onUpload={() => fileRef.current?.click()} onStore={() => setOpen(false)}
+                      onStart={image => start(m, image)} onGo={goTo} onModel={action => setMessages(list => list.map(x => (x.id === m.id ? { ...x, action } : x)))} onUpload={() => fileRef.current?.click()} onStore={() => setOpen(false)}
                       attached={attached} onMedia={() => onMediaLoad(i)} />
                   )}
                 </div>
@@ -356,17 +356,18 @@ function ChatDialog({ userId, credits }: { userId: string; credits: number }) {
 
 type CardProps = {
   msg: Msg; action: ChatAction; image: string | null; attached: string | null; credits: number; embed: boolean; starting: boolean; locked: boolean;
-  onStart: (image: string | null) => void; onGo: (a: Extract<ChatAction, { type: "open" }>) => void; onUpload: () => void; onStore: () => void; onMedia: () => void;
+  onStart: (image: string | null) => void; onGo: (a: Extract<ChatAction, { type: "open" }>) => void; onModel: (a: ChatAction) => void; onUpload: () => void; onStore: () => void; onMedia: () => void;
 };
 
 /** AI 提議的動作：寫清楚要做什麼、多少積分；做完就在同一張卡片裡顯示成品。 */
-function ActionCard({ msg, action, image, attached, credits, embed, starting, locked, onStart, onGo, onUpload, onStore, onMedia }: CardProps) {
+function ActionCard({ msg, action, image, attached, credits, embed, starting, locked, onStart, onGo, onModel, onUpload, onStore, onMedia }: CardProps) {
   const [consent, setConsent] = useState(false);
   const [full, setFull] = useState(false);
+  const [picking, setPicking] = useState(false);
   const job = msg.job;
 
   if (action.type === "open") {
-    if (embed && action.page === "store") return null;
+    if (embed && (action.page === "store" || action.page === "developer")) return null;
     const page = CHAT_PAGES[action.page];
     return (
       <div className="mt-2 p-4 rounded-2xl bg-white border border-slate-200" data-testid="ai-chat-card-open">
@@ -385,6 +386,7 @@ function ActionCard({ msg, action, image, attached, credits, embed, starting, lo
   const text = action.type === "avatar" ? action.text : action.prompt;
   const title = action.type === "image" ? (action.useImage ? tr("修改這張圖") : tr("做一張圖"))
     : action.type === "video" ? (action.useImage ? tr("讓這張圖動起來") : tr("做一段影片")) : tr("讓照片說話");
+  const options = job ? [] : chatModelOptions(action);
   const facts = action.type === "image" ? [IMAGE_MODELS[action.model].label, action.ratio]
     : action.type === "video" ? [VIDEO_MODELS[action.model].label, tr("{n} 秒", { n: action.seconds }), action.resolution, ...(action.useImage ? [] : [action.ratio])] : [];
 
@@ -402,7 +404,27 @@ function ActionCard({ msg, action, image, attached, credits, embed, starting, lo
             <p className="text-base font-bold text-slate-900">{title}</p>
             {facts.length > 0 && <p className="text-sm text-slate-600">{facts.join("・")}</p>}
           </div>
+          {options.length > 1 && (
+            <button type="button" onClick={() => setPicking(v => !v)} disabled={locked} aria-expanded={picking} className="h-11 px-4 shrink-0 rounded-full border border-slate-300 text-[15px] font-semibold text-slate-700 disabled:opacity-50" data-testid="ai-chat-models">{tr("換模型")}</button>
+          )}
         </div>
+        {picking && options.length > 1 && (
+          <div className="mt-3 space-y-2" role="radiogroup" aria-label={tr("換模型")}>
+            {options.map(o => {
+              const on = "model" in action && action.model === o.key;
+              return (
+                <button key={o.key} type="button" role="radio" aria-checked={on} disabled={locked} onClick={() => { onModel(o.action); setPicking(false); }}
+                  className={`w-full p-3 rounded-xl border text-left disabled:opacity-50 ${on ? "border-indigo-500 bg-indigo-50" : "border-slate-200 bg-white"}`} data-testid={`ai-chat-model-${o.key}`}>
+                  <span className="flex items-baseline justify-between gap-3">
+                    <span className="text-base font-bold text-slate-900">{o.label}</span>
+                    <span className="text-[15px] font-semibold text-indigo-700">{tr("{n} 積分", { n: o.cost })}</span>
+                  </span>
+                  <span className="mt-0.5 block text-sm text-slate-600">{tr(o.note)}</span>
+                </button>
+              );
+            })}
+          </div>
+        )}
         <p className={`mt-2 text-[15px] leading-relaxed text-slate-700 break-words ${full || action.type === "avatar" ? "" : "line-clamp-3"}`}>{text}</p>
         {action.type !== "avatar" && text.length > 70 && (
           <button type="button" onClick={() => setFull(v => !v)} className="mt-1 h-8 text-sm font-semibold text-indigo-700">{full ? tr("收起") : tr("看全部")}</button>

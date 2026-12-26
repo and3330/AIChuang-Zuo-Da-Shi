@@ -12,7 +12,7 @@ import { assertAllowedRemoteUrl } from "./ssrfGuard";
 import type { ObjectStorageService } from "./objectStorage";
 import type { DramaLock, DramaScene } from "@shared/schema";
 import {
-  dramaScriptPrompt, parseDramaScript, dramaDirectionsPrompt, parseDramaDirections, storySoFarText,
+  dramaScriptPrompt, comicMinLines, parseDramaScript, dramaDirectionsPrompt, parseDramaDirections, storySoFarText,
   nextEpisodePrompt, parseNextEpisode, extractJson, type DramaCast, type DramaScript, type DramaDirection, type NextEpisodePlan,
 } from "./dramaScript";
 
@@ -44,7 +44,7 @@ export function makeImageLoader(objectStorage: ObjectStorageService): ImageLoade
 
 const parseScenes = (ep: { scenes: string | null }): any[] => { try { return JSON.parse(ep.scenes || "[]"); } catch { return []; } };
 
-async function askSeed(text: string, images: string[] = [], maxTokens = 4000): Promise<string> {
+export async function askSeed(text: string, images: string[] = [], maxTokens = 4000): Promise<string> {
   const content: any[] = [
     ...images.map(data => {
       const m = data.match(/^data:([^;]+);base64,(.*)$/);
@@ -101,6 +101,10 @@ export async function writeDramaScript(input: {
   genre?: string; direction?: string; load: ImageLoader; outputNote?: string;
   castNotes?: { aNotes?: string; bNotes?: string };
   longTakes?: boolean;
+  /** 使用者選好的畫風：G1 照抄這一段。 */
+  styleLock?: string;
+  /** 漫畫（簡單模式）：至少一半的幕有台詞，不夠就重寫一次。 */
+  comic?: boolean;
 }): Promise<DramaScript> {
   const { project } = input;
   const before = await otherEpisodes(project.id, input.episodeId, input.episodeNumber);
@@ -112,18 +116,27 @@ export async function writeDramaScript(input: {
   const charB = project.characterBName?.trim() || "角色B";
   const prompt = dramaScriptPrompt({
     pitch: input.pitch, genre: input.genre?.trim() || project.genre?.trim() || "短劇", charA, charB, count: input.count,
-    seriesAssets, cast, storySoFar: storySoFarOf(before), direction: input.direction, longTakes: input.longTakes,
+    seriesAssets, cast, storySoFar: storySoFarOf(before), direction: input.direction, longTakes: input.longTakes, styleLock: input.styleLock, comic: input.comic,
   });
-  // 一次重試：模型偶爾回傳壞掉的 JSON
+  // 一次重試：模型偶爾回傳壞掉的 JSON；漫畫的台詞太少也重寫一次，兩次裡留台詞多的
+  const lines = (s: DramaScript) => s.scenes.filter(x => x.dialogue).length;
+  let best: DramaScript | null = null;
   for (let attempt = 0; attempt < 2; attempt++) {
-    const text = await askSeed(prompt + (input.outputNote ?? ""), images, 12000);
+    const text = await askSeed(prompt + (input.outputNote ?? "") + (best ? `\n上一版只有 ${lines(best)} 幕有台詞，太少了。這次至少 ${comicMinLines(input.count)} 幕要有台詞。` : ""), images, 12000)
+      .catch(e => { if (best) return ""; throw e; });
     const raw = extractJson(text, "scenes");
     if (raw && Array.isArray(raw.scenes)) {
       const script = parseDramaScript(raw, input.count, seriesAssets, { castMapped: true, longTakes: input.longTakes });
-      if (script.scenes.length) return script;
+      if (script.scenes.length && (!input.comic || lines(script) >= comicMinLines(input.count))) return script;
+      if (script.scenes.length) {
+        console.warn(`[DramaWriter] only ${lines(script)} of ${script.scenes.length} scenes have a line, attempt ${attempt + 1}`);
+        if (!best || lines(script) > lines(best)) best = script;
+        continue;
+      }
     }
     console.error("[DramaWriter] script JSON unusable, attempt", attempt + 1, text.slice(0, 300));
   }
+  if (best) return best;
   throw new Error("AI 回應格式錯誤，請再試一次");
 }
 

@@ -53,6 +53,8 @@ export type AgentMcpDeps = {
   resourceMetadataUrl?(req: Request): string;
   /** Calls /api/v1/partner{path} with this token. */
   partner(rawToken: string, req: { method: "GET" | "POST"; path: string; body?: unknown; idempotencyKey?: string }): Promise<{ status: number; body: any }>;
+  /** Calls /api/v1/relay{path}（開發者 STUDIO／模型中轉）with this token. 沒接就不提供 relay_* 工具。 */
+  relay?(rawToken: string, req: { method: "GET" | "POST"; path: string; body?: unknown; idempotencyKey?: string }): Promise<{ status: number; body: any }>;
   listCharacters(userId: string): Promise<McpCharacter[]>;
   listScenes(userId: string): Promise<McpScene[]>;
   /** Ready, non-adult assets only. */
@@ -321,10 +323,88 @@ const BASE_MCP_TOOLS = [
 ] as const;
 
 export const MCP_TOOLS = [...BASE_MCP_TOOLS, ...STUDIO_TOOLS];
+
+/** 開發者 STUDIO（模型中轉）：直接調用模型目錄裡的模型。帳號要先在網站「開發者 STUDIO」開通。 */
+export const RELAY_TOOLS = [
+  {
+    name: "relay_list_models",
+    title: "開發者 STUDIO：列出模型",
+    description: "列出可直接調用的圖片、影片、聲音模型與參考價（不扣積分）。帳號需先在網站的「開發者 STUDIO」開通。",
+    inputSchema: {
+      type: "object",
+      properties: {
+        type: { type: "string", enum: ["image", "video", "audio"], description: "只看某一類。" },
+        query: S.str("關鍵字（模型名稱或廠商），空白分隔表示都要符合。"),
+        limit: S.int("一頁幾筆，預設 30。", 1, 100),
+        offset: S.int("從第幾筆開始，預設 0。", 0, 5000),
+      },
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: true },
+  },
+  {
+    name: "relay_get_model",
+    title: "開發者 STUDIO：模型參數",
+    description: "看一個模型的參數（名稱、型別、必填、可選值、預設）與參考價（不扣積分）。",
+    inputSchema: {
+      type: "object",
+      properties: { model: S.str("relay_list_models 回傳的模型 id。") },
+      required: ["model"],
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: true },
+  },
+  {
+    name: "relay_quote",
+    title: "開發者 STUDIO：報價",
+    description: "用實際的參數算這次生成要多少積分（不扣積分、不生成）。價格以積分、台幣、美金三種顯示。",
+    inputSchema: {
+      type: "object",
+      properties: {
+        model: S.str("模型 id。"),
+        input: { type: "object", description: "模型參數，照 relay_get_model 的 params 填。素材請給公開的 https 網址。" },
+      },
+      required: ["model", "input"],
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: true },
+  },
+  {
+    name: "relay_generate",
+    title: "開發者 STUDIO：生成",
+    description: "調用模型生成，會扣積分；失敗全額退回。回傳任務 id，之後用 relay_get_result 取結果。",
+    inputSchema: {
+      type: "object",
+      properties: {
+        model: S.str("模型 id。"),
+        input: { type: "object", description: "模型參數，照 relay_get_model 的 params 填。" },
+        max_credits: { type: "number", exclusiveMinimum: 0, description: "這次最多願意花多少積分，超過就不生成。" },
+        request_id: S.str("你自己取的唯一代號；重送同一個代號不會重複扣款。"),
+      },
+      required: ["model", "input", "max_credits"],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "relay_get_result",
+    title: "開發者 STUDIO：取結果",
+    description: "查 relay_generate 的任務狀態；成功時回傳成品網址與實際扣的積分。",
+    inputSchema: {
+      type: "object",
+      properties: { job_id: S.str("relay_generate 回傳的 id。") },
+      required: ["job_id"],
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: true },
+  },
+] as const;
+const RELAY_TOOL_NAMES = new Set<string>(RELAY_TOOLS.map(t => t.name));
+
 const studioReady = (deps: AgentMcpDeps) => !!(deps.site && deps.importImage && deps.scriptToScenes);
-/** Tools this server offers (UGC and drama only when the site bridge is wired). */
+/** Tools this server offers (UGC and drama only when the site bridge is wired; relay only when wired). */
 export function toolsFor(deps: AgentMcpDeps) {
-  return studioReady(deps) ? MCP_TOOLS : [...BASE_MCP_TOOLS];
+  const base = studioReady(deps) ? MCP_TOOLS : [...BASE_MCP_TOOLS];
+  return deps.relay ? [...base, ...RELAY_TOOLS] : base;
 }
 
 const SERVER_INSTRUCTIONS = `AI 創意工坊的生成工具。一般流程：
@@ -333,7 +413,8 @@ const SERVER_INSTRUCTIONS = `AI 創意工坊的生成工具。一般流程：
 3. create_photoset（多張套圖）或 create_image，帶 max_credits 與 request_id。
 4. 每 10–20 秒 get_job，直到 status 為 succeeded（或 failed），拿到圖片網址。
 5. write_post 寫文案，再用你自己的社群工具發文。
-規則：不生成成人或性暗示內容；不生成未成年人；真人樣貌只能用已取得同意的角色。`;
+規則：不生成成人或性暗示內容；不生成未成年人；真人樣貌只能用已取得同意的角色。
+relay_* 工具是開發者 STUDIO：直接調用模型目錄裡的模型（relay_list_models → relay_get_model → relay_quote → relay_generate → relay_get_result），帳號要先在網站的「開發者 STUDIO」開通。`;
 
 /* ───────────────────────── tools ───────────────────────── */
 
@@ -420,7 +501,67 @@ function checkBudget(deps: AgentMcpDeps, cost: number, max: number) {
   }
 }
 
+const relayModelId = z.string().regex(/^[\w.:/-]{2,160}$/, "模型 id 格式不對");
+const relayListInput = z.object({
+  type: z.enum(["image", "video", "audio"]).optional(), query: z.string().max(100).optional(),
+  limit: z.number().int().min(1).max(100).optional(), offset: z.number().int().min(0).max(5000).optional(),
+}).strict();
+const relayModelInput = z.object({ model: relayModelId }).strict();
+const relayQuoteInput = z.object({ model: relayModelId, input: z.record(z.unknown()) }).strict();
+const relayGenerateInput = z.object({
+  model: relayModelId, input: z.record(z.unknown()),
+  max_credits: z.number().positive(), request_id: z.string().regex(/^[\x21-\x7e]{1,128}$/).optional(),
+}).strict();
+const relayResultInput = z.object({ job_id: z.string().regex(/^[0-9a-fA-F-]{8,64}$/) }).strict();
+
+async function callRelayTool(deps: AgentMcpDeps, ctx: Ctx, name: string, args: unknown): Promise<unknown> {
+  if (!deps.relay) throw new McpToolError("unavailable", "這個伺服器沒有開放開發者 STUDIO 工具。");
+  const send = async (req: Parameters<NonNullable<AgentMcpDeps["relay"]>>[1]) => {
+    const r = await deps.relay!(ctx.token, req);
+    if (r.status >= 400) {
+      const body = r.body && typeof r.body === "object" ? r.body : {};
+      throw new McpToolError(typeof body.code === "string" ? body.code : `http_${r.status}`,
+        typeof body.error === "string" ? body.error : "伺服器發生錯誤，請稍後再試。");
+    }
+    return r.body;
+  };
+  switch (name) {
+    case "relay_list_models": {
+      const v = parse(relayListInput, args);
+      const q = new URLSearchParams();
+      if (v.type) q.set("type", v.type);
+      if (v.query) q.set("q", v.query);
+      if (v.limit !== undefined) q.set("limit", String(v.limit));
+      if (v.offset !== undefined) q.set("offset", String(v.offset));
+      return send({ method: "GET", path: `/models${q.size ? `?${q}` : ""}` });
+    }
+    case "relay_get_model": {
+      const v = parse(relayModelInput, args);
+      return send({ method: "GET", path: `/models?id=${encodeURIComponent(v.model)}` });
+    }
+    case "relay_quote": {
+      const v = parse(relayQuoteInput, args);
+      return send({ method: "POST", path: "/quote", body: { model: v.model, input: v.input } });
+    }
+    case "relay_generate": {
+      const v = parse(relayGenerateInput, args);
+      return send({
+        method: "POST", path: "/generations",
+        body: { model: v.model, input: v.input, max_credits: v.max_credits },
+        idempotencyKey: v.request_id ?? randomUUID(),
+      });
+    }
+    case "relay_get_result": {
+      const v = parse(relayResultInput, args);
+      return send({ method: "GET", path: `/generations/${v.job_id}` });
+    }
+    default:
+      throw new McpToolError("unknown_tool", `沒有這個工具：${name}`);
+  }
+}
+
 export async function callTool(deps: AgentMcpDeps, ctx: Ctx, name: string, args: unknown): Promise<unknown> {
+  if (RELAY_TOOL_NAMES.has(name)) return callRelayTool(deps, ctx, name, args);
   if (STUDIO_TOOL_NAMES.has(name)) {
     if (!studioReady(deps)) throw new McpToolError("unavailable", "這個伺服器沒有開放 UGC 與漫劇工具。");
     return callStudioTool(deps as StudioDeps, ctx, name, args, McpToolError);

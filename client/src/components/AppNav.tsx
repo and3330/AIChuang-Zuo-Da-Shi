@@ -51,6 +51,7 @@ export const DESTINATIONS: Destination[] = [
   { href: "/store", label: tr("會員商城"), icon: "fa-store", group: "me" },
   { href: "/account", label: tr("帳戶設定"), icon: "fa-user-gear", group: "me" },
   { href: "/transactions", label: tr("交易記錄"), icon: "fa-receipt", group: "me" },
+  { href: "/developer", label: tr("開發者 STUDIO"), icon: "fa-code", group: "me" },
   { href: "/character-library", label: tr("角色庫"), icon: "fa-user-group", group: "assets" },
   { href: "/scene-library", label: tr("場景庫"), icon: "fa-mountain-sun", group: "assets" },
   { href: "/gold", label: tr("黃金專區"), icon: "fa-crown", group: "admin", goldOnly: true },
