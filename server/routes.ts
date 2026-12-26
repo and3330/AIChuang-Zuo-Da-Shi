@@ -8,7 +8,7 @@ import { randomBytes, randomInt } from "crypto";
 import bcrypt from "bcryptjs";
 import Stripe from "stripe";
 import { airwallexConfigured, createIntent, getIntent, hostedCheckoutUrl, webhookIsGenuine, type AirwallexIntent } from "./airwallex";
-import { lineLoginConfigured, lineAuthorizeUrl, lineProfileFromCode } from "./lineLogin";
+import { lineLoginConfigured, lineAuthorizeUrl, lineProfileFromCode, lineCallbackAction, newLineLoginState, type LineLoginState } from "./lineLogin";
 import { linePlaceholderEmail, realEmail } from "@shared/lineAccount";
 import { newebpayConfigured, buildPaymentForm, readPaidNotice, orderNoFor, userIdFromOrderNo, NEWEBPAY_LIMITS, type NewebpayMethod } from "./newebpay";
 import { ATLAS_SEED_MODEL, createAtlasSeedClient } from "./atlasSeed";
@@ -541,23 +541,38 @@ Sitemap: ${CANONICAL_URL}/sitemap.xml`;
     res.json({ line: lineLoginConfigured() });
   });
 
+  /** 這個瀏覽器還沒用掉的登入 state；沿用同一組，開兩個分頁才不會互相蓋掉。 */
+  const pendingLineLogin = (req: Request): LineLoginState =>
+    ((req.session as any).lineLogin ??= newLineLoginState());
+
   app.get("/api/auth/line", (req, res) => {
     if (!lineLoginConfigured()) return res.redirect("/login?error=line_failed");
-    const state = randomBytes(32).toString("hex"), nonce = randomBytes(16).toString("hex");
-    (req.session as any).lineLogin = { state, nonce };
-    res.redirect(lineAuthorizeUrl(state, nonce));
+    const login = pendingLineLogin(req);
+    res.redirect(lineAuthorizeUrl(login.state, login.nonce));
+  });
+
+  // 登入頁先拿好授權網址，按鈕直接連到 LINE：iPhone 上經過程式跳轉不會打開 LINE App。
+  app.get("/api/auth/line/url", (req, res) => {
+    res.set("Cache-Control", "no-store");
+    if (!lineLoginConfigured()) return res.status(404).json({ error: "LINE 登入尚未啟用" });
+    const login = pendingLineLogin(req);
+    res.json({ url: lineAuthorizeUrl(login.state, login.nonce) });
   });
 
   app.get("/api/auth/line/callback", async (req, res) => {
     try {
       const { code, state } = req.query;
-      const saved = (req.session as any).lineLogin as { state: string; nonce: string } | undefined;
+      const saved = (req.session as any).lineLogin as LineLoginState | undefined;
       delete (req.session as any).lineLogin;
-      // 使用者在 LINE 按了取消，或 state 對不上（不是從本站開始的登入）：一律當作失敗。
-      if (typeof code !== "string" || !code || code.length > 2000 || !saved || typeof state !== "string" || state !== saved.state) {
-        return res.redirect("/login?error=line_failed");
+      const action = lineCallbackAction(code, state, saved);
+      if (action === "retry") {
+        const login = newLineLoginState(true);
+        (req.session as any).lineLogin = login;
+        return res.redirect(lineAuthorizeUrl(login.state, login.nonce, true));
       }
-      const profile = await lineProfileFromCode(code, saved.nonce);
+      // 使用者在 LINE 按了取消，或重試後 state 還是對不上：當作失敗。
+      if (action === "fail" || !saved) return res.redirect("/login?error=line_failed");
+      const profile = await lineProfileFromCode(code as string, saved.nonce);
 
       let user = await storage.getUserByLineId(profile.lineId);
       let registrationEventId: string | undefined;

@@ -6,7 +6,7 @@ process.env.LINE_CHANNEL_ID = "1234567890";
 process.env.LINE_CHANNEL_SECRET = "test-channel-secret-not-real";
 delete process.env.LINE_REDIRECT_URI;
 
-const { lineLoginConfigured, lineAuthorizeUrl, lineProfileFromCode, lineRedirectUri } = await import("../server/lineLogin");
+const { lineLoginConfigured, lineAuthorizeUrl, lineCallbackAction, newLineLoginState, lineProfileFromCode, lineRedirectUri } = await import("../server/lineLogin");
 const { linePlaceholderEmail, realEmail } = await import("../shared/lineAccount");
 
 assert.equal(lineLoginConfigured(), true);
@@ -22,6 +22,27 @@ assert.equal(url.searchParams.get("state"), "state-abc");
 assert.equal(url.searchParams.get("nonce"), "nonce-xyz");
 assert.equal(url.searchParams.get("scope"), "profile openid email");
 assert.ok(!url.href.includes("test-channel-secret"));
+
+// 平常不關掉自動開 App；重試時才改用網頁登入。
+assert.equal(url.searchParams.get("disable_auto_login"), null);
+assert.equal(new URL(lineAuthorizeUrl("s", "n", true)).searchParams.get("disable_auto_login"), "true");
+
+// 轉回來的處理：對得上才放行，對不上只重試一次。
+{
+  const a = newLineLoginState(), b = newLineLoginState(), r = newLineLoginState(true);
+  assert.notEqual(a.state, b.state);
+  assert.equal(lineCallbackAction("c", a.state, a), "ok");
+  assert.equal(lineCallbackAction("c", r.state, r), "ok");
+  assert.equal(lineCallbackAction("c", a.state, undefined), "retry"); // 開到另一個瀏覽器
+  assert.equal(lineCallbackAction("c", a.state, b), "retry");
+  assert.equal(lineCallbackAction("c", r.state, undefined), "fail");  // 重試過了，不再繞圈
+  assert.equal(lineCallbackAction("c", r.state, a), "fail");
+  assert.equal(lineCallbackAction(undefined, a.state, a), "fail");    // 使用者按取消
+  assert.equal(lineCallbackAction("", a.state, a), "fail");
+  assert.equal(lineCallbackAction("x".repeat(2001), a.state, a), "fail");
+  assert.equal(lineCallbackAction("c", undefined, a), "fail");
+  assert.equal(lineCallbackAction(["c"], a.state, a), "fail");
+}
 
 const SUB = "U" + "0123456789abcdef".repeat(2);
 type Call = { url: string; body: URLSearchParams };

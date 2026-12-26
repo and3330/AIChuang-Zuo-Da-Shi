@@ -57,6 +57,8 @@ function AuthPage() {
   const [activeTab, setActiveTab] = useState<"login" | "register">("login");
   // 伺服器有設定 LINE 登入才顯示按鈕。
   const { data: providers } = useQuery<{ line: boolean }>({ queryKey: ["/api/auth/providers"], staleTime: 5 * 60_000 });
+  // LINE 授權網址跟著這次的 session，不留快取；還沒拿到之前按鈕走 /api/auth/line。
+  const { data: lineUrl } = useQuery<{ url: string }>({ queryKey: ["/api/auth/line/url"], enabled: !!providers?.line, staleTime: 0, gcTime: 0, refetchOnWindowFocus: false });
   const { toast: loginToast } = useToast();
   // LINE 或 Google 登入沒成功時會被帶回 /login?error=…：說一聲，不要讓人以為沒反應。
   useEffect(() => {
@@ -329,13 +331,14 @@ function AuthPage() {
 
           {providers?.line && (
             <Button
-              type="button"
+              asChild
               className="w-full flex items-center justify-center gap-3 bg-[#06C755] hover:bg-[#05b34c] text-white py-6 mb-3 text-base font-bold"
-              onClick={() => { window.location.href = "/api/auth/line"; }}
-              data-testid="button-line-login"
             >
-              <i className="fab fa-line text-2xl" aria-hidden="true" />
-              <span>{tr("使用 LINE 登入")}</span>
+              {/* 一定要是真的連結：iPhone 上用程式跳轉不會打開 LINE App。 */}
+              <a href={lineUrl?.url || "/api/auth/line"} data-testid="button-line-login">
+                <i className="fab fa-line text-2xl" aria-hidden="true" />
+                <span>{tr("使用 LINE 登入")}</span>
+              </a>
             </Button>
           )}
 
