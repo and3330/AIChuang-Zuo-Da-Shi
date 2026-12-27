@@ -150,6 +150,9 @@ export const KLING45 = {
  * 最長 40 秒約 NT$3.8。扣手續費後仍在成本 2.5 倍以上：旁白 1、配樂 12（2026-12-21 由 15 降到 12，約 2.9 倍）。
  */
 export const UGC_FINISH_COST = { voiceLine: 1, music: 12 } as const;
+/** 漫劇整集配樂：跟 UGC 完片的配樂同一個價錢（一段最長 40 秒的純音樂，片子更長就循環）。一集只收一次。 */
+export const DRAMA_MUSIC_COST = UGC_FINISH_COST.music;
+export const DRAMA_MUSIC_SECONDS = 40;
 
 /**
  * 無聲片段補音效（Kling 4.0／4.5 做出來的影片沒有聲音）：Mirelo SFX 看畫面生成環境音與動作音效。

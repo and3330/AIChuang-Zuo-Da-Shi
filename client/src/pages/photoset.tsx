@@ -1051,7 +1051,13 @@ export default function PhotosetPage({ variant = "studio" }: { variant?: Variant
                     {batch.failedCount > 0 && <span className="text-red-500">{tr("，失敗 {0}（已退點）", { 0: batch.failedCount })}</span>}
                   </p>
                 </div>
-                <div className="flex items-center gap-2">
+                <div className="flex items-center gap-2 flex-wrap">
+                  {batchDone && batch.completedCount > 0 && (
+                    <a href={`/api/vault/download-zip?${batch.generations.map(g => imageOf(g)).filter((u): u is string => !!u && /^https:\/\//.test(u)).map(u => `url=${encodeURIComponent(u)}`).join("&")}`} download
+                      className="px-3 h-9 flex items-center gap-1.5 rounded-lg bg-slate-900 text-white text-xs font-semibold" data-testid="button-photoset-download-all">
+                      <i className="fas fa-download text-[10px]" />{tr("整組下載（{0} 張）", { 0: batch.completedCount })}
+                    </a>
+                  )}
                   {batchDone && batch.completedCount > 0 && <Link href="/vault"><span className="px-3 h-9 flex items-center rounded-lg border border-slate-200 text-xs text-slate-600 hover:border-indigo-300 cursor-pointer">{tr("到作品庫看")}</span></Link>}
                   {character && savableUrls.length > 0 && (
                     <button onClick={() => saveToPackMutation.mutate(savableUrls)} disabled={saveToPackMutation.isPending || savableUrls.every(isSaved) || packRoom <= 0}

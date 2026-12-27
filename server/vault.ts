@@ -12,6 +12,9 @@
 import type { Express, Request, Response, NextFunction } from "express";
 import { z } from "zod";
 import type { ImageGeneration, VideoGeneration } from "@shared/schema";
+import { Readable } from "node:stream";
+import archiver from "archiver";
+import sharp from "sharp";
 import { assertAllowedRemoteUrl, fetchImageWithLimits } from "./ssrfGuard";
 
 /**
@@ -53,6 +56,22 @@ export type VaultJob = {
   prompt: string;
   createdAt: string | null;
 };
+
+const DOWNLOAD_MAX_BYTES = 500 * 1024 * 1024;
+const ZIP_MAX_FILES = 20;
+const THUMB_SIZE = 480;
+const THUMB_CACHE_MAX = 300;
+const thumbCache = new Map<string, Buffer>();
+/** 整組下載收到的網址：只留字串、去掉重複、最多 20 個。 */
+export function zipUrls(raw: unknown): string[] {
+  const list = Array.isArray(raw) ? raw : raw == null ? [] : [raw];
+  return Array.from(new Set(list.filter((x): x is string => typeof x === "string" && x.length > 0 && x.length < 600))).slice(0, ZIP_MAX_FILES);
+}
+/** 下載時的檔名：只留英數字，避免標頭被塞進奇怪的字。 */
+export function downloadName(pathname: string, ext: string): string {
+  const base = (pathname.split("/").pop() ?? "").replace(/\.[^.]*$/, "").replace(/[^A-Za-z0-9_-]/g, "").slice(-40);
+  return `aichuang-${base || "work"}.${ext.replace(/[^a-z0-9]/g, "")}`;
+}
 
 const JOB_FAILED_WINDOW_MS = 48 * 3600 * 1000;
 const iso = (d: Date | string | null | undefined) => (d ? new Date(d).toISOString() : null);
@@ -233,6 +252,84 @@ export function registerVaultRoutes(
     } catch (e) {
       console.error("Vault delete failed:", e instanceof Error ? e.message : "unknown");
       res.status(500).json({ error: "刪除失敗，請稍後再試。" });
+    }
+  });
+
+  /**
+   * 下載作品：由網站自己送出檔案並標成「附件」，手機才會真的存檔，而不是開新分頁。
+   * 只送我們 CDN 上的檔案；邊收邊送，不把整支影片放進記憶體。
+   */
+  app.get("/api/vault/download", requireAuth, async (req, res) => {
+    const url = typeof req.query.url === "string" ? req.query.url : "";
+    try {
+      const safe = assertAllowedRemoteUrl(url); // our CDN only
+      const ext = (safe.pathname.toLowerCase().match(/\.(png|jpe?g|webp|mp4|mov|webm)$/)?.[1] ?? "").replace("jpeg", "jpg");
+      if (!ext) return res.status(400).json({ error: "這個檔案不能下載。" });
+      const upstream = await fetch(safe.toString(), { redirect: "error", signal: AbortSignal.timeout(120_000) });
+      if (!upstream.ok || !upstream.body) return res.status(502).json({ error: "檔案暫時讀不到，請稍後再試。" });
+      const size = Number(upstream.headers.get("content-length") ?? 0);
+      if (size > DOWNLOAD_MAX_BYTES) return res.status(413).json({ error: "檔案太大了。" });
+      const video = ext === "mp4" || ext === "mov" || ext === "webm";
+      res.setHeader("Content-Type", video ? (ext === "mov" ? "video/quicktime" : `video/${ext}`) : `image/${ext === "jpg" ? "jpeg" : ext}`);
+      res.setHeader("Content-Disposition", `attachment; filename="${downloadName(safe.pathname, ext)}"`);
+      res.setHeader("Cache-Control", "private, no-store");
+      if (size > 0) res.setHeader("Content-Length", String(size));
+      const body = Readable.fromWeb(upstream.body as any);
+      body.on("error", () => res.destroy());
+      body.pipe(res);
+    } catch {
+      if (!res.headersSent) res.status(400).json({ error: "無法下載這個檔案。" });
+    }
+  });
+
+  /** 整組下載：把一組圖片（最多 20 張，只收我們 CDN 上的）包成一個 zip。 */
+  app.get("/api/vault/download-zip", requireAuth, async (req, res) => {
+    const urls = zipUrls(req.query.url);
+    if (urls.length === 0) return res.status(400).json({ error: "沒有可以下載的圖片。" });
+    let safe: URL[];
+    try { safe = urls.map(u => assertAllowedRemoteUrl(u)); } catch { return res.status(400).json({ error: "無法下載這個檔案。" }); }
+    res.setHeader("Content-Type", "application/zip");
+    res.setHeader("Content-Disposition", `attachment; filename="aichuang-${safe.length}.zip"`);
+    res.setHeader("Cache-Control", "private, no-store");
+    const archive = archiver("zip", { store: true }); // 圖片本身已經壓過，不再壓一次
+    archive.on("error", () => res.destroy());
+    archive.pipe(res);
+    let added = 0;
+    for (let i = 0; i < safe.length; i++) {
+      const u = safe[i];
+      try {
+        const buf = await fetchImageWithLimits(u.toString(), { maxBytes: 30 * 1024 * 1024, timeoutMs: 30_000 });
+        const ext = (u.pathname.toLowerCase().match(/\.(png|jpe?g|webp)$/)?.[1] ?? "jpg").replace("jpeg", "jpg");
+        archive.append(buf, { name: `${String(i + 1).padStart(2, "0")}.${ext}` });
+        added++;
+      } catch { /* 這一張讀不到就跳過，其他照送 */ }
+    }
+    if (added === 0) archive.append("這一組圖片暫時讀不到，請稍後再試。", { name: "讀我.txt" });
+    await archive.finalize();
+  });
+
+  /**
+   * 作品庫的縮圖：把 CDN 上的原圖縮成小張 WebP 再送，手機一頁 60 張不用載 60 張原圖。
+   * 只收我們 CDN 的圖；做過的留在記憶體裡（最多 300 張），瀏覽器也會快取 7 天。
+   */
+  app.get("/api/vault/thumb", requireAuth, async (req, res) => {
+    const url = typeof req.query.url === "string" ? req.query.url : "";
+    try {
+      const safe = assertAllowedRemoteUrl(url); // our CDN only
+      const key = safe.toString();
+      let thumb = thumbCache.get(key);
+      if (thumb) { thumbCache.delete(key); thumbCache.set(key, thumb); }
+      else {
+        const buf = await fetchImageWithLimits(key, { maxBytes: 30 * 1024 * 1024, timeoutMs: 30_000 });
+        thumb = await sharp(buf).rotate().resize(THUMB_SIZE, THUMB_SIZE, { fit: "cover", position: "attention", withoutEnlargement: true }).webp({ quality: 72 }).toBuffer();
+        thumbCache.set(key, thumb);
+        if (thumbCache.size > THUMB_CACHE_MAX) thumbCache.delete(thumbCache.keys().next().value as string);
+      }
+      res.setHeader("Content-Type", "image/webp");
+      res.setHeader("Cache-Control", "private, max-age=604800, immutable");
+      res.send(thumb);
+    } catch {
+      res.status(400).json({ error: "無法讀取這張圖片。" });
     }
   });
 

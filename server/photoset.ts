@@ -212,6 +212,8 @@ export type PhotosetPlan = {
   caption?: string; hashtags?: string[];
   /** ugc mode: director's intent (hook, structure, rhythm) and the video generations. */
   intent?: string; clips?: PhotosetClip[];
+  /** ugc mode: an English background-music prompt written for this film (used in 完片後製). */
+  music?: string;
   /** ugc mode: three alternative 3-second hooks (the chosen one is shot 1's subtitle). */
   hooks?: UgcHook[];
   /** The planner's unchecked clip list, only between parsePlan and finishUgcPlan. */
@@ -317,10 +319,18 @@ ${SHOT_RULES}
 
 【整組的節奏】
 - ${replica ? "第二張以後" : `${req.count} 張之間`}彼此要有明顯差異，避免重複的姿勢或構圖，並善用情境圖場景中的不同位置與元素；光線、色調與氛圍維持和情境圖一致。
-- 景別要有遠有近：至少包含一張環境全景、一張半身、一張臉部或細節特寫（張數不足時依序優先）。
+- 景別要有遠有近：至少包含一張環境全景、一張半身、一張臉部或細節特寫（張數不足時依序優先）。${closeUpRule(req.count)}
 - 不要改變人物身分、年齡或場景。${poseBlock(poses)}${userExtras(req)}
 
 ${outputFormat(req.count)}`;
+}
+
+/** 張數夠多（6 張以上，九宮格是 9 張）時，固定放特寫當整組的停頓：眼神、手、小道具。 */
+export function closeUpCount(count: number): number { return count >= 9 ? 2 : count >= 6 ? 1 : 0; }
+function closeUpRule(count: number): string {
+  const n = closeUpCount(count);
+  if (n === 0) return "";
+  return `\n- 這一組固定放 ${n} 張「插入特寫」，不要排在第一張${n === 2 ? "，兩張也不要相鄰" : ""}：畫面只拍一個局部，從「眼神、手部動作、身上或手上的小道具」裡挑${n === 2 ? "兩種不同的" : "一種"}。背景虛化成色塊，光線與色調和其他張一致；它的作用是讓整組圖有呼吸，不是再拍一次半身。`;
 }
 
 function buildCharacterPrompt(req: PlanRequest, refLooks: number, poses: PlanPose[]): string {
@@ -357,7 +367,7 @@ ${SHOT_RULES}
 - 每個鏡頭都要寫出拍攝地點中的具體位置與背景元素，因為生成時沒有場景參考圖。
 - 補充資訊若指定了服裝，每一個鏡頭的提示詞都必須完整寫出這套服裝；若指定了姿勢，每一個鏡頭都以該姿勢為主，只變化景別、拍攝角度、表情、視線與在場景中的位置。
 - 沒有指定姿勢時，${req.count} 張之間的姿勢要有明顯差異。
-- 景別要有遠有近：至少包含一張環境全景、一張半身、一張臉部或細節特寫（張數不足時依序優先）。
+- 景別要有遠有近：至少包含一張環境全景、一張半身、一張臉部或細節特寫（張數不足時依序優先）。${closeUpRule(req.count)}
 - 第一張適合當封面：最能代表整組氛圍、主體清楚。
 - 所有鏡頭都是同一位角色，不要改變人物身分與年齡。${poseBlock(poses)}${userExtras(req)}
 
@@ -528,6 +538,8 @@ ${SHOT_RULES}
 - 只寫非語言聲音（Sound: …）${spec.audio ? "" : "，可以省略"}；不寫台詞、旁白、配樂。
 - 結尾固定加上：The product keeps its exact shape, color and label in every shot. No text overlay, no subtitles, no speech.${userExtras(req)}
 
+【music：配樂提示詞】這支片會在後製加一段純音樂。依這支片的內容與情緒曲線寫一段英文的配樂提示詞，280 個字元以內，逗號分隔，依序是：曲風（一到兩種，要配得上商品與受眾，不要每次都是 upbeat acoustic）、主要樂器與音色（兩到三樣）、速度（寫出大約的 BPM）、混音與空間感、隨時間的變化（開頭鉤子怎麼進、中段怎麼鋪、結尾行動呼籲前怎麼收）、情緒。純音樂，不要人聲與歌詞；要留空間給旁白，不搶話；不寫歌手、樂團或歌名。
+
 【貼文文案】
 - caption：繁體中文，60–120 字，第一人稱，搭配這支影片發布用；規則同字幕。
 - hashtags：5–8 個，不含 # 符號。
@@ -535,7 +547,7 @@ ${DE_AI_NOTE}
 
 【輸出格式】
 只輸出一個 JSON 物件，不要有任何其他文字或 Markdown：
-{"analysis":"……","intent":"……","hooks":[{"text":"……","formula":"……"}],"shots":[{"title":"……","purpose":"鉤子｜……","framing":"近景","angle":"平視","camera":"手持微晃","action":"……","sound":"……","seconds":3,"prompt":"關鍵幀提示詞","subtitle":"字幕"${voice ? ',"narration":"旁白"' : ""}}],"clips":[{"shots":[1,2,3],"motion":"Style lock: …"}],"caption":"……","hashtags":["……"]}
+{"analysis":"……","intent":"……","hooks":[{"text":"……","formula":"……"}],"shots":[{"title":"……","purpose":"鉤子｜……","framing":"近景","angle":"平視","camera":"手持微晃","action":"……","sound":"……","seconds":3,"prompt":"關鍵幀提示詞","subtitle":"字幕"${voice ? ',"narration":"旁白"' : ""}}],"clips":[{"shots":[1,2,3],"motion":"Style lock: …"}],"music":"……","caption":"……","hashtags":["……"]}
 shots 陣列必須剛好 ${req.count} 個元素，clips 陣列剛好 ${clipCount} 個元素。`;
 }
 
@@ -677,6 +689,7 @@ export function parsePlan(value: unknown, count: number): PhotosetPlan {
     ...(typeof parsed?.caption === "string" && parsed.caption.trim() ? { caption: parsed.caption.trim().slice(0, 600) } : {}),
     ...(hashtags.length > 0 ? { hashtags } : {}),
     ...(typeof parsed?.intent === "string" && parsed.intent.trim() ? { intent: parsed.intent.trim().slice(0, 1200) } : {}),
+    ...(typeof parsed?.music === "string" && parsed.music.trim() ? { music: parsed.music.trim().slice(0, 300) } : {}),
     ...(() => {
       const hooks: UgcHook[] = (Array.isArray(parsed?.hooks) ? parsed.hooks : [])
         .map((h: any) => ({ text: typeof h?.text === "string" ? h.text.trim().slice(0, 40) : "", formula: typeof h?.formula === "string" ? h.formula.trim().slice(0, 30) : "" }))

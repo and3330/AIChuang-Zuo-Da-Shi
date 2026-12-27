@@ -6,6 +6,7 @@ import { apiRequest } from "@/lib/queryClient";
 import { useStoredString } from "@/lib/stored";
 import { useUser } from "@/hooks/use-user";
 import { NavigationHeader } from "@/components/AppNav";
+import { VaultPicker } from "@/components/VaultPicker";
 import { PICKABLE_VOICES } from "@shared/dramaVoices";
 import {
   AVATAR_COST_PER_SECOND, AVATAR_MAX_CHARS, AVATAR_SCRIPT_CARDS, AVATAR_SCRIPT_LENGTHS, AVATAR_SCRIPT_STYLES, AVATAR_SCRIPT_TABS, AVATAR_TOPIC_MAX_CHARS,
@@ -65,8 +66,17 @@ export default function AvatarPage() {
   const { user } = useUser();
   const queryClient = useQueryClient();
   const fileRef = useRef<HTMLInputElement>(null);
-  const [image, setImage] = useState<string | null>(null);
-  const [preview, setPreview] = useState<string | null>(null);
+  // 選好的照片留在這台裝置上（只記網址形式的：角色、作品庫的圖），重新整理後還在。
+  // 從作品庫按「做成數位人」帶 ?image= 進來時，直接用那張圖。
+  const [storedImage, setStoredImage] = useStoredString("draft-avatar-image");
+  const firstImage = (() => {
+    try { const u = new URLSearchParams(window.location.search).get("image") ?? ""; if (/^https:\/\//.test(u)) return u; } catch { /* ignore */ }
+    return /^https:\/\//.test(storedImage) ? storedImage : null;
+  })();
+  const [image, setImage] = useState<string | null>(firstImage);
+  const [preview, setPreview] = useState<string | null>(firstImage);
+  const [picking, setPicking] = useState(false);
+  useEffect(() => { setStoredImage(image && /^https:\/\//.test(image) ? image : ""); }, [image]);
   const [uploading, setUploading] = useState(false);
   const [text, setText] = useStoredString("draft-avatar");
   const [voice, setVoice] = useState(PICKABLE_VOICES[0].id);
@@ -195,6 +205,7 @@ export default function AvatarPage() {
           <p className="text-base text-slate-600 mt-2">{tr("選一張人像、打一段話、選一個聲音，就能做出一支會開口說話的影片。")}</p>
         </div>
 
+        {picking && <VaultPicker onPick={url => { setImage(url); setPreview(url); setError(null); setPicking(false); }} onClose={() => setPicking(false)} />}
         <Step n={1} title={tr("選一張人像")}>
           <div className="flex items-start gap-4 flex-wrap">
             <button type="button" onClick={() => fileRef.current?.click()} disabled={uploading}
@@ -211,6 +222,9 @@ export default function AvatarPage() {
             <div className="flex-1 min-w-[12rem] text-sm text-slate-600 leading-relaxed">
               <p>{tr("請用正面、臉部清楚、光線充足的半身照，效果最好。")}</p>
               {preview && <button type="button" onClick={() => fileRef.current?.click()} className="mt-2 font-semibold text-indigo-600 underline underline-offset-4">{tr("換一張")}</button>}
+              <button type="button" onClick={() => setPicking(true)} className="mt-3 flex items-center justify-center gap-2 h-12 px-4 rounded-xl border border-slate-200 bg-white text-base font-semibold text-slate-700 hover:border-indigo-300" data-testid="avatar-pick-vault">
+                <i className="fas fa-images text-sm" aria-hidden="true" />{tr("從作品庫選一張")}
+              </button>
             </div>
           </div>
           {faces.length > 0 && (

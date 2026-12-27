@@ -4,6 +4,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { apiRequest } from "@/lib/queryClient";
 import { dramaSceneSeconds, dramaVideoCost } from "@shared/dramaMotion";
 import { filmQuote, sceneImage, sceneVideo, trialScene } from "@shared/dramaSimple";
+import { DRAMA_MUSIC_COST } from "@shared/pricing";
 import { Card, errorText, ErrorNote, MainButton, SoftButton, Working, type StepProps } from "./shared";
 
 // 第四步「出影片」：先讓一格動起來，喜歡再做整集。
@@ -42,7 +43,7 @@ export function FilmStep({ episode, scenes, refresh, go }: StepProps) {
   }
 
   if (batch || joining) {
-    const title = joining ? tr("最後一步：接成一支影片、加上字幕") : quote.clips > 0 ? tr("正在讓漫畫動起來，做好 {0}／{1} 格", { 0: clips, 1: scenes.length }) : tr("正在配音");
+    const title = scenes[0]?.bgmStatus === "generating" ? tr("正在做配樂，約一到兩分鐘") : joining ? tr("最後一步：接成一支影片、加上字幕") : quote.clips > 0 ? tr("正在讓漫畫動起來，做好 {0}／{1} 格", { 0: clips, 1: scenes.length }) : tr("正在配音");
     return (
       <div className="space-y-4">
         <Working title={title} done={clips} total={scenes.length + 1} />
@@ -59,6 +60,12 @@ export function FilmStep({ episode, scenes, refresh, go }: StepProps) {
         <h2 className="text-2xl font-extrabold text-slate-900 text-center">{tr("你的漫劇完成了！")}</h2>
         <video src={episode.compiledVideoUrl!} poster={sceneImage(scenes[0]) ?? undefined} controls playsInline className="block max-w-full max-h-[56dvh] mx-auto rounded-3xl bg-black shadow-lg" />
         <a href={episode.compiledVideoUrl!} download target="_blank" rel="noreferrer" className="w-full min-h-[60px] rounded-2xl text-lg font-extrabold flex items-center justify-center gap-2 bg-indigo-600 text-white" data-testid="drama-download"><i className="fas fa-download" aria-hidden />{tr("下載影片")}</a>
+        {scenes[0]?.bgmUrl
+          ? <p className="text-base text-slate-600 text-center" data-testid="drama-music-done"><i className="fas fa-music text-indigo-500 mr-1.5" aria-hidden />{tr("已經加上配樂。")}</p>
+          : <SoftButton onClick={() => void run("music", () => apiRequest("POST", `/api/drama/episodes/${episode.id}/music`, {}))} busy={busy === "music"} disabled={!!busy} testId="drama-music">
+              {busy !== "music" && <i className="fas fa-music" aria-hidden />}{tr("加上配樂（{0} 積分）", { 0: DRAMA_MUSIC_COST })}
+            </SoftButton>}
+        <ErrorNote text={error} />
         <SoftButton onClick={() => go("comic")}>{tr("想改哪一格，回去看漫畫")}</SoftButton>
       </div>
     );

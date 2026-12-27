@@ -98,6 +98,8 @@ export interface CompileEpisodeOpts {
    * Clamped to [0, 2000] and additionally to half the shortest clip.
    */
   crossfadeMs?: number;
+  /** 整集配樂（我們 CDN 上的音檔）：壓低音量墊在對白底下，片子比音樂長就循環，結尾淡出。 */
+  musicUrl?: string;
 }
 
 export interface CompileEpisodeResult {
@@ -218,6 +220,15 @@ function isAllowedMediaUrl(raw: string): boolean {
   } catch {
     return false;
   }
+}
+
+/** 配樂混音：音樂壓到對白底下（有對白的片 0.2，沒聲音的片 0.6），開頭淡入 1 秒、結尾淡出 2 秒。 */
+export function musicMixFilter(hasAudio: boolean, totalSec: number): string {
+  const out = Math.max(0, totalSec - 2).toFixed(2);
+  const music = `[1:a]aformat=sample_rates=48000:channel_layouts=stereo,volume=${hasAudio ? 0.2 : 0.6},afade=t=in:d=1,afade=t=out:st=${out}:d=2`;
+  return hasAudio
+    ? `${music}[m];[0:a]aformat=sample_rates=48000:channel_layouts=stereo[v];[v][m]amix=inputs=2:duration=first:dropout_transition=0:normalize=0[a]`
+    : `${music}[a]`;
 }
 
 /** 配音開始前的空白（秒）：讓畫面先起手，嘴型再開口。 */
@@ -518,8 +529,26 @@ export async function compileEpisode(
     console.log(`[DramaCompiler] Running ffmpeg concat…`);
     await runFfmpegConcat(videoPaths, audioFlags, durations, assPath, fontDir, crossfadeSec, outputPath);
 
+    // 5b. 配樂（有才做；失敗就用沒有配樂的版本，不讓整支片失敗）
+    let finalPath = outputPath;
+    if (opts.musicUrl) {
+      try {
+        const musicPath = path.join(workDir, "bgm.audio");
+        await downloadVideo(opts.musicUrl, musicPath);
+        const total = (await probeDuration(outputPath)) ?? durations.reduce((s, d) => s + d, 0);
+        const mixed = path.join(workDir, "final_bgm.mp4");
+        await execFileAsync("ffmpeg", ["-y", "-i", outputPath, "-stream_loop", "-1", "-i", musicPath,
+          "-filter_complex", musicMixFilter(await hasAudioStream(outputPath), total),
+          "-map", "0:v", "-map", "[a]", "-c:v", "copy", "-c:a", "aac", "-b:a", "160k", "-t", total.toFixed(2), "-movflags", "+faststart", mixed,
+        ], { maxBuffer: 16 * 1024 * 1024, timeout: 180_000 });
+        finalPath = mixed;
+      } catch (e: any) {
+        console.warn(`[DramaCompiler] music mix failed, keeping the film without music: ${e?.message?.slice(0, 160)}`);
+      }
+    }
+
     // 6. Upload to Bunny CDN
-    const buf = await fs.readFile(outputPath);
+    const buf = await fs.readFile(finalPath);
     console.log(`[DramaCompiler] Final size: ${(buf.length / 1024 / 1024).toFixed(1)}MB`);
     const baseName = opts.outputName || `drama_compiled_${opts.episodeId}`;
     const remotePath = `users/${opts.userFolder}/videos/${baseName}.mp4`;

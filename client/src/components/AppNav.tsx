@@ -89,6 +89,25 @@ const SUBPAGES: Destination[] = [
   ...GOLD_PAGES.map(g => ({ href: g.href, label: tr("黃金・{name}", { name: g.label }), icon: g.icon, group: "admin" as Group })),
 ];
 
+/** 手機「我的」裡只在這裡列出的創作頁（首頁方塊也進得去）。 */
+const SHEET_EXTRA: Destination[] = [
+  { href: "/ugc", label: tr("UGC 實拍短片"), icon: "fa-mobile-screen", group: "main" },
+  { href: "/finish", label: tr("成片"), icon: "fa-clapperboard", group: "main" },
+];
+const SHEET_ACCOUNT = ["/store", "/account", "/transactions"];
+
+/** 把「我的」清單分成：更多創作、帳戶與積分、其他（預設收起）。 */
+export function sheetGroups(listed: Destination[], embed: boolean) {
+  const create = [...listed.filter(d => d.group === "main"), ...(embed ? [] : SHEET_EXTRA)];
+  const account = listed.filter(d => SHEET_ACCOUNT.includes(d.href));
+  const other = listed.filter(d => d.group !== "main" && !SHEET_ACCOUNT.includes(d.href));
+  return [
+    { id: "create", title: tr("更多創作"), items: create, collapsed: false },
+    { id: "account", title: tr("帳戶與積分"), items: account, collapsed: false },
+    { id: "other", title: tr("其他"), items: other, collapsed: true },
+  ];
+}
+
 function find(href: string): Destination {
   return DESTINATIONS.find(d => d.href === href)!;
 }
@@ -282,6 +301,8 @@ export default function MobileTabBar() {
   const { user } = useUser();
   const [location] = useLocation();
   const [sheetOpen, setSheetOpen] = useState(false);
+  const [moreOpen, setMoreOpen] = useState(false);
+  const embedded = useEmbed();
   const logout = useLogout();
   if (!user) return null;
 
@@ -291,6 +312,8 @@ export default function MobileTabBar() {
   const meActive = rest.some(d => isActive(location, d.href));
   const quick = QUICK.map(find);
   const listed = rest.filter(d => !QUICK.includes(d.href));
+  // 「我的」分三段。UGC 短片和成片原本只能從首頁的方塊進去，這裡也放一個入口。
+  const sheetSections = sheetGroups(listed, !!embedded);
 
   const tabCls = (active: boolean) => `flex-1 min-w-0 h-full flex flex-col items-center justify-center gap-0.5 select-none ${active ? "text-indigo-600" : "text-slate-400 active:text-slate-600"}`;
   const iconCls = (active: boolean) => `h-8 w-full max-w-[48px] rounded-full flex items-center justify-center transition-all ${active ? "bg-brand text-white shadow-glow" : ""}`;
@@ -354,17 +377,30 @@ export default function MobileTabBar() {
             })}
           </div>
 
-          <div className="bg-slate-50 rounded-2xl divide-y divide-slate-200/70 overflow-hidden mb-3">
-            {listed.map(d => (
-              <Link key={d.href} href={d.href} onClick={() => setSheetOpen(false)}>
-                <span className={`flex items-center gap-3 h-12 px-4 active:bg-slate-100 ${isActive(location, d.href) ? "text-indigo-700 font-semibold" : "text-slate-800"}`} data-testid={`menu-${d.href}`}>
-                  <i className={`fas ${d.icon} w-5 text-center text-slate-400`} />
-                  <span className="flex-1 text-[15px]">{d.label}</span>
-                  <i className="fas fa-chevron-right text-xs text-slate-300" />
-                </span>
-              </Link>
-            ))}
-          </div>
+          {/* 分成三段，一眼找得到：還能做什麼、帳戶與積分、比較少用的（先收起來） */}
+          {sheetSections.map(sec => sec.items.length > 0 && (
+            <div key={sec.id} className="mb-3" data-testid={`menu-section-${sec.id}`}>
+              {sec.collapsed ? (
+                <button type="button" onClick={() => setMoreOpen(v => !v)} aria-expanded={moreOpen}
+                  className="w-full flex items-center justify-between h-11 px-4 rounded-2xl bg-slate-50 text-[15px] text-slate-600 active:bg-slate-100" data-testid="menu-more-toggle">
+                  <span>{sec.title}</span><i className={`fas ${moreOpen ? "fa-chevron-up" : "fa-chevron-down"} text-xs text-slate-400`} />
+                </button>
+              ) : <p className="px-1 mb-1.5 text-xs font-semibold text-slate-500">{sec.title}</p>}
+              {(!sec.collapsed || moreOpen) && (
+                <div className={`bg-slate-50 rounded-2xl divide-y divide-slate-200/70 overflow-hidden ${sec.collapsed ? "mt-1.5" : ""}`}>
+                  {sec.items.map(d => (
+                    <Link key={d.href} href={d.href} onClick={() => setSheetOpen(false)}>
+                      <span className={`flex items-center gap-3 h-12 px-4 active:bg-slate-100 ${isActive(location, d.href) ? "text-indigo-700 font-semibold" : "text-slate-800"}`} data-testid={`menu-${d.href}`}>
+                        <i className={`fas ${d.icon} w-5 text-center text-slate-400`} />
+                        <span className="flex-1 text-[15px]">{d.label}</span>
+                        <i className="fas fa-chevron-right text-xs text-slate-300" />
+                      </span>
+                    </Link>
+                  ))}
+                </div>
+              )}
+            </div>
+          ))}
           <button onClick={() => { setSheetOpen(false); logout(); }} className="w-full h-12 rounded-2xl bg-slate-50 text-red-600 text-[15px] font-medium active:bg-slate-100" data-testid="button-logout-mobile">
             {tr("登出")}
           </button>

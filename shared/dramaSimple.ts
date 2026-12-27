@@ -2,7 +2,7 @@
 // 前後端共用的規則：現在走到哪一步、演員名單、換演員要改哪些幕、整集要多少積分。
 // 資料還是同一份 drama_projects／drama_episodes，進階模式（/drama/pro）打得開同一部作品。
 import type { DramaLock, DramaScene } from "./schema";
-import { IMAGE_COST, TEXT_IMAGE_COST } from "./pricing";
+import { DRAMA_MUSIC_COST, IMAGE_COST, TEXT_IMAGE_COST } from "./pricing";
 import { dramaFinishCost, dramaSceneSeconds, dramaVideoCost } from "./dramaMotion";
 import { DRAMA_VOICE_COST, dramaSceneVoice, isDramaVoice, needsDramaVoice } from "./dramaVoices";
 
@@ -111,6 +111,11 @@ export function releaseStalled(ep: StageEpisode, scenes: DramaScene[]): { scenes
   let stuck = ep.status === "scripting" || ep.compiledStatus === "compiling" || !!ep.animateAllInProgress;
   const next = scenes.map(s => {
     let out: any = s;
+    if (s.bgmStatus === "generating") {
+      // 配樂做到一半就中斷：退回配樂的積分
+      stuck = true; credits += DRAMA_MUSIC_COST;
+      out = { ...out, bgmStatus: "failed" };
+    }
     if (s.imageStatus === "generating") {
       stuck = true; credits += IMAGE_COST;
       out = { ...out, imageStatus: "failed" };

@@ -106,6 +106,7 @@ export function CastStep({ episode, project, scenes, refresh, go }: StepProps) {
           {member && (
             <MemberEditor key={member.id} member={member} photos={photosOf(member.id)} busy={busy} error={error} drawn={started}
               onClose={() => setEditing(null)}
+              onIdeas={async () => (await (await apiRequest("POST", `/api/drama/episodes/${episode.id}/cast-ideas`, { id: member.id })).json()).ideas ?? []}
               onSave={async body => { if (await change("save", { id: member.id, ...body })) setEditing(null); }}
               onPhoto={urls => change("photo", { id: member.id, imageUrls: urls })}
               onFile={file => run("photo", async () => {
@@ -125,7 +126,10 @@ export function CastStep({ episode, project, scenes, refresh, go }: StepProps) {
   );
 }
 
-function MemberEditor({ member, photos, busy, error, drawn, onClose, onSave, onPhoto, onFile, onPortrait }: {
+type CastIdea = { name: string; look: string; note: string };
+
+function MemberEditor({ member, photos, busy, error, drawn, onClose, onSave, onPhoto, onFile, onPortrait, onIdeas }: {
+  onIdeas: () => Promise<CastIdea[]>;
   member: CastMember; photos: string[]; busy: string | null; error: string | null; drawn: boolean;
   onClose: () => void; onSave: (b: { name: string; look: string; voice: string }) => void;
   onPhoto: (urls: string[]) => Promise<boolean>; onFile: (f: File) => Promise<boolean>; onPortrait: (look: string) => Promise<boolean>;
@@ -137,6 +141,14 @@ function MemberEditor({ member, photos, busy, error, drawn, onClose, onSave, onP
   if (seenLook !== member.look) { setSeenLook(member.look); setLook(member.look); }
   const [voice, setVoice] = useState(member.voice);
   const [picking, setPicking] = useState(false);
+  // 幫我想三個版本：只把名字和長相填進下面的欄位，按「存起來」才會換
+  const [ideas, setIdeas] = useState<CastIdea[] | null>(null);
+  const [thinking, setThinking] = useState(false);
+  const [ideaError, setIdeaError] = useState<string | null>(null);
+  const think = async () => {
+    setThinking(true); setIdeaError(null);
+    try { setIdeas(await onIdeas()); } catch (e) { setIdeaError(errorText(e)); } finally { setThinking(false); }
+  };
   const fileRef = useRef<HTMLInputElement>(null);
   const lead = member.id === "S1" || member.id === "S2";
   const { data: characters = [] } = useQuery<CharacterLibraryItem[]>({ queryKey: ["/api/character-library"], enabled: lead });
@@ -178,6 +190,29 @@ function MemberEditor({ member, photos, busy, error, drawn, onClose, onSave, onP
             )}
           </div>
         )}
+        <div data-testid="drama-cast-ideas">
+          <SoftButton onClick={() => { void think(); }} busy={thinking} disabled={!!busy || thinking} testId="drama-ideas">
+            {!thinking && <i className="fas fa-lightbulb" aria-hidden />}{thinking ? tr("正在想…") : ideas ? tr("再想三個") : tr("幫我想三個不一樣的版本（免費）")}
+          </SoftButton>
+          <ErrorNote text={ideaError} />
+          {ideas && (
+            <ul className="mt-3 space-y-2">
+              {ideas.map((it, i) => {
+                const on = name === it.name && look === it.look;
+                return (
+                  <li key={i}>
+                    <button type="button" onClick={() => { setName(it.name); setLook(it.look); }} aria-pressed={on}
+                      className={`w-full text-left rounded-2xl border-2 p-3 ${on ? "border-indigo-600 bg-indigo-50" : "border-slate-200 bg-white"}`} data-testid={`drama-idea-${i}`}>
+                      <span className="block text-lg font-extrabold text-slate-900">{it.name}{it.note && <span className="ml-2 text-base font-medium text-indigo-700">{it.note}</span>}</span>
+                      <span className="block text-base text-slate-600 leading-snug mt-0.5">{it.look}</span>
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+          {ideas && <p className="text-sm text-slate-600 mt-2">{tr("點一個會填進下面的欄位，按「存起來」才會換。")}</p>}
+        </div>
         <label className="block"><span className="text-base font-bold text-slate-800">{tr("名字")}</span>
           <input value={name} onChange={e => setName(e.target.value)} maxLength={30} className="mt-1 w-full h-14 rounded-2xl border border-slate-300 px-4 text-lg" data-testid="drama-name" /></label>
         <label className="block"><span className="text-base font-bold text-slate-800">{tr("長相和衣服")}</span>

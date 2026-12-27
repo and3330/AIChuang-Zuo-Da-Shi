@@ -13,6 +13,9 @@ import { useSendBack } from "@/components/EmbedBar";
 // 從這裡可以放大、下載、複製提示詞、把圖片送到編輯器繼續修改，或公開到作品牆。
 // 黃金專區做的作品（sensitive）不能公開；嵌入模式（客戶小鎮工作區）也沒有公開功能。
 
+// 列表用縮圖（伺服器把原圖縮成 480px 的 WebP），點開才載原圖。
+const thumbOf = (url: string) => (/^https:\/\//.test(url) ? `/api/vault/thumb?url=${encodeURIComponent(url)}` : url);
+
 type VaultItem = {
   id: string; kind: "image" | "video"; url: string; poster?: string; prompt: string;
   source: "image" | "edit" | "photoset" | "video" | "avatar" | "finished"; generationId: string; createdAt: string | null; sensitive?: boolean;
@@ -84,6 +87,29 @@ export default function VaultPage() {
     } finally {
       setSending(false);
     }
+  };
+
+  // 寫貼文：替打開的這件作品寫一則可以直接貼的社群貼文。只寫字，不會幫你發。
+  const [postOpen, setPostOpen] = useState(false);
+  const [postNote, setPostNote] = useState("");
+  const [postGoal, setPostGoal] = useState<"share" | "follow" | "sell">("share");
+  const [postBusy, setPostBusy] = useState(false);
+  const [draft, setDraft] = useState<{ post: string; hooks: string[]; hashtags: string[] } | null>(null);
+  const [postError, setPostError] = useState<string | null>(null);
+  useEffect(() => { setPostOpen(false); setPostNote(""); setDraft(null); setPostError(null); }, [open?.id]);
+  const writePost = async () => {
+    if (!open || postBusy) return;
+    setPostBusy(true); setPostError(null);
+    try {
+      const res = await apiRequest("POST", "/api/posts/draft", { about: open.prompt.slice(0, 600), note: postNote.trim(), kind: open.kind, goal: postGoal });
+      setDraft(await res.json());
+    } catch (e) { setPostError(errorText(e) || tr("寫貼文失敗，請稍後再試。")); }
+    finally { setPostBusy(false); }
+  };
+  const draftText = draft ? `${draft.post}${draft.hashtags.length ? `\n\n${draft.hashtags.map(h => `#${h}`).join(" ")}` : ""}` : "";
+  const copyText = async (text: string, done: string) => {
+    try { await navigator.clipboard.writeText(text); toast({ title: done }); }
+    catch { toast({ title: tr("無法自動複製"), description: tr("請手動選取文字。"), variant: "destructive" }); }
   };
 
   const [deleting, setDeleting] = useState<VaultItem | null>(null);
@@ -215,9 +241,9 @@ export default function VaultPage() {
               {items.map(it => (
                 <button key={it.id} onClick={() => setOpen(it)} className="relative aspect-square rounded-lg sm:rounded-xl overflow-hidden bg-slate-200 group" data-testid={`vault-item-${it.id}`}>
                   {it.kind === "image"
-                    ? <SensitiveGate on={it.sensitive} compact><img src={it.url} alt="" loading="lazy" className="w-full h-full object-cover group-hover:scale-105 transition-transform" /></SensitiveGate>
+                    ? <SensitiveGate on={it.sensitive} compact><img src={thumbOf(it.url)} onError={e => { if (!e.currentTarget.dataset.full) { e.currentTarget.dataset.full = "1"; e.currentTarget.src = it.url; } }} alt="" loading="lazy" decoding="async" className="w-full h-full object-cover group-hover:scale-105 transition-transform" /></SensitiveGate>
                     : it.poster
-                      ? <img src={it.poster} alt="" loading="lazy" className="w-full h-full object-cover" />
+                      ? <img src={thumbOf(it.poster)} onError={e => { if (!e.currentTarget.dataset.full) { e.currentTarget.dataset.full = "1"; e.currentTarget.src = it.poster!; } }} alt="" loading="lazy" decoding="async" className="w-full h-full object-cover" />
                       : <VideoThumb url={it.url} />}
                   {it.kind === "video" && (
                     <span className="absolute top-1.5 right-1.5 w-6 h-6 rounded-full bg-black/60 text-white flex items-center justify-center"><i className="fas fa-play text-[9px]" /></span>
@@ -255,8 +281,83 @@ export default function VaultPage() {
                   <p className="text-sm text-slate-700 leading-relaxed bg-slate-50 border border-slate-200 rounded-lg p-3 max-h-40 overflow-auto">{open.prompt}</p>
                 </div>
               )}
+              {!sendBack && (
+                <div data-testid="vault-next-steps">
+                  <p className="text-xs font-semibold text-slate-600 mb-1.5">{tr("下一步可以做什麼")}</p>
+                  <div className="grid grid-cols-2 gap-2">
+                    {open.kind === "image" && (
+                      <>
+                        <Link href={`/edit?image=${encodeURIComponent(open.url)}`}>
+                          <span className="flex items-center justify-center gap-2 h-12 rounded-xl bg-indigo-600 text-white text-sm font-semibold cursor-pointer hover:bg-indigo-700" data-testid="button-vault-edit">
+                            <i className="fas fa-wand-magic-sparkles text-xs" />{tr("再改一下")}
+                          </span>
+                        </Link>
+                        {!open.sensitive && (
+                          <Link href={`/create/video?mode=photo&image=${encodeURIComponent(open.url)}`}>
+                            <span className="flex items-center justify-center gap-2 h-12 rounded-xl bg-indigo-600 text-white text-sm font-semibold cursor-pointer hover:bg-indigo-700" data-testid="button-vault-animate">
+                              <i className="fas fa-film text-xs" />{tr("讓它動起來")}
+                            </span>
+                          </Link>
+                        )}
+                        {!open.sensitive && (
+                          <Link href={`/avatar?image=${encodeURIComponent(open.url)}`}>
+                            <span className="flex items-center justify-center gap-2 h-12 rounded-xl border border-indigo-200 bg-indigo-50 text-indigo-700 text-sm font-semibold cursor-pointer" data-testid="button-vault-avatar">
+                              <i className="fas fa-comment-dots text-xs" />{tr("做成數位人")}
+                            </span>
+                          </Link>
+                        )}
+                      </>
+                    )}
+                    {open.kind === "video" && open.source !== "finished" && (
+                      <Link href={`/finish?source=${encodeURIComponent(open.generationId)}`}>
+                        <span className="flex items-center justify-center gap-2 h-12 rounded-xl bg-indigo-600 text-white text-sm font-semibold cursor-pointer hover:bg-indigo-700" data-testid="button-vault-finish">
+                          <i className="fas fa-clapperboard text-xs" />{tr("做成成片")}
+                        </span>
+                      </Link>
+                    )}
+                    {!open.sensitive && (
+                      <button onClick={() => setPostOpen(v => !v)} className="flex items-center justify-center gap-2 h-12 rounded-xl border border-indigo-200 bg-indigo-50 text-indigo-700 text-sm font-semibold" data-testid="button-vault-post">
+                        <i className="fas fa-pen text-xs" />{tr("寫貼文")}
+                      </button>
+                    )}
+                  </div>
+                  {postOpen && (
+                    <div className="mt-3 rounded-xl border border-slate-200 p-3 space-y-2" data-testid="vault-post-box">
+                      <p className="text-xs text-slate-500">{tr("寫一句你想說的事，貼文會照這句寫；不寫也可以，會寫得比較短。只會寫字，不會幫你發出去。")}</p>
+                      <textarea value={postNote} onChange={e => setPostNote(e.target.value.slice(0, 600))} rows={2} disabled={postBusy}
+                        placeholder={tr("例如：這是我們店裡新出的手沖咖啡，週末買一送一")} className="w-full px-3 py-2 border border-slate-200 rounded-lg text-sm" data-testid="input-vault-post-note" />
+                      <div className="flex flex-wrap gap-1.5">
+                        {([["share", tr("想讓人轉發")], ["follow", tr("想讓人追蹤")], ["sell", tr("想讓人來問")]] as const).map(([id, label]) => (
+                          <button key={id} onClick={() => setPostGoal(id)} disabled={postBusy}
+                            className={`px-3 h-9 rounded-full text-xs font-medium border ${postGoal === id ? "bg-indigo-600 text-white border-indigo-600" : "bg-white text-slate-600 border-slate-200"}`}>{label}</button>
+                        ))}
+                      </div>
+                      <button onClick={writePost} disabled={postBusy} className="w-full h-11 rounded-xl bg-slate-900 text-white text-sm font-semibold disabled:opacity-50" data-testid="button-vault-post-write">
+                        {postBusy ? tr("正在寫…") : draft ? tr("重寫一則") : tr("幫我寫（免費）")}
+                      </button>
+                      {postError && <p className="text-xs text-red-600">{postError}</p>}
+                      {draft && (
+                        <div className="space-y-2">
+                          <p className="text-sm text-slate-800 leading-relaxed whitespace-pre-wrap bg-slate-50 border border-slate-200 rounded-lg p-3 max-h-60 overflow-auto" data-testid="text-vault-post">{draftText}</p>
+                          <button onClick={() => copyText(draftText, tr("已複製貼文"))} className="w-full h-11 rounded-xl bg-indigo-600 text-white text-sm font-semibold" data-testid="button-vault-post-copy">{tr("複製貼文")}</button>
+                          {draft.hooks.length > 0 && (
+                            <div>
+                              <p className="text-xs font-semibold text-slate-600 mb-1">{tr("第一行也可以換成")}</p>
+                              <ul className="space-y-1">
+                                {draft.hooks.map((h, i) => (
+                                  <li key={i}><button onClick={() => copyText(h, tr("已複製"))} className="w-full text-left text-sm text-slate-700 bg-white border border-slate-200 rounded-lg px-3 py-2 hover:border-indigo-300">{h}</button></li>
+                                ))}
+                              </ul>
+                            </div>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
+              )}
               <div className="grid grid-cols-2 gap-2">
-                {open.kind === "image" && (
+                {sendBack && open.kind === "image" && (
                   <Link href={`/edit?image=${encodeURIComponent(open.url)}`}>
                     <span className="flex items-center justify-center gap-2 h-11 rounded-xl bg-indigo-600 text-white text-sm font-medium cursor-pointer hover:bg-indigo-700" data-testid="button-vault-edit">
                       <i className="fas fa-wand-magic-sparkles text-xs" />{tr("編輯")}
@@ -282,7 +383,7 @@ export default function VaultPage() {
                     </button>
                   );
                 })()}
-                <a href={open.url} download target="_blank" rel="noreferrer"
+                <a href={`/api/vault/download?url=${encodeURIComponent(open.url)}`} download data-testid="button-vault-download"
                   className="flex items-center justify-center gap-2 h-11 rounded-xl border border-slate-200 text-slate-700 text-sm font-medium hover:border-indigo-300">
                   <i className="fas fa-download text-xs" />{tr("下載")}
                 </a>

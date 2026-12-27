@@ -350,6 +350,9 @@ export type StoryScene = {
 export type DramaLock = { id: string; name: string; lock: string; voice?: string };
 
 export type DramaScene = {
+  /** 整集配樂（只記在第一格）：我們 CDN 上的音檔，重新接片時會再混進去。 */
+  bgmUrl?: string;
+  bgmStatus?: "generating" | "completed" | "failed";
   id: string;
   sceneNumber: number;
   title: string;
