@@ -1,7 +1,7 @@
 // npx tsx --tsconfig tsconfig.json scripts/test-drama-script.ts
 // 漫劇腳本：角色參考圖對應 S1／S2、畫風 G1、配音聲線、自檢提醒、前情、下一集、故事大綱。不呼叫任何 AI。
 import assert from "node:assert/strict";
-import { parseDramaScript, storySoFarText, parseNextEpisode, parseStoryOutline, parseDramaDirections, extractJson, dramaScriptPrompt } from "../server/dramaScript";
+import { parseDramaScript, speakerFirst, storySoFarText, parseNextEpisode, parseStoryOutline, parseDramaDirections, extractJson, dramaScriptPrompt } from "../server/dramaScript";
 import { dramaSceneVoice, needsDramaVoice, dramaSpeechText, isDramaVoice } from "../shared/dramaVoices";
 import { sceneSpeakingNote } from "../shared/dramaMotion";
 
@@ -96,5 +96,25 @@ assert.equal(extractJson("沒有 JSON"), null);
   assert.match(dramaScriptPrompt({ ...base, comic: true }), /4 幕裡至少 2 幕要有台詞/);
   assert.doesNotMatch(dramaScriptPrompt({ ...base, comic: true }), /最多一半的幕有台詞/);
   assert.match(dramaScriptPrompt(base), /最多一半的幕有台詞/);
+}
+
+// 誰在說話：模型把說話的人列在後面時，照 speaker 排到最前面，聲線才不會配錯人。
+{
+  const known = (id: string) => ["S1", "S2", "L1"].includes(id);
+  assert.deepEqual(speakerFirst(["S1", "S2", "L1"], "S2", known), ["S2", "S1", "L1"]);
+  assert.deepEqual(speakerFirst(["S1", "L1"], "S2", known), ["S2", "S1", "L1"], "說話的人沒列進畫面時補進去");
+  assert.deepEqual(speakerFirst(["S1", "S2"], "", known), ["S1", "S2"]);
+  assert.deepEqual(speakerFirst(["S1", "S2"], "S9", known), ["S1", "S2"], "不認識的角色不理");
+  assert.deepEqual(speakerFirst(["S1", "S2"], "L1", known), ["S1", "S2"], "場景不會說話");
+
+  const wrongOrder = { ...raw, scenes: [
+    { title: "誤會", description: "阿哲看著小雨", dialogue: "妳怎麼在這裡？", speaker: "S2", assetIds: ["S1", "S2", "L1"] },
+    { title: "沒台詞", description: "小雨轉身", dialogue: "", speaker: "S2", assetIds: ["S1", "S2"] },
+  ] };
+  const fixed = parseDramaScript(wrongOrder, 2, [], { castMapped: true });
+  assert.equal(fixed.scenes[0].locks?.[0].id, "S2", "說話的角色排第一");
+  assert.equal(dramaSceneVoice(fixed.scenes[0]), fixed.assets.find(a => a.id === "S2")?.voice, "配音用說話那個人的聲線");
+  assert.equal(fixed.scenes[1].locks?.[0].id, "S1", "沒有台詞時不動順序");
+  assert.match(dramaScriptPrompt({ ...({} as any), pitch: "x", genre: "愛情", charA: "a", charB: "b", sceneCount: 4 } as any), /speaker/);
 }
 console.log("drama script tests passed");

@@ -1,6 +1,7 @@
 import { takeBrief } from "@/lib/aiChat";
 import { appearanceNote } from "@shared/photosetPrompt";
-import { tr, getLang } from "@/lib/i18n";
+import { tr, trServer, getLang } from "@/lib/i18n";
+import { useBatchRetry } from "@/hooks/use-batch-retry";
 import { useRef, useState } from "react";
 import { Link } from "wouter";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -197,7 +198,7 @@ export default function ProductPage() {
     onError: (e) => toast({ title: tr("生成失敗"), description: errorText(e), variant: "destructive" }),
   });
 
-  const { data: batch } = useQuery<BatchStatus>({
+  const { data: firstBatch } = useQuery<BatchStatus>({
     queryKey: ["/api/batch-generations", batchId],
     queryFn: async () => (await apiRequest("GET", `/api/batch-generations/${batchId}`)).json(),
     enabled: !!batchId,
@@ -207,8 +208,27 @@ export default function ProductPage() {
       return d.completedCount + d.failedCount >= d.totalCount ? false : 3000;
     },
   });
+  // 失敗的那幾張可以單獨重做，做好的補回原本的位置。
+  const { batch, failed, started: retryStarted } = useBatchRetry<ImageGeneration>(batchId ? firstBatch : undefined);
+  const retryCost = failed.length * perImage;
+  const retryMutation = useMutation({
+    mutationFn: async () => {
+      const [first, ...rest] = [...personRefs, ...productImages];
+      const res = await apiRequest("POST", "/api/image-generations", {
+        type: "image-to-image",
+        originalImageUrl: first,
+        additionalImageUrls: rest.length > 0 ? rest : undefined,
+        prompts: failed.map(f => f.row.prompt),
+        watermark,
+        size: imageSizeFor(ratioId, "2k"),
+      });
+      return { created: await res.json() as { batchId: string; generations?: ImageGeneration[] }, slots: failed.map(f => f.slot) };
+    },
+    onSuccess: ({ created, slots }) => { retryStarted(created, slots); queryClient.invalidateQueries({ queryKey: ["/api/auth/me"] }); },
+    onError: (e) => toast({ title: tr("生成失敗"), description: errorText(e), variant: "destructive" }),
+  });
   const batchDone = !!batch && batch.completedCount + batch.failedCount >= batch.totalCount;
-  const generating = generateMutation.isPending || (!!batchId && !batchDone);
+  const generating = generateMutation.isPending || retryMutation.isPending || (!!batchId && !batchDone);
   const busy = generating || planMutation.isPending || uploading;
   const postText = plan?.caption ? `${plan.caption}${plan.hashtags?.length ? `\n\n${plan.hashtags.map(h => `#${h}`).join(" ")}` : ""}` : "";
 
@@ -391,13 +411,23 @@ export default function ProductPage() {
                       </button>
                     ) : (
                       <div className="w-full h-full flex flex-col items-center justify-center gap-1 text-slate-400 text-xs p-2 text-center">
-                        {g.status === "failed" ? <><i className="fas fa-circle-exclamation text-red-400" /><span>{tr("失敗")}</span></> : <><i className="fas fa-spinner fa-spin" /><span>{tr("生成中")}</span></>}
+                        {g.status === "failed" ? <><i className="fas fa-circle-exclamation text-red-400" /><span className="text-red-500 line-clamp-4" data-testid={`product-failed-${i}`}>{trServer(g.errorMessage) || tr("這一張沒有做成功。")}</span></> : <><i className="fas fa-spinner fa-spin" /><span>{tr("生成中")}</span></>}
                       </div>
                     )}
                   </div>
                 );
               })}
             </div>
+            {batchDone && failed.length > 0 && (
+              <div className="mt-3 rounded-2xl border border-amber-200 bg-amber-50 p-3" data-testid="product-retry">
+                <p className="text-sm text-slate-700">{tr("有 {0} 張沒有做成功，積分已退回。可以只重做這幾張，做好的不會動。", { 0: failed.length })}</p>
+                <button onClick={() => retryMutation.mutate()} disabled={busy || credits < retryCost || productImages.length === 0}
+                  className="mt-2 w-full h-12 rounded-xl bg-amber-500 text-white text-base font-bold disabled:opacity-40" data-testid="button-product-retry">
+                  <i className="fas fa-rotate-right mr-2 text-sm" />{tr("重做失敗的 {0} 張（{1} 積分）", { 0: failed.length, 1: retryCost })}
+                </button>
+                {credits < retryCost && <p className="text-xs text-red-600 mt-1.5">{tr("需要 {0} 積分，目前剩 {1}。", { 0: retryCost, 1: credits })}</p>}
+              </div>
+            )}
             {batchDone && batch.completedCount > 0 && (<>
               <a href={`/api/vault/download-zip?${batch.generations.map(g => g.status === "completed" ? (g.bunnyImageUrl || g.generatedImageUrl || "") : "").filter(u => /^https:\/\//.test(u)).map(u => `url=${encodeURIComponent(u)}`).join("&")}`} download
                 className="mt-3 flex items-center justify-center gap-2 h-12 rounded-xl bg-slate-900 text-white text-sm font-semibold" data-testid="button-product-download-all">

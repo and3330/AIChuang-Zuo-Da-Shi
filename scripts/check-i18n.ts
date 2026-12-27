@@ -6,7 +6,9 @@ import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { en } from "../client/src/locales/en";
 
-const DICTS: Record<string, Record<string, string>> = { en };
+// 日文、越南文、簡體中文也要齊：漏翻的句子會掉回英文或繁體，客人看到的就是半中半外。
+const json = (lang: string) => (JSON.parse(readFileSync(`client/src/locales/${lang}.json`, "utf8")) as { ui: Record<string, string> }).ui;
+const DICTS: Record<string, Record<string, string>> = { en, ja: json("ja"), vi: json("vi"), "zh-CN": json("zh-CN") };
 
 function files(dir: string): string[] {
   return readdirSync(dir).flatMap(name => {
