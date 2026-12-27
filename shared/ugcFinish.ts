@@ -2,6 +2,9 @@
 // 實際剪接在 server/ugcFinish.ts。
 import { UGC_FINISH_COST } from "./pricing";
 
+/** 一次完片最多接幾段影片（一段一鏡的片通常 4–6 段）。 */
+export const UGC_FINISH_MAX_CLIPS = 8;
+
 export type UgcFinishShot = { start: number; seconds: number; subtitle?: string; narration?: string };
 
 /** 完片的價格：要配音的旁白句數 × 每句價格，加上配樂。剪接、字幕、封面、品管不收費。 */

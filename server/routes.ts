@@ -32,7 +32,7 @@ import { registerDramaSimpleRoutes, releaseStalledEpisode } from "./dramaSimple"
 import { clearSceneVideo } from "@shared/dramaSimple";
 import { makeImageLoader, writeDramaScript, dramaDirections, planNextEpisode, scriptToScenes } from "./dramaWriter";
 import { DRAMA_VOICE_COST, speechRequest, dramaSceneVoice, needsDramaVoice, isDramaVoice } from "@shared/dramaVoices";
-import { ugcFinishCost } from "@shared/ugcFinish";
+import { ugcFinishCost, UGC_FINISH_MAX_CLIPS } from "@shared/ugcFinish";
 import { mediaToolsReady, MEDIA_TOOLS_MISSING } from "./mediaTools";
 import { registerPhotosetRoutes, createPhotosetPlanner } from "./photoset";
 import { registerEnhanceRoutes } from "./enhancePrompt";
@@ -72,7 +72,7 @@ import { setAtlasUsageListener, atlasGenerateSpeech, atlasFinishKlingDraft, atla
 import { partnerStore, embedWalletAccount, createPartnerImageIngestor, createPartnerUploadStore } from "./partnerStore";
 import { atlasSizeDimensions } from "./atlasProvider";
 import { assertAllowedRemoteUrl as ssrfAssertAllowedRemoteUrl, assertPublicHttpsUrl, fetchImageWithLimits } from "./ssrfGuard";
-import { atlasGenerateImage, atlasGenerateVideo, atlasGenerateTextVideo, atlasIsConfigured, ATLAS_EDIT_MODEL, ATLAS_T2I_MODEL, ATLAS_GPT_T2I_MODEL, ATLAS_GEMINI_T2I_MODEL, ATLAS_I2V_MODEL, ATLAS_T2V_MODEL, ATLAS_KLING_I2V_MODEL, ATLAS_KLING_T2V_MODEL, ATLAS_SEEDANCE_I2V_MODEL, ATLAS_SEEDANCE_T2V_MODEL, ATLAS_MAX_REFERENCE_IMAGES } from "./atlasProvider";
+import { atlasGenerateImage, atlasGenerateVideo, atlasGenerateTextVideo, atlasIsConfigured, ATLAS_EDIT_MODEL, ATLAS_T2I_MODEL, ATLAS_GPT_T2I_MODEL, ATLAS_GEMINI_T2I_MODEL, ATLAS_I2V_MODEL, ATLAS_T2V_MODEL, ATLAS_KLING_I2V_MODEL, ATLAS_KLING_T2V_MODEL, ATLAS_SEEDANCE_I2V_MODEL, ATLAS_SEEDANCE_T2V_MODEL, ATLAS_MAX_REFERENCE_IMAGES, SEEDANCE_MAX_REFERENCES } from "./atlasProvider";
 
 const stripe = new Stripe(process.env.STRIPE_SECRET_KEY || "");
 
@@ -1787,7 +1787,9 @@ Sitemap: ${CANONICAL_URL}/sitemap.xml`;
       // (the UGC page makes a whole 30-second film in one generation).
       const duration = i2v ? clampVideoSeconds(engine, req.body.duration) : Math.max(4, Math.min(12, Number(req.body.duration) || 5));
       if (i2v && (req.body.additionalImageUrls?.length ?? 0) > 0) {
-        if (engine !== "kling") return res.status(400).json({ error: `${VIDEO_MODELS[engine].label} 只收一張首幀，中間的關鍵幀只有 Kling 4.0 可以用。` });
+        // Kling：中間的關鍵幀。Seedance：人物參考表這類參考圖（最多 3 張，提示詞裡用 @Image2 起指稱）。
+        if (engine === "wan") return res.status(400).json({ error: `${VIDEO_MODELS[engine].label} 只收一張首幀，不能帶其他圖片。` });
+        if (engine === "seedance" && req.body.additionalImageUrls.length > SEEDANCE_MAX_REFERENCES) return res.status(400).json({ error: `${VIDEO_MODELS[engine].label} 最多帶 ${SEEDANCE_MAX_REFERENCES} 張參考圖。` });
         if (!req.body.additionalImageUrls.every((u: unknown) => typeof u === "string" && /^https:\/\//i.test(u))) {
           return res.status(400).json({ error: "關鍵幀必須是 https 網址。" });
         }
@@ -2070,7 +2072,7 @@ Sitemap: ${CANONICAL_URL}/sitemap.xml`;
         const engineKey = videoModelKey(generation.model);
         // Kling 4.0 takes the extra images as keyframes (middle_images); the other models ignore them.
         const keyframes = engineKey === "kling" ? (generation.additionalImageUrls ?? []).slice(0, 9) : [];
-        if ((keyframes.length === 0 && (generation.additionalImageUrls?.length ?? 0) > 0) || generation.referenceAudioUrl) {
+        if ((engineKey === "wan" && (generation.additionalImageUrls?.length ?? 0) > 0) || generation.referenceAudioUrl) {
           console.warn(`[Atlas] ${engineKey} image-to-video ignores extra reference images / reference audio (generation ${generationId})`);
         }
         const firstFrameUrl = await toPublicImageUrl(
@@ -2079,10 +2081,15 @@ Sitemap: ${CANONICAL_URL}/sitemap.xml`;
           `users/${userFolder}/video-inputs/${generationId}.jpg`,
         );
         const middleImages = await Promise.all(keyframes.map((u, i) => toPublicImageUrl(u, objectStorageService, `users/${userFolder}/video-inputs/${generationId}-k${i + 2}.jpg`)));
+        // Seedance：其餘的圖是參考圖（人物參考表），走參考圖生影片
+        const referenceImages = engineKey === "seedance"
+          ? await Promise.all((generation.additionalImageUrls ?? []).slice(0, SEEDANCE_MAX_REFERENCES).map((u, i) => toPublicImageUrl(u, objectStorageService, `users/${userFolder}/video-inputs/${generationId}-r${i + 1}.jpg`)))
+          : [];
         const { videoUrl, predictionId, processingTime } = await atlasGenerateVideo({
           prompt: opts.rawPrompt || !containsNsfw(generation.prompt) ? generation.prompt : enhanceVideoPrompt(generation.prompt),
           image: firstFrameUrl,
           middleImages,
+          referenceImages,
           resolution: generation.resolution || "1080p",
           duration: generation.duration || 5,
           engine: videoModelKey(generation.model),
@@ -4566,7 +4573,7 @@ ${Array.from({ length: total }, (_, i) => `第 ${i + 1} 幕：${getNarrativeRole
   type UgcJob = { userId: string; status: "running" | "completed" | "failed"; step: string; result?: any; error?: string; createdAt: number };
   const ugcJobs = new Map<string, UgcJob>();
   const ugcFinishSchema = z.object({
-    videoUrls: z.array(z.string().url().max(600)).min(1).max(3),
+    videoUrls: z.array(z.string().url().max(600)).min(1).max(UGC_FINISH_MAX_CLIPS),
     shots: z.array(z.object({
       start: z.number().min(0).max(60), seconds: z.number().min(0.5).max(45),
       subtitle: z.string().max(60).optional(), narration: z.string().max(80).optional(),

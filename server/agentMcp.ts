@@ -34,14 +34,14 @@ import type { Express, Request, Response } from "express";
 import { randomUUID } from "crypto";
 import { z } from "zod";
 import { PARTNER_PRICING, PARTNER_TOKEN_PREFIX } from "./partnerApi";
-import { apiImageCost, imageCost, GPT_IMAGE_COST, GPT_IMAGE_2K_COST, TEXT_IMAGE_COST, IMAGE_COST, WATERMARK_REMOVAL_COST } from "@shared/pricing";
+import { apiImageCost, imageCost, GPT_IMAGE_COST, GPT_IMAGE_2K_COST, TEXT_IMAGE_COST, IMAGE_COST, WATERMARK_REMOVAL_COST, VIDEO_MODELS, videoCostPerSecond, UGC_FINISH_COST, soundFxCost } from "@shared/pricing";
 import { PHOTO_LOOKS, POSES } from "@shared/photosetOptions";
 import { IMAGE_RATIOS, IMAGE_TIERS } from "@shared/imageSizes";
 import { STUDIO_INSTRUCTIONS, STUDIO_TOOLS, STUDIO_TOOL_NAMES, callStudioTool, type StudioDeps } from "./agentMcpStudio";
 
 /* ───────────────────────── types ───────────────────────── */
 
-export type McpCharacter = { id: string; name: string; description: string; style: string; images: string[] };
+export type McpCharacter = { id: string; name: string; description: string; style: string; images: string[]; createdAt?: string | null; updatedAt?: string | null };
 export type McpScene = { id: string; name: string; description: string; images: string[] };
 export type McpAsset = { id: string; library: "costume" | "portrait"; category: string; name: string; usage: string; tags: string[]; imageUrl: string | null };
 export type McpLibrary = McpAsset["library"];
@@ -76,7 +76,21 @@ export type AgentMcpDeps = {
 };
 
 export const MCP_PATH = "/api/mcp";
-export const MCP_SERVER_INFO = { name: "aichuang-creative-studio", version: "1.0.0" };
+/**
+ * 工具清單或參數有變動就調高版本，並在 MCP_CHANGELOG 最前面加一行（initialize 的 instructions 會帶最近幾筆，
+ * 串接端可以用 serverInfo.version 判斷要不要重新檢查白名單）。
+ */
+export const MCP_SERVER_INFO = { name: "aichuang-creative-studio", version: "1.1.0" };
+export const MCP_CHANGELOG = [
+  "1.1.0（2026-12-27）：ugc_write_script 修正語言並新增 language；quote 新增 ugc_keyframes、ugc_video、ugc_finish；ugc_finish 回傳 credits_held／credits_min，check_progress 回傳 progress 與實際 credits；新增 ugc_make_reference_sheet（人物參考表）；ugc_make_video 新增 reference_sheet_url 與 dialogue、自動補禁止詞，WAN／Seedance 給多張關鍵幀改回錯誤；ugc_finish 一次最多 8 支、新增 clips_have_dialogue（旁白與台詞二選一）；create_photoset 沒選服裝時回 note；錯誤一律帶 retryable；list_characters 新增 created_at／updated_at；search_library 比對標籤的部分字。",
+  "1.0.0：新增 relay_*、list_works、edit_image、avatar_create、finish_video、drama_cast_ideas、drama_update_cast、drama_add_music。",
+] as const;
+
+/** 等一下再送同一個請求有機會成功的錯誤。 */
+const RETRYABLE_CODES = new Set(["busy", "internal_error", "write_failed", "rate_limited", "http_429", "http_500", "http_502", "http_503", "http_504"]);
+export function toolErrorBody(code: string, message: string, extra: Record<string, unknown> = {}) {
+  return { error: message, code, retryable: RETRYABLE_CODES.has(code), ...(code === "busy" ? { retry_after_seconds: 30 } : {}), ...extra };
+}
 const PROTOCOL_VERSIONS = ["2025-06-18", "2025-03-26", "2024-11-05"];
 
 /** Tool-level failure the agent can act on (shown with isError: true). */
@@ -141,13 +155,20 @@ const imageInput = z.object({
   }
 });
 
+const QUOTE_KINDS = ["photoset", "image", "ugc_keyframes", "ugc_video", "ugc_finish"] as const;
 const quoteInput = z.object({
-  kind: z.enum(["photoset", "image"]),
-  count: z.number().int().min(1).max(PARTNER_PRICING.photosetCount.max),
+  kind: z.enum(QUOTE_KINDS),
+  count: z.number().int().min(1).max(PARTNER_PRICING.photosetCount.max).optional(),
   watermark: z.boolean().optional().default(false),
   text_only: z.boolean().optional().default(false),
   model: z.enum(["seedream", "gpt"]).optional().default("seedream"),
   size: z.string().refine(v => SIZE_VALUES.includes(v), "size 必須是 list_options 列出的尺寸之一").optional(),
+  seconds: z.number().int().min(1).max(60).optional(),
+  video_model: z.enum(["wan", "kling", "seedance"]).optional().default("kling"),
+  resolution: z.enum(["720p", "1080p"]).optional().default("720p"),
+  narration_lines: z.number().int().min(0).max(8).optional().default(0),
+  music: z.boolean().optional().default(true),
+  sound_fx: z.boolean().optional().default(true),
 }).strict();
 
 /** 有沒有帶參考圖（角色、人像、服裝、場景）。沒有＝文字生圖價，有＝圖片修改價，跟網站一樣。 */
@@ -189,7 +210,7 @@ const BASE_MCP_TOOLS = [
   {
     name: "list_characters",
     title: "列出角色",
-    description: "列出這個帳號在網站角色庫裡的角色（名字、描述、參考圖）。生成時用 character_id 指定，臉和造型會保持一致。",
+    description: "列出這個帳號在網站角色庫裡的角色（名字、描述、參考圖、建立與修改時間），最近修改的在前。同名的角色用 created_at、description 與 preview 分辨。生成時用 character_id 指定，臉和造型會保持一致。",
     inputSchema: { type: "object", properties: {}, additionalProperties: false },
     annotations: { readOnlyHint: true },
   },
@@ -203,7 +224,7 @@ const BASE_MCP_TOOLS = [
   {
     name: "search_library",
     title: "搜尋服裝／人像圖庫",
-    description: "搜尋網站的素材圖庫：costume＝服裝（約 3,400 套），portrait＝人像（約 1,500 張）。回傳 id、名稱、分類、套用描述與預覽圖。",
+    description: "搜尋網站的素材圖庫：costume＝服裝（約 3,400 套），portrait＝人像（約 1,500 張）。回傳 id、名稱、分類、套用描述、標籤與預覽圖，以及 categories（可用的分類）。關鍵字比對名稱、套用描述與標籤；用具體的款式詞（西裝、襯衫、風衣）比用「男士」「女性」這類詞準。找不到時先不帶 query 看 categories 再用 category 篩。",
     inputSchema: {
       type: "object",
       properties: {
@@ -235,18 +256,24 @@ const BASE_MCP_TOOLS = [
   {
     name: "quote",
     title: "報價",
-    description: "生成前先查要花多少積分、餘額夠不夠。不會扣款。",
+    description: "生成前先查要花多少積分、餘額夠不夠。不會扣款。photoset／image 給 count；ugc_keyframes 給 count（幾張關鍵幀）；ugc_video 給 seconds、video_model、resolution（一段影片）；ugc_finish 給 seconds（整支片長）、narration_lines（要配音的旁白句數）、music、sound_fx，回傳 credits（預收上限）與 credits_min（已有聲音的段落退回音效後最少會收的）。",
     inputSchema: {
       type: "object",
       properties: {
-        kind: { type: "string", enum: ["photoset", "image"], description: "photoset 套圖；image 單張或少量圖片" },
-        count: S.int("張數。套圖 2–10，圖片 1–4。", 1, PARTNER_PRICING.photosetCount.max),
+        kind: { type: "string", enum: QUOTE_KINDS, description: "photoset 套圖；image 單張或少量圖片；ugc_keyframes UGC 關鍵幀；ugc_video UGC 一段影片；ugc_finish UGC 完片後製" },
+        count: S.int("張數。套圖 2–10，圖片 1–4，關鍵幀 1–8。", 1, PARTNER_PRICING.photosetCount.max),
+        seconds: S.int("ugc_video：這一段幾秒。ugc_finish：整支片長幾秒。", 1, 60),
+        video_model: { type: "string", enum: ["wan", "kling", "seedance"], description: "ugc_video 用的模型，預設 kling。" },
+        resolution: { type: "string", enum: ["720p", "1080p"], description: "ugc_video 的畫質，預設 720p。" },
+        narration_lines: S.int("ugc_finish：要配音的旁白句數（有給 voice 時，narration 不是空的鏡頭數），預設 0。", 0, 8),
+        music: S.bool("ugc_finish：加配樂，預設 true。"),
+        sound_fx: S.bool("ugc_finish：無聲片段補音效，預設 true。"),
         watermark: S.bool("要不要浮水印，預設 false。"),
         text_only: S.bool("image 且不帶任何角色、人像、服裝、場景時填 true（文字生圖價較便宜）。"),
         model: { type: "string", enum: ["seedream", "gpt"], description: "text_only 時可選 gpt（GPT Image，擅長圖中文字與海報），2K 較貴。" },
         size: S.str("尺寸（list_options）。GPT 的 2K 和 1K／1.5K 價格不同。"),
       },
-      required: ["kind", "count"],
+      required: ["kind"],
       additionalProperties: false,
     },
     annotations: { readOnlyHint: true },
@@ -254,7 +281,7 @@ const BASE_MCP_TOOLS = [
   {
     name: "create_photoset",
     title: "生成一系列套圖",
-    description: "用角色（或人像）、服裝、場景、姿勢與風格生成一組 2–10 張風格一致的套圖，適合社群貼文的多圖輪播。會扣積分，失敗自動退回。回傳 job_id，再用 get_job 取圖。",
+    description: "用角色（或人像）、服裝、場景、姿勢與風格生成一組 2–10 張風格一致的套圖，適合社群貼文的多圖輪播。沒帶 costume_ids 會沿用角色原本的穿著（回傳的 note 會提醒），要換裝請先用 search_library 選服裝。會扣積分，失敗自動退回。回傳 job_id，再用 get_job 取圖。",
     inputSchema: {
       type: "object",
       properties: {
@@ -482,12 +509,13 @@ async function gatherSources(deps: AgentMcpDeps, ctx: Ctx, v: { character_id?: s
 }
 
 /** The partner API answers 202 { job_id, status, credits_charged }. */
-function accepted(job: any, cost: number, images: number) {
+function accepted(job: any, cost: number, images: number, note?: string) {
   return {
     job_id: job?.job_id ?? null,
     status: job?.status ?? "queued",
     credits: typeof job?.credits_charged === "number" ? job.credits_charged : cost,
     images,
+    note,
     next: "每 10–20 秒呼叫 get_job，直到 status 為 succeeded（或 failed）。",
   };
 }
@@ -570,7 +598,7 @@ export async function callTool(deps: AgentMcpDeps, ctx: Ctx, name: string, args:
     case "list_characters": {
       parse(empty, args);
       const items = await deps.listCharacters(ctx.userId);
-      return { characters: items.map(c => ({ id: c.id, name: c.name, description: c.description, style: c.style, preview: c.images[0] ?? null, ready: c.images.length > 0 })) };
+      return { characters: items.map(c => ({ id: c.id, name: c.name, description: c.description, style: c.style, preview: c.images[0] ?? null, ready: c.images.length > 0, created_at: c.createdAt ?? null, updated_at: c.updatedAt ?? null })) };
     }
     case "list_scenes": {
       parse(empty, args);
@@ -601,15 +629,45 @@ export async function callTool(deps: AgentMcpDeps, ctx: Ctx, name: string, args:
     }
     case "quote": {
       const v = parse(quoteInput, args);
+      const need = (field: "count" | "seconds") => {
+        const n = v[field];
+        if (n === undefined) throw new McpToolError("invalid_arguments", `${field}：${v.kind} 要給 ${field}`);
+        return n;
+      };
+      const balanceOf = async () => Number((await partnerOrThrow(deps, ctx, { method: "GET", path: "/balance" }))?.credits) || 0;
+      const answer = async (credits: number, more: Record<string, unknown>) => {
+        const balance = await balanceOf();
+        return { credits, ...more, balance, enough: balance >= credits, max_credits_per_call: deps.maxCreditsPerCall };
+      };
+      if (v.kind === "ugc_keyframes") {
+        const count = need("count");
+        if (count > 8) throw new McpToolError("invalid_arguments", "count：關鍵幀一次 1–8 張");
+        return answer(count * imageCost(false), { per_image: imageCost(false) });
+      }
+      if (v.kind === "ugc_video") {
+        const seconds = need("seconds");
+        const spec = VIDEO_MODELS[v.video_model];
+        if (seconds < spec.minSeconds || seconds > spec.maxSeconds) throw new McpToolError("invalid_arguments", `seconds：${spec.label} 一次 ${spec.minSeconds}–${spec.maxSeconds} 秒。`);
+        const per = videoCostPerSecond(v.video_model, v.resolution);
+        return answer(Math.round(seconds * per), { per_second: per, video_model: v.video_model, resolution: v.resolution });
+      }
+      if (v.kind === "ugc_finish") {
+        const seconds = need("seconds");
+        const voice = v.narration_lines * UGC_FINISH_COST.voiceLine;
+        const music = v.music ? UGC_FINISH_COST.music : 0;
+        const soundFxMax = v.sound_fx ? soundFxCost(seconds) : 0;
+        return answer(voice + music + soundFxMax, {
+          credits_min: voice + music, breakdown: { narration: voice, music, sound_fx_max: soundFxMax },
+          note: "credits 是預收上限（ugc_finish 的 max_credits 要不小於它）。音效只收沒有聲音的段落：WAN、Seedance 做的片本來有聲音，做完會退回；沒成功的旁白與配樂也會退。",
+        });
+      }
+      const count = need("count");
       const range = v.kind === "photoset" ? PARTNER_PRICING.photosetCount : PARTNER_PRICING.imageCount;
-      if (v.count < range.min || v.count > range.max) throw new McpToolError("invalid_arguments", `count：${v.kind} 的張數是 ${range.min}–${range.max}`);
+      if (count < range.min || count > range.max) throw new McpToolError("invalid_arguments", `count：${v.kind} 的張數是 ${range.min}–${range.max}`);
       const each = v.kind === "image" && v.text_only
         ? apiImageCost({ watermark: v.watermark, hasReferences: false, model: v.model, size: v.size ?? "2048x2048" })
         : perImage(v.watermark);
-      const credits = each * v.count;
-      const bal = await partnerOrThrow(deps, ctx, { method: "GET", path: "/balance" });
-      const balance = Number(bal?.credits) || 0;
-      return { credits, per_image: each, balance, enough: balance >= credits, max_credits_per_call: deps.maxCreditsPerCall };
+      return answer(each * count, { per_image: each });
     }
     case "create_photoset": {
       const v = parse(photosetInput, args);
@@ -636,7 +694,8 @@ export async function callTool(deps: AgentMcpDeps, ctx: Ctx, name: string, args:
         external_ref: "mcp",
       };
       const job = await partnerOrThrow(deps, ctx, { method: "POST", path: "/photosets", body, idempotencyKey: v.request_id ?? randomUUID() });
-      return accepted(job, cost, count);
+      return accepted(job, cost, count, v.costume_ids.length === 0 && !src.scene
+        ? "這次沒有指定服裝（costume_ids），會沿用角色或人像原本的穿著。要換裝請先 search_library library=costume 選好再送。" : undefined);
     }
     case "create_image": {
       const v = parse(imageInput, args);
@@ -735,7 +794,7 @@ export async function handleRpc(deps: AgentMcpDeps, ctx: Ctx, msg: RpcMessage): 
         protocolVersion: PROTOCOL_VERSIONS.includes(asked) ? asked : PROTOCOL_VERSIONS[0],
         capabilities: { tools: { listChanged: false } },
         serverInfo: MCP_SERVER_INFO,
-        instructions: SERVER_INSTRUCTIONS + (studioReady(deps) ? STUDIO_INSTRUCTIONS : ""),
+        instructions: SERVER_INSTRUCTIONS + (studioReady(deps) ? STUDIO_INSTRUCTIONS : "") + `\n工具失敗時回 { error, code, retryable }；retryable=true 才值得等一下重送，價格相關的錯誤另帶 credits。\n版本 ${MCP_SERVER_INFO.version}。最近變更：\n${MCP_CHANGELOG.slice(0, 3).join("\n")}`,
       });
     }
     case "ping":
@@ -749,10 +808,10 @@ export async function handleRpc(deps: AgentMcpDeps, ctx: Ctx, msg: RpcMessage): 
       try {
         return rpcResult(msg.id, toolResult(await callTool(deps, ctx, name, msg.params?.arguments)));
       } catch (e) {
-        if (e instanceof McpToolError) return rpcResult(msg.id, toolResult({ error: e.message, code: e.code, ...e.extra }, true));
+        if (e instanceof McpToolError) return rpcResult(msg.id, toolResult(toolErrorBody(e.code, e.message, e.extra), true));
         // Never echo unexpected error text: it may contain provider or path details.
         console.error("[MCP] tool failed:", name, e instanceof Error ? e.message.slice(0, 120) : "unknown");
-        return rpcResult(msg.id, toolResult({ error: "伺服器發生錯誤，請稍後再試。", code: "internal_error" }, true));
+        return rpcResult(msg.id, toolResult(toolErrorBody("internal_error", "伺服器發生錯誤，請稍後再試。"), true));
       }
     }
     default:
