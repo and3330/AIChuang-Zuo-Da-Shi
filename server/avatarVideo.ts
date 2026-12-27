@@ -16,6 +16,7 @@ import {
   avatarCost, avatarHoldCost, billableAvatarSeconds, cleanAvatarText, estimateAvatarSeconds,
 } from "@shared/avatarVideo";
 import { PICKABLE_VOICES, speechRequest } from "@shared/dramaVoices";
+import { CUSTOM_VOICE_SURCHARGE, customVoiceId } from "@shared/customVoice";
 import { failureKind } from "./generationFailure";
 
 export const AVATAR_FAILED = "數位人影片生成失敗，積分已退回，請稍後再試。";
@@ -79,6 +80,12 @@ export type AvatarDeps = {
   storeVideo(providerUrl: string, userFolder: string, id: string): Promise<string | undefined>;
   /** 把存在資料庫的網址整理成給前端用的網址。 */
   fixUrl?(url: string | null | undefined): string | null | undefined;
+  /** 「我的聲音」（shared/customVoice.ts）。沒接就只能用內建聲線。 */
+  customVoice?: {
+    owns(userId: string, voice: string): Promise<boolean>;
+    /** 用這個人的聲音唸，存好後回傳公開網址與秒數。 */
+    speech(userId: string, voice: string, text: string, userFolder: string, id: string): Promise<{ url: string; seconds: number | null }>;
+  };
 };
 
 const VOICE_IDS = new Set(PICKABLE_VOICES.map(v => v.id));
@@ -108,8 +115,11 @@ export async function processAvatarVideo(id: string, voice: string, deps: Avatar
     const folder = user?.username || row.userId;
     const hold = row.creditsUsed ?? 0;
 
-    const speechUrl = await deps.speech(speechRequest(voice, row.prompt, { style: "ugc" }));
-    const audio = await deps.storeAudio(speechUrl, folder, id);
+    const custom = customVoiceId(voice) !== null;
+    const extra = custom ? CUSTOM_VOICE_SURCHARGE : 0;
+    const audio = custom
+      ? await deps.customVoice!.speech(row.userId, voice, row.prompt, folder, id)
+      : await deps.storeAudio(await deps.speech(speechRequest(voice, row.prompt, { style: "ugc" })), folder, id);
     const audioSeconds = audio.seconds ?? estimateAvatarSeconds(row.prompt);
     if (audioSeconds > AVATAR_MAX_SECONDS) throw new Error(AVATAR_TOO_LONG);
     const seconds = billableAvatarSeconds(audioSeconds);
@@ -121,7 +131,7 @@ export async function processAvatarVideo(id: string, voice: string, deps: Avatar
     const stored = await deps.storeVideo(result.videoUrl, folder, id);
 
     // 結算：照實際秒數，最多就是先扣的那筆；多扣的退回。
-    const finalCost = Math.min(hold, avatarCost(seconds));
+    const finalCost = Math.min(hold, avatarCost(seconds) + extra);
     await deps.updateRow(id, {
       status: "completed",
       generatedVideoUrl: result.videoUrl,
@@ -155,7 +165,10 @@ export function registerAvatarVideoRoutes(app: Express, deps: AvatarDeps): void 
       if (!text) return res.status(400).json({ error: "請輸入要讓數位人說的話。", code: "text_required" });
       if (text.length > AVATAR_MAX_CHARS) return res.status(400).json({ error: `內容太長了，最多 ${AVATAR_MAX_CHARS} 個字。`, code: "text_too_long" });
       const voice = typeof body.voice === "string" ? body.voice : "";
-      if (!VOICE_IDS.has(voice)) return res.status(400).json({ error: "請選一個聲音。", code: "voice_invalid" });
+      const custom = customVoiceId(voice) !== null;
+      if (custom ? !(await deps.customVoice?.owns(userId, voice)) : !VOICE_IDS.has(voice)) {
+        return res.status(400).json({ error: "請選一個聲音。", code: "voice_invalid" });
+      }
       const image = typeof body.image === "string" ? body.image.trim() : "";
       if (!image) return res.status(400).json({ error: "請先上傳一張人像照片。", code: "image_required" });
       try { deps.checkImage(image); }
@@ -174,7 +187,7 @@ export function registerAvatarVideoRoutes(app: Express, deps: AvatarDeps): void 
       if (running) return res.status(409).json({ error: "上一支數位人影片還在製作中，請等它完成再做下一支。", code: "in_progress" });
 
       const seconds = estimateAvatarSeconds(text);
-      const hold = avatarHoldCost(text);
+      const hold = avatarHoldCost(text) + (custom ? CUSTOM_VOICE_SURCHARGE : 0);
       if ((user.credits ?? 0) < hold) {
         return res.status(402).json({ error: `積分不足，這段話預估需要 ${hold} 積分。`, code: "insufficient_credits", required: hold, current: user.credits ?? 0 });
       }
