@@ -8,6 +8,8 @@ import { useUser } from "@/hooks/use-user";
 import { NavigationHeader } from "@/components/AppNav";
 import { VaultPicker } from "@/components/VaultPicker";
 import { PICKABLE_VOICES } from "@shared/dramaVoices";
+import { CUSTOM_VOICE_SURCHARGE, customVoiceId } from "@shared/customVoice";
+import type { VoicesResponse } from "@/components/MyVoicesPanel";
 import {
   AVATAR_COST_PER_SECOND, AVATAR_MAX_CHARS, AVATAR_SCRIPT_CARDS, AVATAR_SCRIPT_LENGTHS, AVATAR_SCRIPT_STYLES, AVATAR_SCRIPT_TABS, AVATAR_TOPIC_MAX_CHARS,
   avatarHoldCost, cleanAvatarText, estimateAvatarSeconds, type AvatarScriptCardId, type AvatarScriptLength, type AvatarScriptStyle, type AvatarScriptTab,
@@ -122,7 +124,8 @@ export default function AvatarPage() {
 
   const clean = cleanAvatarText(text);
   const seconds = clean ? estimateAvatarSeconds(clean) : 0;
-  const hold = clean ? avatarHoldCost(clean) : 0;
+  const { data: myVoices } = useQuery<VoicesResponse>({ queryKey: ["/api/voices"] });
+  const hold = clean ? avatarHoldCost(clean) + (customVoiceId(voice) ? CUSTOM_VOICE_SURCHARGE : 0) : 0;
   const credits = user?.credits ?? 0;
   const working = !!active && IN_FLIGHT.includes(active.status);
   const faces = (characters ?? []).map(c => ({ c, face: characterFace(c) })).filter((x): x is { c: Character; face: string } => !!x.face);
@@ -327,7 +330,25 @@ export default function AvatarPage() {
                 <span className="leading-snug">{tr(v.label)}</span>
               </button>
             ))}
+            {(myVoices?.voices ?? []).map(v => (
+              <button key={v.ref} type="button" role="radio" aria-checked={voice === v.ref} onClick={() => setVoice(v.ref)}
+                className={`flex items-center gap-2.5 min-h-[3.5rem] px-3 py-2 rounded-2xl border-2 text-left text-base font-semibold transition-colors ${voice === v.ref ? "border-orange-500 bg-orange-50 text-orange-700" : "border-indigo-200 bg-indigo-50/60 text-slate-800"}`}
+                data-testid={`avatar-voice-${v.ref}`}>
+                <i className={`fas fa-microphone-lines text-xl ${voice === v.ref ? "text-orange-500" : "text-indigo-500"}`} aria-hidden="true" />
+                <span className="leading-snug">{tr("我的聲音：{name}", { name: v.name })}</span>
+              </button>
+            ))}
           </div>
+          {myVoices?.available && (
+            <p className="mt-3 text-sm text-slate-600">
+              {myVoices.voices.length > 0
+                ? tr("用自己的聲音，每支影片多 {n} 積分。", { n: CUSTOM_VOICE_SURCHARGE })
+                : tr("想用自己的聲音說話？")}{" "}
+              <Link href="/account#voices" className="font-bold text-indigo-600 underline" data-testid="avatar-my-voice-link">
+                {myVoices.voices.length > 0 ? tr("管理我的聲音") : tr("去錄我的聲音")}
+              </Link>
+            </p>
+          )}
         </Step>
 
         <section className="bg-white border border-slate-200 rounded-3xl p-4 sm:p-6 shadow-sm space-y-4">

@@ -58,7 +58,11 @@ import { registerClaimRoutes } from "./claims";
 import { registerAvatarVideoRoutes } from "./avatarVideo";
 import { AVATAR_VIDEO_TYPE, AVATAR_MODEL } from "@shared/avatarVideo";
 import { atlasGenerateAvatarVideo } from "./atlasProvider";
-import { probeDuration } from "./dramaCompiler";
+import { probeDuration, execFileAsync } from "./dramaCompiler";
+import { registerCustomVoiceRoutes, ownsCustomVoice, speakWithCustomVoice, type CustomVoiceDeps } from "./customVoice";
+import { customVoiceStore } from "./customVoiceStore";
+import { elevenLabsConfigured, elevenLabsVoiceSlots, elevenCreateVoice, elevenDeleteVoice, elevenSpeak } from "./elevenLabs";
+import { CUSTOM_VOICE_MAX_BYTES } from "@shared/customVoice";
 import { promises as fsp } from "fs";
 import os from "os";
 import pathMod from "path";
@@ -1887,8 +1891,61 @@ Sitemap: ${CANONICAL_URL}/sitemap.xml`;
     return fixBunnyCdnUrl(await bunnyStorage.uploadBuffer(jpeg, bunnyRemotePath)) as string;
   }
 
+  // 我的聲音（server/customVoice.ts）：錄音樣本存 Bunny，聲音複製直連 ElevenLabs。
+  const customVoiceDeps: CustomVoiceDeps = {
+    requireAuth,
+    getUser: (id) => storage.getUser(id),
+    configured: () => elevenLabsConfigured() && bunnyStorage.isConfigured() && mediaToolsReady(),
+    slots: elevenLabsVoiceSlots,
+    store: customVoiceStore,
+    async prepareSample(objectPath) {
+      const objectFile = await objectStorageService.getObjectEntityFile(objectPath);
+      const chunks: Buffer[] = [];
+      let size = 0;
+      for await (const chunk of objectFile.createReadStream()) {
+        size += chunk.length;
+        if (size > CUSTOM_VOICE_MAX_BYTES) throw new Error("錄音檔太大");
+        chunks.push(Buffer.from(chunk));
+      }
+      const stamp = `voice-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+      const src = pathMod.join(os.tmpdir(), `${stamp}.in`);
+      const out = pathMod.join(os.tmpdir(), `${stamp}.mp3`);
+      try {
+        await fsp.writeFile(src, Buffer.concat(chunks));
+        // 一律轉成單聲道 mp3：瀏覽器錄的是 webm／m4a，格式不一。
+        await execFileAsync("ffmpeg", ["-y", "-v", "error", "-i", src, "-vn", "-ac", "1", "-ar", "44100", "-b:a", "128k", out], { timeout: 60_000 });
+        return { mp3: await fsp.readFile(out), seconds: await probeDuration(out) };
+      } finally {
+        await fsp.unlink(src).catch(() => {});
+        await fsp.unlink(out).catch(() => {});
+      }
+    },
+    putFile: async (buf, remotePath) => fixBunnyCdnUrl(await bunnyStorage.uploadBuffer(buf, remotePath)) as string,
+    async fetchSample(url) {
+      if (!bunnyStorage.isOwnCdnUrl(url)) throw new Error("樣本網址不在我們的 CDN");
+      const r = await fetch(url, { redirect: "error" });
+      if (!r.ok) throw new Error(`下載聲音樣本失敗 (${r.status})`);
+      return Buffer.from(await r.arrayBuffer());
+    },
+    deleteFile: (url) => bunnyStorage.deleteByCdnUrl(url),
+    provider: { createVoice: elevenCreateVoice, deleteVoice: elevenDeleteVoice, speak: elevenSpeak },
+  };
+  registerCustomVoiceRoutes(app, customVoiceDeps);
+
   // 數位人（server/avatarVideo.ts）：照片 + 一段話 → HeyGen Avatar 6 Turbo。紀錄存在 video_generations（type = digital-human）。
   registerAvatarVideoRoutes(app, {
+    customVoice: {
+      owns: (userId, voice) => ownsCustomVoice(userId, voice, customVoiceDeps),
+      async speech(userId, voice, text, userFolder, id) {
+        const buf = await speakWithCustomVoice(userId, voice, text, customVoiceDeps);
+        const tmp = pathMod.join(os.tmpdir(), `avatar-${id}.mp3`);
+        let seconds: number | null = null;
+        try { await fsp.writeFile(tmp, buf); seconds = await probeDuration(tmp); }
+        finally { await fsp.unlink(tmp).catch(() => {}); }
+        const url = fixBunnyCdnUrl(await bunnyStorage.uploadBuffer(buf, `users/${userFolder}/avatar/${id}.mp3`)) as string;
+        return { url, seconds };
+      },
+    },
     requireAuth,
     getUser: (id) => storage.getUser(id),
     deductCredits: (userId, amount, description) => storage.atomicDeductCredits(userId, amount, description),

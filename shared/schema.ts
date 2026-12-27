@@ -994,3 +994,21 @@ export const relayModelOverrides = pgTable("relay_model_overrides", {
 export type RelayAccount = typeof relayAccounts.$inferSelect;
 export type RelayJob = typeof relayJobs.$inferSelect;
 export type RelayModelOverride = typeof relayModelOverrides.$inferSelect;
+
+/** 「我的聲音」：使用者錄的聲音樣本（shared/customVoice.ts）。刪除時整列刪掉，樣本檔也一起刪。 */
+export const customVoices = pgTable("custom_voices", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  userId: varchar("user_id").notNull(),
+  name: text("name").notNull(),
+  /** 錄音樣本（已轉成 mp3）在我們 CDN 上的網址。 */
+  sampleUrl: text("sample_url").notNull(),
+  sampleSeconds: real("sample_seconds"),
+  /** ElevenLabs 上的 voice_id；null＝目前沒有建在 ElevenLabs（名額讓給別人了，下次用再建）。 */
+  providerVoiceId: text("provider_voice_id"),
+  /** 錄音時畫面上要他唸的那句話，連同同意時間留作紀錄。 */
+  consentPhrase: text("consent_phrase").notNull(),
+  consentAt: timestamp("consent_at").notNull().defaultNow(),
+  lastUsedAt: timestamp("last_used_at"),
+  createdAt: timestamp("created_at").defaultNow(),
+}, (t) => ({ userIdx: index("custom_voices_user_idx").on(t.userId) }));
+export type CustomVoiceRow = typeof customVoices.$inferSelect;
