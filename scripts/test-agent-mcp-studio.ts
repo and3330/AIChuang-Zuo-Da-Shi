@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import express from "express";
 import type { AddressInfo } from "net";
 import { handleRpc, callTool, MCP_TOOLS, type AgentMcpDeps } from "../server/agentMcp";
-import { STUDIO_TOOLS, ugcImageNote, episodeSummary } from "../server/agentMcpStudio";
+import { STUDIO_TOOLS, ugcImageNote, episodeSummary, ugcVideoPrompt, UGC_VIDEO_NEGATIVE } from "../server/agentMcpStudio";
 import { agentSiteBridge, agentPathAllowed, callSiteAsUser } from "../server/agentSiteBridge";
 import { speechRequest, upgradeVoice, dramaSceneVoice, PICKABLE_VOICES, emotionTag } from "../shared/dramaVoices";
 import { soundFxCost } from "../shared/pricing";
@@ -12,6 +12,7 @@ import { soundFxCost } from "../shared/pricing";
 const CDN = "https://anan.b-cdn.net/";
 const site: { method: string; path: string; body?: any }[] = [];
 let quote = 30;
+let busy = false;
 const episodeRow = {
   id: "ep1", projectId: "p1", episodeNumber: 1, title: "第 1 集", status: "draft",
   scenes: JSON.stringify([
@@ -36,6 +37,9 @@ const deps: AgentMcpDeps = {
     if (req.path === "/api/photosets/plan") return { status: 200, body: { shots: [{ keyframe: true, prompt: "拿起瓶子", narration: "這瓶很好用", start: 0, seconds: 5 }, { keyframe: true, prompt: "特寫", start: 5, seconds: 5 }], clips: [{ seconds: 10, motion: "..." }], hooks: [{ text: "別再買錯", formula: "痛點" }] } };
     if (req.path === "/api/image-generations") return { status: 200, body: { batchId: "b1" } };
     if (req.path === "/api/video-generations") return { status: 200, body: { id: "v1" } };
+    if (req.path === "/api/ugc/finish" && busy && !q) return { status: 409, body: { error: "已經有一支在後製中，請稍候" } };
+    if (req.path === "/api/ugc/finish/j1") return { status: 200, body: { status: "running", step: "混音與燒字幕" } };
+    if (req.path === "/api/ugc/finish/j2") return { status: 200, body: { status: "completed", step: "", result: { videoUrl: CDN + "f.mp4", creditCost: 13 } } };
     if (req.path === "/api/ugc/finish") return q ? { status: 200, body: { quote: true, creditCost: quote } } : { status: 200, body: { jobId: "j1", creditCost: quote } };
     if (req.path.endsWith("/sound-fx")) return q ? { status: 200, body: { quote: true, creditCost: 14, scenes: 1 } } : { status: 200, body: { ok: true, scenes: 1, creditCost: 14 } };
     if (req.path.endsWith("/animate-all")) return q ? { status: 200, body: { quote: true, creditCost: 900 } } : { status: 200, body: { ok: true } };
@@ -80,6 +84,16 @@ const err = async (name: string, args: unknown) => {
   assert.equal(script.hooks.length, 1);
   assert.equal(script.estimate.keyframes, 12); // 2 keyframes × 6
   assert.equal(site.at(-1)!.body.referenceImageUrls.length, 2);
+  // 語言：網站的規劃器只收 zh／zh-CN／en／ja／vi，預設的 zh-TW 要送成 zh（以前送 zh-TW，整個工具回 400）
+  assert.equal(site.at(-1)!.body.lang, "zh");
+  await callTool(deps, ctx, "ugc_write_script", { product_image_urls: [CDN + "p.png"], character_id: "c1", language: "ja" });
+  assert.equal(site.at(-1)!.body.lang, "ja");
+  assert.equal(await err("ugc_write_script", { product_image_urls: [CDN + "p.png"], character_id: "c1", language: "fr" }), "invalid_arguments");
+  // 工具說明列出的 kind 要和實際接受的一樣
+  const progressTool: any = STUDIO_TOOLS.find(t => t.name === "check_progress");
+  assert.deepEqual([...progressTool.inputSchema.properties.kind.enum].sort(), ["avatar", "drama_episode", "finished_video", "images", "keyframes", "ugc_finish", "video"]);
+  assert.match(STUDIO_TOOLS.find(t => t.name === "ugc_finish")!.description, /最多 8 支/);
+  assert.match(STUDIO_TOOLS.find(t => t.name === "ugc_make_video")!.description, /seedance 4–30 秒/);
 
   const before = site.length;
   assert.equal(await err("ugc_make_keyframes", { character_id: "c1", product_image_urls: [CDN + "p.png"], shots: script.shots, max_credits: 5 }), "over_budget");
@@ -96,6 +110,31 @@ const err = async (name: string, args: unknown) => {
   const vid: any = await callTool(deps, ctx, "ugc_make_video", { frame_urls: [CDN + "a.png", CDN + "b.png"], motion: "m", seconds: 10, video_model: "kling", max_credits: 200 });
   assert.equal(vid.video_id, "v1");
   assert.deepEqual(site.at(-1)!.body.additionalImageUrls, [CDN + "b.png"]);
+  assert.match(vid.note, /沒有聲音/);
+  // WAN／Seedance 只吃一張起始幀：給多張直接回錯誤，不送出也不扣
+  const sentUgc = site.length;
+  assert.equal(await err("ugc_make_video", { frame_urls: [CDN + "a.png", CDN + "b.png"], motion: "m", seconds: 5, video_model: "seedance", max_credits: 500 }), "invalid_arguments");
+  assert.equal(await err("ugc_make_video", { frame_urls: [CDN + "a.png"], motion: "m", seconds: 3, video_model: "seedance", max_credits: 500 }), "invalid_arguments");
+  assert.equal(site.length, sentUgc);
+  const talk: any = await callTool(deps, ctx, "ugc_make_video", { frame_urls: [CDN + "a.png"], motion: "She lifts the cup", dialogue: "這杯是世界冠軍拿鐵", seconds: 4, video_model: "seedance", max_credits: 500 });
+  assert.equal(site.at(-1)!.body.prompt, "She lifts the cup\n人物看著鏡頭，用台詞原本的語言清楚說出：「這杯是世界冠軍拿鐵」口型與台詞同步，說完自然收尾。\n" + UGC_VIDEO_NEGATIVE);
+  assert.equal(site.at(-1)!.body.additionalImageUrls, undefined);
+  assert.equal(talk.note, undefined);
+  // 人物參考表：一張橫式圖，用角色的照片當參考；之後每段影片帶上它
+  const sheet: any = await callTool(deps, ctx, "ugc_make_reference_sheet", { character_id: "c1", outfit: "米色針織上衣", max_credits: 6 });
+  assert.deepEqual([sheet.batch_id, sheet.credits], ["b1", 6]);
+  assert.equal(site.at(-1)!.body.originalImageUrl, CDN + "f.png");
+  assert.match(site.at(-1)!.body.prompts[0], /人物參考表.*米色針織上衣.*純白背景.*正面、側面、背面/s);
+  assert.equal(await err("ugc_make_reference_sheet", { character_id: "c1", max_credits: 5 }), "over_budget");
+  await callTool(deps, ctx, "ugc_make_video", { frame_urls: [CDN + "a.png"], reference_sheet_url: CDN + "sheet.png", motion: "She lifts the cup", dialogue: "「好喝」", seconds: 4, video_model: "seedance", max_credits: 500 });
+  assert.deepEqual(site.at(-1)!.body.additionalImageUrls, [CDN + "sheet.png"]);
+  assert.match(site.at(-1)!.body.prompt, /^以 @Image1 為 0 秒起始幀，主角的外貌與服裝依照 @Image2 的人物參考表.*\nShe lifts the cup\n.*「好喝」口型與台詞同步/s);
+  // 只有 seedance 會用參考表：其他模型直接說，不默默忽略
+  assert.equal(await err("ugc_make_video", { frame_urls: [CDN + "a.png"], reference_sheet_url: CDN + "sheet.png", motion: "m", seconds: 4, video_model: "wan", max_credits: 500 }), "invalid_arguments");
+  assert.equal(await err("ugc_make_video", { frame_urls: [CDN + "a.png"], reference_sheet_url: "https://evil.example/s.png", motion: "m", seconds: 4, video_model: "seedance", max_credits: 500 }), "invalid_arguments");
+  assert.equal(ugcVideoPrompt({ motion: "m", sheet: false }), "m\n" + UGC_VIDEO_NEGATIVE);
+  const mute: any = await callTool(deps, ctx, "ugc_make_video", { frame_urls: [CDN + "a.png"], motion: "m", seconds: 4, video_model: "wan", max_credits: 500 });
+  assert.match(mute.note, /沒有給 dialogue/);
 
   // ugc_finish: quote first, then send; over budget sends nothing paid
   quote = 60;
@@ -106,6 +145,27 @@ const err = async (name: string, args: unknown) => {
   assert.equal(fin.job_id, "j1");
   assert.equal(site.at(-1)!.body.soundFx, true);
   assert.equal(site.at(-1)!.body.quoteOnly, undefined);
+  // 一段一鏡的片：一次可以接 4 段以上（最多 8）
+  const four = [1, 2, 3, 4].map(i => CDN + `v${i}.mp4`);
+  await callTool(deps, ctx, "ugc_finish", { video_urls: four, shots: [{ start: 0, seconds: 16 }], clips_have_dialogue: true, max_credits: 50 });
+  assert.equal(site.at(-1)!.body.videoUrls.length, 4);
+  assert.equal(await err("ugc_finish", { video_urls: Array.from({ length: 9 }, (_, i) => CDN + `v${i}.mp4`), shots: [{ start: 0, seconds: 16 }], max_credits: 50 }), "invalid_arguments");
+  // 影片裡已經有台詞：不能再配旁白
+  assert.equal(await err("ugc_finish", { video_urls: four, shots: [{ start: 0, seconds: 16, narration: "嗨" }], clips_have_dialogue: true, voice: "River", max_credits: 50 }), "invalid_arguments");
+  // 預收 30＝旁白 1 句＋配樂 12＋音效上限；最少會收 13
+  assert.deepEqual([fin.credits_held, fin.credits_min], [30, 13]);
+  assert.match(fin.note, /音效上限/);
+  const finRun: any = await callTool(deps, ctx, "check_progress", { kind: "ugc_finish", id: "j1" });
+  assert.deepEqual([finRun.status, finRun.step, finRun.progress, finRun.credits], ["running", "混音與燒字幕", 65, undefined]);
+  const finDone: any = await callTool(deps, ctx, "check_progress", { kind: "ugc_finish", id: "j2" });
+  assert.deepEqual([finDone.status, finDone.progress, finDone.credits, finDone.result.review], ["succeeded", 100, 13, "待人工驗收"]);
+  // 另一支還在跑：busy，可以等一下再送
+  busy = true;
+  const busyRes: any = await handleRpc(deps, ctx, { jsonrpc: "2.0", id: 70, method: "tools/call", params: { name: "ugc_finish", arguments: { video_urls: [CDN + "v.mp4"], shots: [{ start: 0, seconds: 10 }], max_credits: 50 } } });
+  assert.deepEqual([busyRes.result.isError, busyRes.result.structuredContent.code, busyRes.result.structuredContent.retryable, busyRes.result.structuredContent.retry_after_seconds], [true, "busy", true, 30]);
+  busy = false;
+  const overRes: any = await handleRpc(deps, ctx, { jsonrpc: "2.0", id: 71, method: "tools/call", params: { name: "ugc_finish", arguments: { video_urls: [CDN + "v.mp4"], shots: [{ start: 0, seconds: 10 }], max_credits: 1 } } });
+  assert.deepEqual([overRes.result.structuredContent.code, overRes.result.structuredContent.retryable, overRes.result.structuredContent.credits], ["over_budget", false, 30]);
   assert.equal(await err("ugc_finish", { video_urls: [CDN + "v.mp4"], shots: [{ start: 0, seconds: 10 }], voice: "Leda", max_credits: 50 }), "invalid_arguments");
 
   // ── drama ──

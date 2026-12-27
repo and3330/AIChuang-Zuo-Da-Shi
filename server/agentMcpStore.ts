@@ -79,6 +79,8 @@ export function createAgentMcpDeps(opts: {
         return {
           id: c.id, name: c.name, description: c.description ?? "", style: c.styleHint ?? "",
           images: Array.from(new Set([...views, ...refs])).slice(0, 4),
+          createdAt: c.createdAt ? new Date(c.createdAt).toISOString() : null,
+          updatedAt: c.updatedAt ? new Date(c.updatedAt).toISOString() : null,
         };
       });
     },
@@ -97,7 +99,8 @@ export function createAgentMcpDeps(opts: {
       const filters = [...base];
       if (category) filters.push(eq(libraryAssets.category, category));
       const q = query?.trim();
-      if (q) filters.push(sql`(${libraryAssets.name} ILIKE ${"%" + q + "%"} OR ${libraryAssets.usage} ILIKE ${"%" + q + "%"} OR ${q} = ANY(${libraryAssets.tags}))`);
+      // 標籤也比對部分字（「男」找得到「男裝」「男士西裝」），不只完全相同
+      if (q) filters.push(sql`(${libraryAssets.name} ILIKE ${"%" + q + "%"} OR ${libraryAssets.usage} ILIKE ${"%" + q + "%"} OR array_to_string(${libraryAssets.tags}, ' ') ILIKE ${"%" + q + "%"})`);
       const where = and(...filters);
       const [{ n }] = await db.select({ n: sql<number>`count(*)::int` }).from(libraryAssets).where(where);
       const rows = await db.select().from(libraryAssets).where(where)

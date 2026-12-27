@@ -365,6 +365,11 @@ export const ATLAS_KLING_T2V_MODEL = "kwaivgi/kling-v4.0/text-to-video";
  *  `generate_audio` for the native track, `watermark` off by default. */
 export const ATLAS_SEEDANCE_I2V_MODEL = "bytedance/seedance-2.5/image-to-video";
 export const ATLAS_SEEDANCE_T2V_MODEL = "bytedance/seedance-2.5/text-to-video";
+/** Same price as image-to-video (AtlasCloud quote 2026-12-28: 4 s 720p US$1.138 vs US$1.146). Takes up to 30
+ *  reference images; the prompt cites them in order as @Image1, @Image2 … */
+export const ATLAS_SEEDANCE_R2V_MODEL = "bytedance/seedance-2.5/reference-to-video";
+/** Reference images sent with a first frame (character sheet and the like). */
+export const SEEDANCE_MAX_REFERENCES = 3;
 /** Kling 4.5 Preview: 3–45 s, 480p draft or native 1080p, first + last frame, no audio switch,
  *  prompt up to ~52k characters (a whole multi-shot scene fits). A 480p draft can be finished
  *  to 1080p within 14 days with the draft-complete model, billed again per second at 1080p. */
@@ -481,6 +486,9 @@ export async function atlasGenerateVideo(args: {
   /** Kling only: public keyframes between the first and last frame, in timeline order
    *  (the prompt refers to them as @image_2, @image_3 …). Kling takes 10 images in all. */
   middleImages?: string[];
+  /** Seedance only: extra reference images (a character sheet). The first frame goes in as @Image1 and
+   *  these follow as @Image2 …; the prompt must say which is which. */
+  referenceImages?: string[];
   resolution?: string | null;
   /** Seconds, clamped to the model's 2–30 range. */
   duration?: number | null;
@@ -514,6 +522,19 @@ export async function atlasGenerateVideo(args: {
     };
     if (args.lastImage) k45.last_image = args.lastImage;
     return runWanVideo(k45);
+  }
+  const references = (args.referenceImages ?? []).filter(Boolean).slice(0, SEEDANCE_MAX_REFERENCES);
+  if (args.engine === "seedance" && references.length > 0) {
+    return runWanVideo({
+      model: ATLAS_SEEDANCE_R2V_MODEL,
+      prompt: args.prompt,
+      reference_images: [args.image, ...references],
+      resolution: wanResolution(args.resolution === "480p" ? "720p" : args.resolution),
+      duration: seedanceDuration(args.duration),
+      ratio: "adaptive", // follows @Image1, the first frame
+      generate_audio: args.audio ?? true,
+      watermark: false,
+    });
   }
   if (args.engine === "seedance") {
     const seedancePayload: Record<string, any> = {
