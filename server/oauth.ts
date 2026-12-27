@@ -27,8 +27,9 @@ export const OAUTH = {
   refreshTtlDays: 60,
   codeTtlSeconds: 10 * 60,
   /** 使用者在授權頁可以選的「每次最多花多少積分」與「每天最多幾張圖」。 */
-  creditChoices: [30, 100, 300] as const,
-  defaultCredits: 100,
+  /** 0＝不限（預設，2026-12-28 老闆決定 MCP 不設積分上限）；想限制的人可以自己選。 */
+  creditChoices: [0, 30, 100, 300] as const,
+  defaultCredits: 0,
   dailyImageChoices: [20, 50, 200] as const,
   defaultDailyImages: 50,
   maxPersonalTokens: 5,

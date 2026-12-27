@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import express from "express";
 import type { AddressInfo } from "net";
 import { handleRpc, callTool, MCP_TOOLS, type AgentMcpDeps } from "../server/agentMcp";
-import { STUDIO_TOOLS, ugcImageNote, episodeSummary, ugcVideoPrompt, UGC_VIDEO_NEGATIVE } from "../server/agentMcpStudio";
+import { STUDIO_TOOLS, ugcImageNote, episodeSummary, ugcVideoPrompt, referenceSheetPrompt, UGC_VIDEO_NEGATIVE } from "../server/agentMcpStudio";
 import { agentSiteBridge, agentPathAllowed, callSiteAsUser } from "../server/agentSiteBridge";
 import { speechRequest, upgradeVoice, dramaSceneVoice, PICKABLE_VOICES, emotionTag } from "../shared/dramaVoices";
 import { soundFxCost } from "../shared/pricing";
@@ -13,6 +13,10 @@ const CDN = "https://anan.b-cdn.net/";
 const site: { method: string; path: string; body?: any }[] = [];
 let quote = 30;
 let busy = false;
+let failVideoAt = -1;
+let videoPosts = 0;
+let j3Reads = 0;
+const sleeps: number[] = [];
 const episodeRow = {
   id: "ep1", projectId: "p1", episodeNumber: 1, title: "第 1 集", status: "draft",
   scenes: JSON.stringify([
@@ -31,12 +35,18 @@ const deps: AgentMcpDeps = {
   isCdnUrl: (u) => u.startsWith(CDN),
   writeText: async () => "",
   maxCreditsPerCall: 300,
+  sleep: async (ms) => { sleeps.push(ms); },
   site: async (_userId, req) => {
     site.push(req);
     const q = req.body?.quoteOnly === true;
     if (req.path === "/api/photosets/plan") return { status: 200, body: { shots: [{ keyframe: true, prompt: "拿起瓶子", narration: "這瓶很好用", start: 0, seconds: 5 }, { keyframe: true, prompt: "特寫", start: 5, seconds: 5 }], clips: [{ seconds: 10, motion: "..." }], hooks: [{ text: "別再買錯", formula: "痛點" }] } };
     if (req.path === "/api/image-generations") return { status: 200, body: { batchId: "b1" } };
-    if (req.path === "/api/video-generations") return { status: 200, body: { id: "v1" } };
+    if (req.path === "/api/video-generations") {
+      videoPosts++;
+      if (videoPosts === failVideoAt) return { status: 402, body: { error: "積分不足" } };
+      return { status: 200, body: { id: "v1" } };
+    }
+    if (req.path === "/api/ugc/finish/j3") return { status: 200, body: ++j3Reads < 3 ? { status: "running", step: "配樂" } : { status: "completed", step: "", result: { videoUrl: CDN + "f.mp4", creditCost: 12 } } };
     if (req.path === "/api/ugc/finish" && busy && !q) return { status: 409, body: { error: "已經有一支在後製中，請稍候" } };
     if (req.path === "/api/ugc/finish/j1") return { status: 200, body: { status: "running", step: "混音與燒字幕" } };
     if (req.path === "/api/ugc/finish/j2") return { status: 200, body: { status: "completed", step: "", result: { videoUrl: CDN + "f.mp4", creditCost: 13 } } };
@@ -83,6 +93,11 @@ const err = async (name: string, args: unknown) => {
   const script: any = await callTool(deps, ctx, "ugc_write_script", { product_image_urls: [CDN + "p.png"], character_id: "c1", seconds: 10, shot_count: 3 });
   assert.equal(script.hooks.length, 1);
   assert.equal(script.estimate.keyframes, 12); // 2 keyframes × 6
+  // 人物開口用的台詞建議：有旁白就用旁白，沒有字幕也沒有旁白的鏡頭不硬塞
+  assert.deepEqual([script.shots[0].dialogue_suggestion, script.shots[1].dialogue_suggestion], ["這瓶很好用", undefined]);
+  assert.match(script.dialogue_note, /二選一/);
+  // 一鏡一段：每個鏡頭一段，可以直接給 ugc_make_videos（kling 最短 3 秒，5 秒不用調）
+  assert.deepEqual(script.single_shot_clips.map((c: any) => [c.shot_index, c.seconds, c.dialogue]), [[0, 5, "這瓶很好用"], [1, 5, undefined]]);
   assert.equal(site.at(-1)!.body.referenceImageUrls.length, 2);
   // 語言：網站的規劃器只收 zh／zh-CN／en／ja／vi，預設的 zh-TW 要送成 zh（以前送 zh-TW，整個工具回 400）
   assert.equal(site.at(-1)!.body.lang, "zh");
@@ -124,7 +139,11 @@ const err = async (name: string, args: unknown) => {
   const sheet: any = await callTool(deps, ctx, "ugc_make_reference_sheet", { character_id: "c1", outfit: "米色針織上衣", max_credits: 6 });
   assert.deepEqual([sheet.batch_id, sheet.credits], ["b1", 6]);
   assert.equal(site.at(-1)!.body.originalImageUrl, CDN + "f.png");
-  assert.match(site.at(-1)!.body.prompts[0], /人物參考表.*米色針織上衣.*純白背景.*正面、側面、背面/s);
+  assert.match(site.at(-1)!.body.prompts[0], /人物參考表.*米色針織上衣.*淺灰.*正面、90 度正側面、背面.*水平對齊.*平光.*皮膚紋理/s);
+  // 不可變特徵：寫進參考表、回傳時原樣帶回，影片提示詞也帶
+  assert.doesNotMatch(referenceSheetPrompt({ costumeImage: false }), /必須保留的特徵/);
+  assert.match(referenceSheetPrompt({ anchors: "右眼下小痣、細金框眼鏡", costumeImage: false }), /每個角度與表情都必須保留的特徵：右眼下小痣、細金框眼鏡。/);
+  assert.equal(ugcVideoPrompt({ motion: "m", sheet: false, anchors: "右眼下小痣" }), "主角全程不變的特徵：右眼下小痣。\nm\n" + UGC_VIDEO_NEGATIVE);
   assert.equal(await err("ugc_make_reference_sheet", { character_id: "c1", max_credits: 5 }), "over_budget");
   await callTool(deps, ctx, "ugc_make_video", { frame_urls: [CDN + "a.png"], reference_sheet_url: CDN + "sheet.png", motion: "She lifts the cup", dialogue: "「好喝」", seconds: 4, video_model: "seedance", max_credits: 500 });
   assert.deepEqual(site.at(-1)!.body.additionalImageUrls, [CDN + "sheet.png"]);
@@ -159,6 +178,40 @@ const err = async (name: string, args: unknown) => {
   assert.deepEqual([finRun.status, finRun.step, finRun.progress, finRun.credits], ["running", "混音與燒字幕", 65, undefined]);
   const finDone: any = await callTool(deps, ctx, "check_progress", { kind: "ugc_finish", id: "j2" });
   assert.deepEqual([finDone.status, finDone.progress, finDone.credits, finDone.result.review], ["succeeded", 100, 13, "待人工驗收"]);
+  // wait_seconds：伺服器幫忙等，還在跑就回建議多久後再查
+  sleeps.length = 0;
+  const beforeWait = site.length;
+  const waited: any = await callTool(deps, ctx, "check_progress", { kind: "ugc_finish", id: "j1", wait_seconds: 12 });
+  assert.deepEqual([waited.status, waited.poll_after_seconds, sleeps, site.length - beforeWait], ["running", 15, [5000, 5000, 2000], 4]);
+  sleeps.length = 0;
+  const turned: any = await callTool(deps, ctx, "check_progress", { kind: "ugc_finish", id: "j3", wait_seconds: 25 });
+  assert.deepEqual([turned.status, turned.credits, turned.poll_after_seconds, sleeps], ["succeeded", 12, undefined, [5000, 5000]]);
+  sleeps.length = 0;
+  assert.equal(finDone.poll_after_seconds, undefined);
+  assert.equal(finRun.poll_after_seconds, 15);
+  assert.equal(await err("check_progress", { kind: "ugc_finish", id: "j1", wait_seconds: 26 }), "invalid_arguments");
+  // 一次送多段：全部先檢查，再逐段送
+  videoPosts = 0;
+  const many: any = await callTool(deps, ctx, "ugc_make_videos", {
+    clips: [{ frame_url: CDN + "k1.png", motion: "lifts cup", dialogue: "好喝", seconds: 4 }, { frame_url: CDN + "k2.png", motion: "smiles", seconds: 4 }],
+    reference_sheet_url: CDN + "sheet.png", max_credits: 200,
+  });
+  assert.deepEqual([many.videos.length, many.credits, many.failed, videoPosts], [2, 144, undefined, 2]);
+  assert.match(many.note, /1 段沒有給 dialogue/);
+  assert.equal(site.at(-1)!.body.videoModel, "seedance");
+  assert.deepEqual(site.at(-1)!.body.additionalImageUrls, [CDN + "sheet.png"]);
+  const sentMany = site.length;
+  assert.equal(await err("ugc_make_videos", { clips: [{ frame_url: CDN + "k1.png", motion: "a", seconds: 4 }, { frame_url: CDN + "k2.png", motion: "b", seconds: 3 }], max_credits: 200 }), "invalid_arguments");
+  assert.equal(await err("ugc_make_videos", { clips: [{ frame_url: CDN + "k1.png", motion: "a", seconds: 4 }], reference_sheet_url: CDN + "sheet.png", video_model: "kling", max_credits: 200 }), "invalid_arguments");
+  assert.equal(await err("ugc_make_videos", { clips: [{ frame_url: "https://else.example/k.png", motion: "a", seconds: 4 }], max_credits: 200 }), "invalid_arguments");
+  assert.equal(await err("ugc_make_videos", { clips: [{ frame_url: CDN + "k1.png", motion: "a", seconds: 4 }, { frame_url: CDN + "k2.png", motion: "b", seconds: 4 }], max_credits: 100 }), "over_budget");
+  assert.equal(site.length, sentMany);
+  // 第二段送不出去：第一段照常，回報是哪一段
+  videoPosts = 0; failVideoAt = 2;
+  const part: any = await callTool(deps, ctx, "ugc_make_videos", { clips: [{ frame_url: CDN + "k1.png", motion: "a", seconds: 4 }, { frame_url: CDN + "k2.png", motion: "b", seconds: 4 }, { frame_url: CDN + "k3.png", motion: "c", seconds: 4 }], max_credits: 300 });
+  assert.deepEqual([part.videos.length, part.credits, part.failed.index, videoPosts], [1, 72, 1, 2]);
+  assert.match(part.next, /第 2 段之後沒有送出/);
+  failVideoAt = -1;
   // 另一支還在跑：busy，可以等一下再送
   busy = true;
   const busyRes: any = await handleRpc(deps, ctx, { jsonrpc: "2.0", id: 70, method: "tools/call", params: { name: "ugc_finish", arguments: { video_urls: [CDN + "v.mp4"], shots: [{ start: 0, seconds: 10 }], max_credits: 50 } } });
