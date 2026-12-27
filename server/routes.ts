@@ -5331,7 +5331,11 @@ ${Array.from({ length: total }, (_, i) => `第 ${i + 1} 幕：${getNarrativeRole
   registerEnhanceRoutes(app, { requireAuth });
   registerSocialPostRoutes(app, { requireAuth, refuse: text => promptRefusal(text, false)?.body.error ?? null });
   registerAvatarScriptRoutes(app, { requireAuth });
-  registerAiChatRoutes(app, { requireAuth });
+  registerAiChatRoutes(app, {
+    requireAuth,
+    // AI+ 知道使用者存好的角色，說「我的角色」就能直接用，不用再上傳。
+    listCharacters: (userId) => createAgentMcpDeps({ cdnUrl: fixBunnyCdnUrl, isCdnUrl: (url) => bunnyStorage.isOwnCdnUrl(url) }).listCharacters(userId),
+  });
 
   // ─── 作品庫：使用者所有完成的圖片與影片 ───────────────────────────────
   registerVaultRoutes(app, {

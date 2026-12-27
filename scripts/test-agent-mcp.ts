@@ -39,6 +39,8 @@ const deps: AgentMcpDeps = {
 };
 const ctx = { token: TOKEN, tokenId: "tok1", userId: "u1" };
 
+const TOOLS_REQUIRED = (name: string): string[] => ((MCP_TOOLS.find(t => t.name === name) as any)?.inputSchema?.required ?? []);
+
 (async () => {
   // ── protocol ──
   const init: any = await handleRpc(deps, ctx, { jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-03-26" } });
@@ -97,6 +99,10 @@ const ctx = { token: TOKEN, tokenId: "tok1", userId: "u1" };
   await assert.rejects(() => callTool({ ...deps, maxCreditsPerCall: 30 }, ctx, "create_photoset", { character_id: "c1", count: 6, max_credits: 100 }), (e: any) => e.code === "over_call_limit");
   await assert.rejects(() => callTool(deps, ctx, "create_photoset", { character_id: "c1", poses: ["moonwalk", "stand-hip"], max_credits: 100 }), (e: any) => e.code === "invalid_arguments");
   await assert.rejects(() => callTool(deps, ctx, "create_photoset", { max_credits: 100 }), (e: any) => e.code === "invalid_arguments");
+  // 預設不設單次上限，max_credits 也可以不給
+  const freeQ: any = await callTool({ ...deps, maxCreditsPerCall: Infinity }, ctx, "quote", { kind: "image", count: 1 });
+  assert.equal(freeQ.max_credits_per_call, null);
+  assert.equal(TOOLS_REQUIRED("create_image").includes("max_credits"), false);
   await assert.rejects(() => callTool(deps, ctx, "create_photoset", { character_id: "c2", max_credits: 100 }), (e: any) => e.code === "character_not_ready");
   // someone else's character looks missing
   await assert.rejects(() => callTool(deps, { ...ctx, userId: "u2" }, "create_photoset", { character_id: "c1", max_credits: 100 }), (e: any) => e.code === "not_found");

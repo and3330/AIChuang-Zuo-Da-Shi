@@ -135,7 +135,8 @@ export function createAgentMcpDeps(opts: {
       return resp.content.filter((b: any) => b.type === "text").map((b: any) => b.text).join("\n");
     },
 
-    maxCreditsPerCall: Number.isFinite(cap) && cap > 0 ? Math.floor(cap) : 300,
+    // 預設不設單次上限（2026-12-28 老闆決定）；要限制時設環境變數 MCP_MAX_CREDITS_PER_CALL。
+    maxCreditsPerCall: Number.isFinite(cap) && cap > 0 ? Math.floor(cap) : Infinity,
 
     // UGC and drama: the website's own routes, as this account (loopback bridge, allow-listed paths).
     site: (userId, req) => callSiteAsUser(port, userId, req),

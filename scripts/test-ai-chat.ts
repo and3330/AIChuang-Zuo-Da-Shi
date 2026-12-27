@@ -93,13 +93,16 @@ async function main() {
 
   // 路由。
   let signedIn = true, ready = true, blocked: string | null = null, calls = 0;
+  let cast: { name: string; description?: string; images: string[] }[] = [];
+  let lastSystem = "";
   let replies: Array<string | null | Error> = [];
   const app = express();
   app.use(express.json());
   app.use((req: any, _res, next) => { req.session = { userId: "u1" }; next(); });
   registerAiChatRoutes(app, {
     requireAuth: (_req, res, next) => (signedIn ? next() : res.status(401).json({ error: "請先登入" })),
-    complete: async () => { calls += 1; const r = replies.shift() ?? null; if (r instanceof Error) throw r; return r; },
+    listCharacters: async () => cast,
+    complete: async (system) => { lastSystem = system; calls += 1; const r = replies.shift() ?? null; if (r instanceof Error) throw r; return r; },
     configured: () => ready, limit: () => blocked,
   });
   const server = app.listen(0);
@@ -119,6 +122,29 @@ async function main() {
     replies = ['{"reply":"來畫","action":{"type":"image","prompt":"貓"}}'];
     const ok = await post(hi);
     assert.equal(ok.status, 200); assert.equal(ok.body.action.type, "image");
+    // 角色庫：AI 知道有哪些角色，說「我的角色」就直接用，不用再上傳
+    assert.match(lastSystem, /【使用者的角色】沒有/);
+    cast = [{ name: "安安", description: "咖啡師", images: ["https://cdn.example/an.jpg"] }, { name: "沒照片", images: [] }];
+    replies = ['{"reply":"用安安","action":{"type":"image","prompt":"安安在窗邊，保留臉和髮型","character":"c1","useImage":false}}'];
+    const withCast = await post({ messages: [{ role: "user", text: "我的角色" }] });
+    assert.match(lastSystem, /c1：安安，咖啡師/);
+    assert.doesNotMatch(lastSystem, /沒照片/);
+    assert.match(lastSystem, /他只有一個角色，直接用它/);
+    assert.deepEqual(withCast.body.image, { url: "https://cdn.example/an.jpg", name: "安安" });
+    assert.equal(withCast.body.action.useImage, true); // 沒有上傳圖也能用角色的照片
+    replies = ['{"reply":"說話","action":{"type":"avatar","text":"大家好","character":"c1"}}'];
+    assert.equal((await post(hi)).body.image.url, "https://cdn.example/an.jpg");
+    // 亂給的代號當作沒指定；帶去別頁不附照片
+    replies = ['{"reply":"畫","action":{"type":"image","prompt":"貓","character":"c9","useImage":true}}'];
+    const bogus = await post(hi);
+    assert.deepEqual([bogus.body.image, bogus.body.action.useImage], [undefined, false]);
+    replies = ['{"reply":"去","action":{"type":"open","page":"photoset","brief":"x","character":"c1"}}'];
+    assert.equal((await post(hi)).body.image, undefined);
+    cast = [{ name: "安安", images: ["https://cdn.example/an.jpg"] }, { name: "小美", images: ["https://cdn.example/mei.jpg"] }];
+    replies = ['{"reply":"哪一個？","action":null,"suggestions":["安安","小美"]}'];
+    await post(hi);
+    assert.match(lastSystem, /先問要用哪一個/);
+    cast = [];
     replies = ['{"壞', '{"reply":"第二次"}'];
     assert.equal((await post(hi)).body.reply, "第二次"); // 格式壞掉會再問一次
     replies = ['{"壞', '{"壞']; assert.equal((await post(hi)).status, 502);

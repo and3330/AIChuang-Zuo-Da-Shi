@@ -19,7 +19,7 @@ import { IMAGE_MODELS, VIDEO_MODELS } from "@shared/pricing";
 
 type JobKind = "image" | "video" | "avatar";
 type Job = { kind: JobKind; id: string; status: "running" | "done" | "failed"; url?: string; error?: string };
-type Msg = { id: string; role: "user" | "assistant"; text: string; image?: string; action?: ChatAction | null; suggestions?: string[]; job?: Job; failed?: boolean };
+type Msg = { id: string; role: "user" | "assistant"; text: string; image?: string; imageName?: string; action?: ChatAction | null; suggestions?: string[]; job?: Job; failed?: boolean };
 
 const MAX_SAVED = 40;
 const MAX_UPLOAD_BYTES = 20 * 1024 * 1024;
@@ -171,9 +171,11 @@ function ChatDialog({ userId, credits }: { userId: string; credits: number }) {
         hasImage: !!currentImage(history),
         messages: history.filter(m => !m.failed).slice(-CHAT_MAX_TURNS).map(m => ({ role: m.role, text: m.text, action: m.action ?? undefined })),
       });
-      const data = await res.json() as { reply: string; action: unknown; suggestions?: string[] };
+      const data = await res.json() as { reply: string; action: unknown; suggestions?: string[]; image?: { url: string; name: string } };
+      // AI 用了角色庫裡的角色：把角色照片當成這次要用的圖。
+      const cast = data.image && typeof data.image.url === "string" && /^https:\/\//.test(data.image.url) ? data.image : null;
       if (session !== sessionRef.current) return;
-      setMessages(list => [...list, { id: newId(), role: "assistant", text: data.reply, action: parseChatAction(data.action, true), suggestions: data.suggestions ?? [] }]);
+      setMessages(list => [...list, { id: newId(), role: "assistant", text: data.reply, action: parseChatAction(data.action, true), suggestions: data.suggestions ?? [], ...(cast ? { image: cast.url, imageName: String(cast.name ?? "").slice(0, 30) } : {}) }]);
     } catch (e) {
       if (session !== sessionRef.current) return;
       setMessages(list => [...list, { id: newId(), role: "assistant", text: errorText(e), failed: true }]);
@@ -294,13 +296,19 @@ function ChatDialog({ userId, credits }: { userId: string; credits: number }) {
             {messages.map((m, i) => (
               <div key={m.id} className={`flex ${m.role === "user" ? "justify-end" : "justify-start"}`}>
                 <div className={`min-w-0 ${m.role === "user" ? "max-w-[85%]" : "w-full max-w-[560px]"}`}>
-                  {m.image && <img src={m.image} alt={tr("你上傳的照片")} onLoad={() => onMediaLoad(i)} className="ml-auto mb-2 max-h-48 rounded-2xl border border-slate-200" />}
+                  {m.image && m.role === "user" && <img src={m.image} alt={tr("你上傳的照片")} onLoad={() => onMediaLoad(i)} className="ml-auto mb-2 max-h-48 rounded-2xl border border-slate-200" />}
                   <div className={`inline-block px-4 py-2.5 rounded-2xl text-base leading-relaxed whitespace-pre-line break-words ${m.role === "user" ? "bg-brand text-white rounded-br-md float-right" : m.failed ? "bg-red-50 text-red-700 border border-red-200 rounded-bl-md" : "bg-white text-slate-800 border border-slate-200 rounded-bl-md"}`}>{m.text}</div>
                   {m.failed && i === messages.length - 1 && !thinking && (
                     <div className="mt-2"><button type="button" onClick={retry} className="min-h-11 px-5 rounded-full bg-white border border-slate-300 text-base font-semibold text-slate-700" data-testid="ai-chat-retry">{tr("再試一次")}</button></div>
                   )}
+                  {m.role === "assistant" && m.image && (
+                    <div className="clear-both pt-2 flex items-center gap-2 text-base text-slate-700" data-testid="ai-chat-character">
+                      <img src={m.image} alt="" onLoad={() => onMediaLoad(i)} className="w-12 h-12 shrink-0 rounded-full object-cover border border-slate-200" />
+                      <span className="min-w-0 break-words">{tr("使用角色：{0}", { 0: m.imageName || tr("我的角色") })}</span>
+                    </div>
+                  )}
                   {m.action && (
-                    <ActionCard msg={m} action={m.action} image={currentImage(messages.slice(0, i))} credits={credits} embed={!!embed}
+                    <ActionCard msg={m} action={m.action} image={m.image ?? currentImage(messages.slice(0, i))} credits={credits} embed={!!embed}
                       starting={starting === m.id} locked={starting !== null || thinking}
                       onStart={image => start(m, image)} onGo={goTo} onModel={action => setMessages(list => list.map(x => (x.id === m.id ? { ...x, action } : x)))} onUpload={() => fileRef.current?.click()} onStore={() => setOpen(false)}
                       attached={attached} onMedia={() => onMediaLoad(i)} />

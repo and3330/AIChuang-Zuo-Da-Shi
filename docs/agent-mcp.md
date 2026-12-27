@@ -76,7 +76,7 @@ bearer_token_env_var = "AICHUANG_MCP_TOKEN"
 #### UGC 的限制與流程
 
 1. `ugc_write_script`（免費）。`language`：`zh-TW`（預設）、`zh-CN`、`en`、`ja`、`vi`。回傳 `shots`（`title`、`start`、`seconds`、`keyframe`、`prompt`、`subtitle`、`narration`）與 `clips`（`seconds`、`motion`）。
-2. `ugc_make_reference_sheet`（建議）：替角色做一張人物參考表（純白背景、三個角度加幾個表情），一張圖的價格。同一個角色同一套服裝做一次就能重複用。
+2. `ugc_make_reference_sheet`（建議）：替角色做一張人物參考表（淺灰棚拍背景、平光、三個角度對齊加幾個表情），一張圖的價格。可以給 `anchors`（3–4 個全程不變的特徵，例如痣、瀏海、眼鏡），之後每段影片帶同一串。每段影片只寫一個動作加一種運鏡，所有起始幀用同一個長寬比。同一個角色同一套服裝做一次就能重複用。
 2. `ugc_make_keyframes`：先做第一張，再帶 `anchor_url` 做其餘。
 3. `ugc_make_video`：每個 clip 一次。只有 Kling 會用全部關鍵幀；WAN、Seedance 只用第一張，多張關鍵幀要一張一段分開呼叫。一次的秒數：WAN 2–30、Kling 3–30、Seedance 4–30。WAN、Seedance 給多張會回錯誤（不扣積分）。台詞放 `dialogue`（會接在 `motion` 後面並要求口型對上）；Kling 做的片沒有聲音，沒給 `dialogue` 時回傳的 `note` 會提醒。
    用 Seedance 時每段都帶 `reference_sheet_url`：這一段走 Seedance 2.5 的參考圖生影片（價格和首幀模式一樣），關鍵幀是 0 秒起始幀（`@Image1`），外貌與服裝照參考表（`@Image2`）。WAN、Kling 帶這個參數會回錯誤。提示詞由伺服器組好：起始幀與參考表的分工、`motion`、台詞與口型、共通禁止詞（不要新增人物、換臉、換裝、浮水印、文字）。
@@ -89,6 +89,27 @@ bearer_token_env_var = "AICHUANG_MCP_TOKEN"
 
 串接的例子：`create_image` 做一張人像 → `avatar_create` 讓他開口說話 → `list_works` 找到那支影片的 id → `finish_video` 加標題字幕 → `write_post` 寫貼文。
 
+#### 少問幾次、少送幾次
+
+- `check_progress`、`get_job`、`relay_get_result` 都可以帶 `wait_seconds`（0–25）：伺服器每 5 秒看一次，做完或時間到才回覆。還在跑時回 `poll_after_seconds`（建議多久後再查）。
+- `ugc_make_videos`：一段一鏡時一次送多段（最多 8 段，每段 1 張起始幀，共用模型、解析度與人物參考表）。全部先檢查，有一段不合格就整批不送；中途有一段送不出去時，回傳 `failed` 說明是第幾段，前面已送的照常進行。
+- `ugc_write_script` 另回 `single_shot_clips`（一鏡一段的秒數、motion、台詞，補上 `frame_url` 就能給 `ugc_make_videos`）；每個鏡頭多一個 `dialogue_suggestion`（有旁白用旁白，沒有就用字幕），讓人物自己開口時直接拿去當 `dialogue`。
+
+### 開發者 STUDIO（`relay_*`）
+
+帳號本人先在網站的「開發者 STUDIO」開通（要讀條款，Agent 不能代按）。還沒開通時工具回 `relay_not_enabled`，並帶 `next` 說明去哪裡開通。
+
+| 工具 | 扣積分 | 說明 |
+|---|---|---|
+| `relay_list_models` | 否 | 列出可調用的圖片、影片、聲音模型與參考價 |
+| `relay_get_model` | 否 | 一個模型的參數與參考價 |
+| `relay_quote` | 否 | 用實際參數報價 |
+| `relay_generate` | 是 | 生成，要帶 `max_credits`；失敗全額退回 |
+| `relay_get_result` | 否 | 查結果，可帶 `wait_seconds` |
+| `relay_usage` | 否 | 今天與近 30 天花費、每日上限、進行中任務數、最近任務 |
+
+模型目錄每 6 小時和上游（AtlasCloud）同步一次，上游有新模型會自動出現，價格照上游報價加成計算；所以串接端每次先查目錄與參數，不要寫死模型清單。網站固定功能（套圖、UGC、漫劇）用的模型是程式裡指定的，不會跟著自動更換。
+
 ## 一般流程
 
 1. `list_characters`、`search_library`（服裝）、`list_scenes`、`list_options` 選素材
@@ -99,7 +120,7 @@ bearer_token_env_var = "AICHUANG_MCP_TOKEN"
 
 ## 規則
 
-- 生成類工具一定要帶 `max_credits`；實際花費超過就不送出。另外每次呼叫最多 `MCP_MAX_CREDITS_PER_CALL` 積分（環境變數，預設 300），授權或建立權杖時選的上限更小就用那個。
+- 積分預設不設上限（2026-12-28 起）：`max_credits` 是選填，有給而且實際花費超過才不送出；不給就照實際價格扣，餘額不足會回錯誤。想限制的話有兩個地方：授權或建立權杖時選「每次最多花多少積分」（預設「不限」），或設環境變數 `MCP_MAX_CREDITS_PER_CALL` 當全站單次上限（預設沒有）。開發者 STUDIO 另有自己的每日上限，見該頁。
 - 每日張數上限、每分鐘次數上限沿用權杖在後台的設定。
 - 成人內容一律關閉；角色與場景只能用權杖帳號自己的；真人樣貌只用已取得同意的角色。
 - 生成失敗自動退回積分；結果網址都是已轉存的 CDN https 網址。
@@ -110,6 +131,7 @@ bearer_token_env_var = "AICHUANG_MCP_TOKEN"
 
 `initialize` 回的 `serverInfo.version` 在工具清單或參數有變動時會調高，`instructions` 最後附最近幾筆變更（`server/agentMcp.ts` 的 `MCP_CHANGELOG`）。串接端可以記住上次的版本，不一樣時再重新檢查工具白名單。
 
+- 1.2.0（2026-12-28）：積分不再有單次上限，`max_credits` 改選填；查進度的三個工具新增 `wait_seconds` 與 `poll_after_seconds`；新增 `ugc_make_videos`（一次送多段）；`ugc_write_script` 新增 `dialogue_suggestion`；新增 `relay_usage`；開發者 STUDIO 還沒開通時錯誤帶 `next`。
 - 1.1.0（2026-12-27）：`ugc_write_script` 修正語言並新增 `language`；`quote` 新增 UGC 三種；`ugc_finish` 回 `credits_held`／`credits_min`，`check_progress` 回 `progress` 與實際 `credits`；新增 `ugc_make_reference_sheet`；`ugc_make_video` 新增 `reference_sheet_url` 與 `dialogue`、自動補禁止詞，WAN／Seedance 給多張關鍵幀改回錯誤；`ugc_finish` 一次最多 8 支、新增 `clips_have_dialogue`；`create_photoset` 沒選服裝時回 `note`；錯誤一律帶 `retryable`；`list_characters` 新增 `created_at`／`updated_at`；`search_library` 比對標籤的部分字。
 - 1.0.0：新增 `relay_*`、`list_works`、`edit_image`、`avatar_create`、`finish_video`、漫劇演員與配樂工具。
 

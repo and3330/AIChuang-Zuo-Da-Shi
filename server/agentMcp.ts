@@ -37,7 +37,7 @@ import { PARTNER_PRICING, PARTNER_TOKEN_PREFIX } from "./partnerApi";
 import { apiImageCost, imageCost, GPT_IMAGE_COST, GPT_IMAGE_2K_COST, TEXT_IMAGE_COST, IMAGE_COST, WATERMARK_REMOVAL_COST, VIDEO_MODELS, videoCostPerSecond, UGC_FINISH_COST, soundFxCost } from "@shared/pricing";
 import { PHOTO_LOOKS, POSES } from "@shared/photosetOptions";
 import { IMAGE_RATIOS, IMAGE_TIERS } from "@shared/imageSizes";
-import { STUDIO_INSTRUCTIONS, STUDIO_TOOLS, STUDIO_TOOL_NAMES, callStudioTool, type StudioDeps } from "./agentMcpStudio";
+import { STUDIO_INSTRUCTIONS, STUDIO_TOOLS, STUDIO_TOOL_NAMES, callStudioTool, waitWhilePending, MAX_WAIT_SECONDS, type StudioDeps } from "./agentMcpStudio";
 
 /* ───────────────────────── types ───────────────────────── */
 
@@ -66,6 +66,8 @@ export type AgentMcpDeps = {
   /** One LLM call (AtlasCloud Seed). Returns the model's text. */
   writeText(prompt: string, imageUrls: string[]): Promise<string>;
   maxCreditsPerCall: number;
+  /** 測試用：wait_seconds 等待時用的計時器。 */
+  sleep?: (ms: number) => Promise<void>;
   now?: () => number;
   /** Calls a website route (allow-listed) as this account. Without it the UGC and drama tools are not offered. */
   site?(userId: string, req: { method: "GET" | "POST" | "PATCH"; path: string; body?: unknown }): Promise<{ status: number; body: any }>;
@@ -80,14 +82,15 @@ export const MCP_PATH = "/api/mcp";
  * 工具清單或參數有變動就調高版本，並在 MCP_CHANGELOG 最前面加一行（initialize 的 instructions 會帶最近幾筆，
  * 串接端可以用 serverInfo.version 判斷要不要重新檢查白名單）。
  */
-export const MCP_SERVER_INFO = { name: "aichuang-creative-studio", version: "1.1.0" };
+export const MCP_SERVER_INFO = { name: "aichuang-creative-studio", version: "1.2.0" };
 export const MCP_CHANGELOG = [
+  "1.2.0（2026-12-28）：積分不再有單次上限，max_credits 改成選填（不給就不設上限）；check_progress、get_job、relay_get_result 新增 wait_seconds（伺服器等到做完或時間到才回，最多 25 秒），還在跑時回 poll_after_seconds；新增 ugc_make_videos（一段一鏡一次送多段）；ugc_write_script 的 shots 新增 dialogue_suggestion，另回 single_shot_clips 與 dialogue_note；人物參考表改成淺灰棚拍平光、角度對齊，並新增 anchors（全程不變的特徵，參考表與每段影片都可帶）；新增 relay_usage（開發者 STUDIO 用量與最近任務）；relay 還沒開通時錯誤帶 next 說明去哪裡開通。",
   "1.1.0（2026-12-27）：ugc_write_script 修正語言並新增 language；quote 新增 ugc_keyframes、ugc_video、ugc_finish；ugc_finish 回傳 credits_held／credits_min，check_progress 回傳 progress 與實際 credits；新增 ugc_make_reference_sheet（人物參考表）；ugc_make_video 新增 reference_sheet_url 與 dialogue、自動補禁止詞，WAN／Seedance 給多張關鍵幀改回錯誤；ugc_finish 一次最多 8 支、新增 clips_have_dialogue（旁白與台詞二選一）；create_photoset 沒選服裝時回 note；錯誤一律帶 retryable；list_characters 新增 created_at／updated_at；search_library 比對標籤的部分字。",
   "1.0.0：新增 relay_*、list_works、edit_image、avatar_create、finish_video、drama_cast_ideas、drama_update_cast、drama_add_music。",
 ] as const;
 
 /** 等一下再送同一個請求有機會成功的錯誤。 */
-const RETRYABLE_CODES = new Set(["busy", "internal_error", "write_failed", "rate_limited", "http_429", "http_500", "http_502", "http_503", "http_504"]);
+const RETRYABLE_CODES = new Set(["busy", "internal_error", "write_failed", "rate_limited", "catalog_unavailable", "http_429", "http_500", "http_502", "http_503", "http_504"]);
 export function toolErrorBody(code: string, message: string, extra: Record<string, unknown> = {}) {
   return { error: message, code, retryable: RETRYABLE_CODES.has(code), ...(code === "busy" ? { retry_after_seconds: 30 } : {}), ...extra };
 }
@@ -109,7 +112,8 @@ const PLATFORMS = ["instagram", "facebook", "threads", "x", "xiaohongshu", "tikt
 
 const id = z.string().regex(/^[\w:.-]{1,120}$/, "代號格式不正確");
 const requestId = z.string().regex(/^[\w-]{8,100}$/, "request_id 必須是 8–100 個英數、底線或連字號").optional();
-const maxCredits = z.number().int().min(1).max(100000);
+/** 選填：呼叫端自己設的預算；不給就不設上限。 */
+const maxCredits = z.number().int().min(1).max(10_000_000).optional();
 
 const searchInput = z.object({
   library: z.enum(["costume", "portrait"]),
@@ -176,7 +180,7 @@ function hasSources(v: { character_id?: string; portrait_id?: string; costume_id
   return !!(v.character_id || v.portrait_id || (v.costume_ids?.length ?? 0) > 0 || v.scene_id);
 }
 
-const jobInput = z.object({ job_id: z.string().regex(/^[0-9a-fA-F-]{8,64}$/, "job_id 格式不正確") }).strict();
+const jobInput = z.object({ job_id: z.string().regex(/^[0-9a-fA-F-]{8,64}$/, "job_id 格式不正確"), wait_seconds: z.number().int().min(0).max(MAX_WAIT_SECONDS).optional().default(0) }).strict();
 
 const postInput = z.object({
   platform: z.enum(PLATFORMS),
@@ -202,7 +206,7 @@ const sourceProps = {
   costume_ids: { type: "array", items: { type: "string" }, maxItems: 2, description: "服裝圖庫的 id（search_library library=costume），最多 2 套。" },
   scene_id: S.str("網站場景庫的 id（list_scenes）。指定時以這個場景為背景。"),
   watermark: S.bool(`要不要浮水印。不要浮水印每張多 ${WATERMARK_REMOVAL_COST} 積分。預設 false。`),
-  max_credits: S.int("這次最多願意花的積分。實際花費超過就不會送出，請先用 quote 查價。", 1, 100000),
+  max_credits: S.int("選填：這次最多願意花的積分，實際花費超過就不會送出。不給就不設上限（建議先用 quote 查價）。", 1, 10000000),
   request_id: S.str("自訂的請求代號（8–100 字元）。網路中斷重送時帶同一個，不會重複扣款。"),
 };
 
@@ -292,7 +296,7 @@ const BASE_MCP_TOOLS = [
         size: S.str("尺寸（list_options），預設 1776x2368（3:4 直式）。"),
         theme: S.str("這組圖的主題與要求，例如「秋天街拍、咖啡廳、溫暖色調」。"),
       },
-      required: ["max_credits"],
+      required: [],
       additionalProperties: false,
     },
     annotations: { destructiveHint: false, idempotentHint: true, openWorldHint: false },
@@ -310,7 +314,7 @@ const BASE_MCP_TOOLS = [
         size: S.str("尺寸（list_options），預設 2048x2048。"),
         model: { type: "string", enum: ["seedream", "gpt"], description: `預設 seedream。gpt＝GPT Image，擅長圖中文字、海報排版，只能純文字生圖（不能帶角色、人像、服裝、場景）。` },
       },
-      required: ["prompt", "max_credits"],
+      required: ["prompt"],
       additionalProperties: false,
     },
     annotations: { destructiveHint: false, idempotentHint: true, openWorldHint: false },
@@ -318,10 +322,10 @@ const BASE_MCP_TOOLS = [
   {
     name: "get_job",
     title: "查任務進度",
-    description: "查 create_photoset／create_image 的進度。完成後回傳每張圖的永久網址（可直接拿去發文）。生成通常要 30 秒到幾分鐘，請間隔 10–20 秒再查。",
+    description: "查 create_photoset／create_image 的進度。完成後回傳每張圖的永久網址（可直接拿去發文）。生成通常要 30 秒到幾分鐘；帶 wait_seconds 可以讓伺服器等到做完或時間到才回覆，不用一直問。",
     inputSchema: {
       type: "object",
-      properties: { job_id: S.str("create_photoset 或 create_image 回傳的 job_id。") },
+      properties: { job_id: S.str("create_photoset 或 create_image 回傳的 job_id。"), wait_seconds: S.int("最多等幾秒再回覆（0–25，預設 0）。", 0, MAX_WAIT_SECONDS) },
       required: ["job_id"],
       additionalProperties: false,
     },
@@ -405,23 +409,30 @@ export const RELAY_TOOLS = [
       properties: {
         model: S.str("模型 id。"),
         input: { type: "object", description: "模型參數，照 relay_get_model 的 params 填。" },
-        max_credits: { type: "number", exclusiveMinimum: 0, description: "這次最多願意花多少積分，超過就不生成。" },
+        max_credits: { type: "number", exclusiveMinimum: 0, description: "選填：這次最多願意花多少積分，超過就不生成。不給就不設上限。" },
         request_id: S.str("你自己取的唯一代號；重送同一個代號不會重複扣款。"),
       },
-      required: ["model", "input", "max_credits"],
+      required: ["model", "input"],
       additionalProperties: false,
     },
   },
   {
     name: "relay_get_result",
     title: "開發者 STUDIO：取結果",
-    description: "查 relay_generate 的任務狀態；成功時回傳成品網址與實際扣的積分。",
+    description: "查 relay_generate 的任務狀態；成功時回傳成品網址與實際扣的積分。帶 wait_seconds 可以讓伺服器等到做完或時間到才回覆。",
     inputSchema: {
       type: "object",
-      properties: { job_id: S.str("relay_generate 回傳的 id。") },
+      properties: { job_id: S.str("relay_generate 回傳的 id。"), wait_seconds: S.int("最多等幾秒再回覆（0–25，預設 0）。", 0, MAX_WAIT_SECONDS) },
       required: ["job_id"],
       additionalProperties: false,
     },
+    annotations: { readOnlyHint: true },
+  },
+  {
+    name: "relay_usage",
+    title: "開發者 STUDIO：用量",
+    description: "看開發者 STUDIO 今天與近 30 天花了多少、每日上限、進行中的任務數，以及最近的任務（不扣積分）。",
+    inputSchema: { type: "object", properties: {}, additionalProperties: false },
     annotations: { readOnlyHint: true },
   },
 ] as const;
@@ -437,11 +448,12 @@ export function toolsFor(deps: AgentMcpDeps) {
 const SERVER_INSTRUCTIONS = `AI 創意工坊的生成工具。一般流程：
 1. list_characters／search_library 找人物，search_library library=costume 找服裝，list_scenes 找背景，list_options 看姿勢與風格。
 2. quote 報價，確認在預算內。
-3. create_photoset（多張套圖）或 create_image，帶 max_credits 與 request_id。
+3. create_photoset（多張套圖）或 create_image，帶 request_id（max_credits 選填：想限制這次最多花多少才給）。
 4. 每 10–20 秒 get_job，直到 status 為 succeeded（或 failed），拿到圖片網址。
 5. write_post 寫文案，再用你自己的社群工具發文。
 規則：不生成成人或性暗示內容；不生成未成年人；真人樣貌只能用已取得同意的角色。
-relay_* 工具是開發者 STUDIO：直接調用模型目錄裡的模型（relay_list_models → relay_get_model → relay_quote → relay_generate → relay_get_result），帳號要先在網站的「開發者 STUDIO」開通。`;
+relay_* 工具是開發者 STUDIO：直接調用模型目錄裡的模型（relay_list_models → relay_get_model → relay_quote → relay_generate → relay_get_result），帳號要先在網站的「開發者 STUDIO」開通。模型目錄每 6 小時和上游同步一次，新模型會自動出現在 relay_list_models，所以每次用之前先查目錄與參數，不要寫死模型清單；relay_usage 看用量與最近任務。
+查進度的工具（check_progress、get_job、relay_get_result）都可以帶 wait_seconds 讓伺服器等到做完再回，比一直問省事。`;
 
 /* ───────────────────────── tools ───────────────────────── */
 
@@ -520,8 +532,8 @@ function accepted(job: any, cost: number, images: number, note?: string) {
   };
 }
 
-function checkBudget(deps: AgentMcpDeps, cost: number, max: number) {
-  if (cost > max) {
+function checkBudget(deps: AgentMcpDeps, cost: number, max: number | undefined) {
+  if (max !== undefined && cost > max) {
     throw new McpToolError("over_budget", `這次要 ${cost} 積分，超過 max_credits（${max}）。請調整張數或提高預算後再試。`, { credits: cost });
   }
   if (cost > deps.maxCreditsPerCall) {
@@ -538,9 +550,16 @@ const relayModelInput = z.object({ model: relayModelId }).strict();
 const relayQuoteInput = z.object({ model: relayModelId, input: z.record(z.unknown()) }).strict();
 const relayGenerateInput = z.object({
   model: relayModelId, input: z.record(z.unknown()),
-  max_credits: z.number().positive(), request_id: z.string().regex(/^[\x21-\x7e]{1,128}$/).optional(),
+  max_credits: z.number().positive().optional(), request_id: z.string().regex(/^[\x21-\x7e]{1,128}$/).optional(),
 }).strict();
-const relayResultInput = z.object({ job_id: z.string().regex(/^[0-9a-fA-F-]{8,64}$/) }).strict();
+const waitSeconds = z.number().int().min(0).max(MAX_WAIT_SECONDS).optional().default(0);
+const relayResultInput = z.object({ job_id: z.string().regex(/^[0-9a-fA-F-]{8,64}$/), wait_seconds: waitSeconds }).strict();
+/** 這些錯誤要使用者本人到網站處理，重送沒有用。 */
+const RELAY_NEXT: Record<string, string> = {
+  relay_not_enabled: "請帳號本人登入網站，到「開發者 STUDIO」閱讀條款並按開通；開通後這些工具就能用，不用換權杖。",
+  relay_suspended: "這個帳號的開發者功能被停用了，請聯絡客服；其他工具（套圖、UGC、漫劇）不受影響。",
+  relay_unavailable: "開發者 STUDIO 目前整站沒有開放；請改用 create_image、ugc_* 等固定功能。",
+};
 
 async function callRelayTool(deps: AgentMcpDeps, ctx: Ctx, name: string, args: unknown): Promise<unknown> {
   if (!deps.relay) throw new McpToolError("unavailable", "這個伺服器沒有開放開發者 STUDIO 工具。");
@@ -548,8 +567,9 @@ async function callRelayTool(deps: AgentMcpDeps, ctx: Ctx, name: string, args: u
     const r = await deps.relay!(ctx.token, req);
     if (r.status >= 400) {
       const body = r.body && typeof r.body === "object" ? r.body : {};
-      throw new McpToolError(typeof body.code === "string" ? body.code : `http_${r.status}`,
-        typeof body.error === "string" ? body.error : "伺服器發生錯誤，請稍後再試。");
+      const code = typeof body.code === "string" ? body.code : `http_${r.status}`;
+      throw new McpToolError(code, typeof body.error === "string" ? body.error : "伺服器發生錯誤，請稍後再試。",
+        RELAY_NEXT[code] ? { next: RELAY_NEXT[code] } : {});
     }
     return r.body;
   };
@@ -575,13 +595,17 @@ async function callRelayTool(deps: AgentMcpDeps, ctx: Ctx, name: string, args: u
       const v = parse(relayGenerateInput, args);
       return send({
         method: "POST", path: "/generations",
-        body: { model: v.model, input: v.input, max_credits: v.max_credits },
+        body: { model: v.model, input: v.input, ...(v.max_credits !== undefined ? { max_credits: v.max_credits } : {}) },
         idempotencyKey: v.request_id ?? randomUUID(),
       });
     }
     case "relay_get_result": {
       const v = parse(relayResultInput, args);
-      return send({ method: "GET", path: `/generations/${v.job_id}` });
+      return waitWhilePending(() => send({ method: "GET", path: `/generations/${v.job_id}` }), v.wait_seconds, 15, deps.sleep);
+    }
+    case "relay_usage": {
+      parse(empty, args);
+      return send({ method: "GET", path: "/usage" });
     }
     default:
       throw new McpToolError("unknown_tool", `沒有這個工具：${name}`);
@@ -637,7 +661,7 @@ export async function callTool(deps: AgentMcpDeps, ctx: Ctx, name: string, args:
       const balanceOf = async () => Number((await partnerOrThrow(deps, ctx, { method: "GET", path: "/balance" }))?.credits) || 0;
       const answer = async (credits: number, more: Record<string, unknown>) => {
         const balance = await balanceOf();
-        return { credits, ...more, balance, enough: balance >= credits, max_credits_per_call: deps.maxCreditsPerCall };
+        return { credits, ...more, balance, enough: balance >= credits, max_credits_per_call: Number.isFinite(deps.maxCreditsPerCall) ? deps.maxCreditsPerCall : null };
       };
       if (v.kind === "ugc_keyframes") {
         const count = need("count");
@@ -715,7 +739,7 @@ export async function callTool(deps: AgentMcpDeps, ctx: Ctx, name: string, args:
     }
     case "get_job": {
       const v = parse(jobInput, args);
-      return await partnerOrThrow(deps, ctx, { method: "GET", path: `/jobs/${v.job_id}` });
+      return waitWhilePending(() => partnerOrThrow(deps, ctx, { method: "GET", path: `/jobs/${v.job_id}` }) as Promise<Record<string, any>>, v.wait_seconds, 10, deps.sleep);
     }
     case "write_post": {
       const v = parse(postInput, args);

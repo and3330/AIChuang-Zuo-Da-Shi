@@ -33,7 +33,7 @@ const MAX_PERSON_IMAGES = 6;
 
 const id = z.string().regex(/^[\w-]{1,80}$/, "代號格式不正確");
 const httpsUrl = z.string().max(2000).refine(u => { try { return new URL(u).protocol === "https:"; } catch { return false; } }, "必須是 https 網址");
-const maxCredits = z.number().int().min(1).max(100000);
+const maxCredits = z.number().int().min(1).max(10_000_000).optional();
 const videoModel = z.enum(["wan", "kling", "seedance"]);
 const voiceIds = PICKABLE_VOICES.map(v => v.id) as [string, ...string[]];
 const voiceHelp = PICKABLE_VOICES.map(v => `${v.id}（${v.label}）`).join("、");
@@ -53,6 +53,30 @@ const importInput = z.object({ url: httpsUrl }).strict();
 /** 腳本語言。網站的規劃器用 "zh" 代表繁體中文，對外沿用其他工具的 "zh-TW"（兩個都收）。 */
 const SCRIPT_LANGUAGES = ["zh-TW", "zh", "zh-CN", "en", "ja", "vi"] as const;
 const VIDEO_SECONDS_HELP = (Object.keys(VIDEO_MODELS) as (keyof typeof VIDEO_MODELS)[]).map(k => `${k} ${VIDEO_MODELS[k].minSeconds}–${VIDEO_MODELS[k].maxSeconds} 秒`).join("、");
+/** check_progress／relay_get_result 的 wait_seconds 上限（太長會撞到連線逾時）。 */
+export const MAX_WAIT_SECONDS = 25;
+const WAIT_STEP_MS = 5000;
+const PENDING_STATES = new Set(["running", "queued", "processing", "pending", "in_progress", "generating"]);
+/**
+ * 讀一次狀態；還在跑而且呼叫端願意等，就每 5 秒再讀一次，直到做完或時間到。
+ * 還在跑時補上 poll_after_seconds（建議多久後再查）。
+ */
+export async function waitWhilePending<T extends Record<string, any>>(
+  read: () => Promise<T>, waitSeconds: number, pollAfter: number,
+  sleep: (ms: number) => Promise<void> = ms => new Promise(r => setTimeout(r, ms)),
+): Promise<T> {
+  let left = Math.min(Math.max(0, waitSeconds), MAX_WAIT_SECONDS) * 1000;
+  let r = await read();
+  while (left > 0 && PENDING_STATES.has(String(r?.status))) {
+    const step = Math.min(WAIT_STEP_MS, left);
+    await sleep(step);
+    left -= step;
+    r = await read();
+  }
+  return PENDING_STATES.has(String(r?.status)) ? { ...r, poll_after_seconds: pollAfter } : r;
+}
+const POLL_AFTER: Record<string, number> = { keyframes: 10, images: 10, video: 20, ugc_finish: 15, drama_episode: 20, avatar: 20, finished_video: 20 };
+
 const PROGRESS_KINDS = ["keyframes", "images", "video", "ugc_finish", "drama_episode", "avatar", "finished_video"] as const;
 /** 完片每一步大約做到整體的百分之幾（最久的是「混音與燒字幕」，一般 2–8 分鐘）。 */
 const UGC_FINISH_PROGRESS: Record<string, number> = {
@@ -93,6 +117,7 @@ const sheetInput = z.object({
   character_id: id,
   outfit: z.string().trim().max(300).optional(),
   expressions: z.string().trim().max(120).optional(),
+  anchors: z.string().trim().max(200).optional(),
   costume_image_url: httpsUrl.optional(),
   max_credits: maxCredits,
 }).strict();
@@ -102,6 +127,7 @@ const videoInput = z.object({
   reference_sheet_url: httpsUrl.optional(),
   motion: z.string().trim().min(1).max(6000),
   dialogue: z.string().trim().max(200).optional(),
+  anchors: z.string().trim().max(200).optional(),
   seconds: z.number().int().min(2).max(30),
   video_model: videoModel.optional().default("kling"),
   resolution: z.enum(["720p", "1080p"]).optional().default("720p"),
@@ -166,6 +192,21 @@ const castUpdateInput = z.object({
 const progressInput = z.object({
   kind: z.enum(PROGRESS_KINDS),
   id,
+  wait_seconds: z.number().int().min(0).max(MAX_WAIT_SECONDS).optional().default(0),
+}).strict();
+
+const videosInput = z.object({
+  clips: z.array(z.object({
+    frame_url: httpsUrl,
+    motion: z.string().trim().min(1).max(6000),
+    dialogue: z.string().trim().max(200).optional(),
+    seconds: z.number().int().min(2).max(30),
+  }).strict()).min(1).max(UGC_FINISH_MAX_CLIPS),
+  reference_sheet_url: httpsUrl.optional(),
+  anchors: z.string().trim().max(200).optional(),
+  video_model: videoModel.optional().default("seedance"),
+  resolution: z.enum(["720p", "1080p"]).optional().default("720p"),
+  max_credits: maxCredits,
 }).strict();
 
 const createProjectInput = z.object({
@@ -209,7 +250,7 @@ const finishDraftInput = z.object({ episode_id: id, scene_index: z.number().int(
 const str = (description: string, extra: Record<string, unknown> = {}) => ({ type: "string", description, ...extra });
 const int = (description: string, minimum: number, maximum: number) => ({ type: "integer", description, minimum, maximum });
 const bool = (description: string) => ({ type: "boolean", description });
-const MAXC = int("這次最多願意花的積分。超過就不送出（會回報實際價格）。", 1, 100000);
+const MAXC = int("選填：這次最多願意花的積分，超過就不送出（會回報實際價格）。不給就不設上限。", 1, 10000000);
 const URLS = (d: string, max: number) => ({ type: "array", items: { type: "string" }, minItems: 1, maxItems: max, description: d });
 const SHOTS = { type: "array", maxItems: 8, description: "ugc_write_script 回傳的 shots（可先修改 prompt、subtitle、narration）。", items: { type: "object" } };
 const obj = (properties: Record<string, unknown>, required: string[]) => ({ type: "object", properties, required, additionalProperties: false });
@@ -244,28 +285,48 @@ export const STUDIO_TOOLS = [
       character_id: str("和寫腳本時同一個角色。"), product_image_urls: URLS("和寫腳本時同一組商品照。", 3),
       shots: SHOTS, shot_indexes: { type: "array", items: { type: "integer" }, description: "要做哪幾個鏡頭（0 起算）。預設所有 keyframe=true 的鏡頭。" },
       anchor_url: str("已經做好的第一張關鍵幀網址，其餘鏡頭照它的服裝與場景。"), max_credits: MAXC,
-    }, ["character_id", "product_image_urls", "shots", "max_credits"]),
+    }, ["character_id", "product_image_urls", "shots"]),
   },
   {
     name: "ugc_make_reference_sheet",
-    description: `UGC 建議的第 1.5 步：替角色做一張「人物參考表」（純白背景，同一人物正面、側面、背面與幾個表情），每張 ${UGC_FRAME_COST} 積分。之後每一段 ugc_make_video 都帶上它（reference_sheet_url），跨段的臉和服裝才不會跑掉。要換裝請給 outfit（文字）或 costume_image_url（search_library 的 preview）。同一個角色、同一套服裝做一次就可以重複用。回傳 batch_id，用 check_progress kind=images 取圖。`,
+    description: `UGC 建議的第 1.5 步：替角色做一張「人物參考表」（淺灰棚拍背景、平光，同一人物正面、側面、背面與幾個表情），每張 ${UGC_FRAME_COST} 積分。之後每一段 ugc_make_video 都帶上它（reference_sheet_url），跨段的臉和服裝才不會跑掉。要換裝請給 outfit（文字）或 costume_image_url（search_library 的 preview）。同一個角色、同一套服裝做一次就可以重複用。回傳 batch_id，用 check_progress kind=images 取圖。`,
     inputSchema: obj({
       character_id: str("角色（list_characters）。"), outfit: str("這支片要穿的服裝，例如「米色針織上衣、深藍牛仔褲」。不給就照角色原本的穿著。"),
       expressions: str("要畫哪幾個表情，例如「微笑、驚喜、認真說話」。預設：微笑、開心大笑、認真說話、驚喜。"),
+      anchors: str("3–4 個全程不變的特徵（200 字內），例如「右眼下一顆小痣、齊瀏海及肩黑髮、細金框眼鏡」。會寫進參考表，之後每段影片請帶同一串 anchors。"),
       costume_image_url: str("服裝參考圖（本站 CDN 網址，例如 search_library 回傳的 preview）。"), max_credits: MAXC,
-    }, ["character_id", "max_credits"]),
+    }, ["character_id"]),
   },
   {
     name: "ugc_make_video",
     description: `UGC 第 3 步：用關鍵幀和 clip 的 motion 生成一段影片（每個 clip 呼叫一次）。注意：只有 Kling 會用全部關鍵幀（依時間順序）；WAN 和 Seedance 只吃 1 張起始幀，給多張會直接回錯誤（不扣積分），所以多張關鍵幀要一張一段、分開呼叫（例如 4 張關鍵幀＝4 次，每次給 1 張）。建議一段一鏡，鏡頭之間才不會硬接；用 seedance 時每段都帶 reference_sheet_url（人物參考表），臉和服裝才會一致。提示詞會自動補上「不要新增人物、不要換臉換裝、不要浮水印與文字」。一次的秒數：${VIDEO_SECONDS_HELP}。人物要說的台詞放 dialogue；Kling 做的片沒有聲音，沒給 dialogue 的 WAN／Seedance 片只有環境音（回傳的 note 會提醒）。價格＝秒數 × 模型每秒積分，可先用 quote kind=ugc_video 查。回傳 video_id，用 check_progress kind=video 查（約 2–8 分鐘）。`,
     inputSchema: obj({
-      frame_urls: URLS("這個 clip 的關鍵幀網址，依鏡頭順序。Kling 最多 10 張；WAN、Seedance 只能給 1 張（給多張會回錯誤，不會扣積分）。", 10), motion: str("clip 的影片提示詞（ugc_write_script 的 clips[].motion）。"),
+      frame_urls: URLS("這個 clip 的關鍵幀網址，依鏡頭順序。Kling 最多 10 張；WAN、Seedance 只能給 1 張（給多張會回錯誤，不會扣積分）。", 10), motion: str("clip 的影片提示詞（ugc_write_script 的 clips[].motion）。一段只寫一個清楚的動作加一種運鏡（例如「低頭喝一口後抬頭微笑，鏡頭緩慢推近」），塞太多動作人物容易走樣。"),
+      anchors: str("主角全程不變的特徵，和做人物參考表時給的同一串；會寫進這一段的提示詞。"),
       reference_sheet_url: str("人物參考表（ugc_make_reference_sheet 做的圖）。目前只有 seedance 支援：這一段會以 frame_urls 的那一張當 0 秒起始幀，外貌與服裝照參考表。"),
       dialogue: str("這一段人物開口說的台詞（200 字內）。會接在 motion 後面並要求口型對上；只有會出聲音的模型（WAN、Seedance）有用，Kling 做的片沒有聲音。"),
       seconds: int(`這個 clip 的秒數（clips[].seconds）。${VIDEO_SECONDS_HELP}。`, 2, 30),
       video_model: str("和寫腳本時同一個模型。", { enum: ["kling", "wan", "seedance"] }),
       resolution: str("720p（預設）或 1080p。", { enum: ["720p", "1080p"] }), max_credits: MAXC,
-    }, ["frame_urls", "motion", "seconds", "max_credits"]),
+    }, ["frame_urls", "motion", "seconds"]),
+  },
+  {
+    name: "ugc_make_videos",
+    description: `UGC 第 3 步（一次送多段）：一段一鏡時用這個，一次把每一段的起始幀、motion、台詞、秒數送進來，省掉逐段呼叫。每段只給 1 張起始幀；全部段落共用同一個模型、解析度與人物參考表（只有 seedance 支援參考表）。所有段落會先全部檢查，有一段不合格就整批不送、不扣積分；max_credits 是整批的上限。一次最多 ${UGC_FINISH_MAX_CLIPS} 段。秒數：${VIDEO_SECONDS_HELP}。回傳 videos（每段的 video_id，順序和 clips 一樣），各自用 check_progress kind=video 查；中途有一段送不出去時，前面已送出的照常進行，回傳的 failed 會說明是哪一段。`,
+    inputSchema: obj({
+      clips: {
+        type: "array", minItems: 1, maxItems: UGC_FINISH_MAX_CLIPS, description: "每一段影片，依成片順序。",
+        items: obj({
+          frame_url: str("這一段的起始幀（關鍵幀的 CDN 網址）。全部段落用同一個長寬比。"), motion: str("這一段的影片提示詞。一段只寫一個清楚的動作加一種運鏡，塞太多動作人物容易走樣。"),
+          dialogue: str("這一段人物開口說的台詞（200 字內，選填）。Kling 做的片沒有聲音。"),
+          seconds: int(`這一段的秒數。${VIDEO_SECONDS_HELP}。`, 2, 30),
+        }, ["frame_url", "motion", "seconds"]),
+      },
+      reference_sheet_url: str("人物參考表（ugc_make_reference_sheet 做的圖），每一段都會帶上。只有 seedance 支援。"),
+      anchors: str("主角全程不變的特徵，和做人物參考表時給的同一串；每一段的提示詞都會帶上。"),
+      video_model: str("預設 seedance。", { enum: ["kling", "wan", "seedance"] }),
+      resolution: str("720p（預設）或 1080p。", { enum: ["720p", "1080p"] }), max_credits: MAXC,
+    }, ["clips"]),
   },
   {
     name: "ugc_finish",
@@ -284,7 +345,7 @@ export const STUDIO_TOOLS = [
       voice: str(`旁白聲線（ElevenLabs v4）；不給就不配旁白。可選：${voiceHelp}。`, { enum: voiceIds }), music: bool("加配樂，預設 true。"),
       sound_fx: bool("沒有聲音的片段（Kling 做的）用 AI 補環境音效，預設 true；先以整支片長收、有聲音的段落退回。"),
       music_prompt: str("配樂風格（英文較準）。"), cover_title: str("封面標題，30 字內。"), max_credits: MAXC,
-    }, ["video_urls", "shots", "max_credits"]),
+    }, ["video_urls", "shots"]),
   },
   {
     name: "list_works",
@@ -299,7 +360,7 @@ export const STUDIO_TOOLS = [
       image_url: str("要改的圖，本站 CDN 網址。"), prompt: str("改完的畫面，以及要保持不變的地方。"),
       extra_image_urls: { type: "array", items: { type: "string" }, maxItems: 5, description: "其他參考圖（本站 CDN 網址），例如要換上的商品或服裝。" },
       max_credits: MAXC,
-    }, ["image_url", "prompt", "max_credits"]),
+    }, ["image_url", "prompt"]),
   },
   {
     name: "avatar_create",
@@ -310,7 +371,7 @@ export const STUDIO_TOOLS = [
       voice: str(`聲音：${voiceHelp}。`, { enum: voiceIds }),
       consent: bool("必須是 true：確認這是帳號主人本人的照片，或已取得照片中人物的同意。"),
       max_credits: MAXC,
-    }, ["image_url", "text", "voice", "consent", "max_credits"]),
+    }, ["image_url", "text", "voice", "consent"]),
   },
   {
     name: "finish_video",
@@ -321,7 +382,7 @@ export const STUDIO_TOOLS = [
       title: str("畫面上方的大標題。"), text: str(`影片裡說的話（字幕照這段切）。要上字幕就必填，${FINISH_TEXT_MAX} 字以內。`),
       subtitles: bool("要不要上字幕，預設 true。"), broll: int(`穿插幾張畫面，0–${FINISH_MAX_BROLL}，預設 0。`, 0, FINISH_MAX_BROLL),
       max_credits: MAXC,
-    }, ["source_id", "max_credits"]),
+    }, ["source_id"]),
   },
   {
     name: "drama_cast_ideas",
@@ -341,12 +402,15 @@ export const STUDIO_TOOLS = [
   {
     name: "drama_add_music",
     description: `漫劇：替剪好的這一集加背景配樂（照類型挑樂器與情緒，壓在對白底下）。${DRAMA_MUSIC_COST} 積分，一集只收一次，之後重新 drama_compile 都會帶著；做不出來自動退。要先 drama_compile 完成。用 check_progress kind=drama_episode 看 music 欄位與新的 video_url。`,
-    inputSchema: obj({ episode_id: str("集數 id。"), max_credits: MAXC }, ["episode_id", "max_credits"]),
+    inputSchema: obj({ episode_id: str("集數 id。"), max_credits: MAXC }, ["episode_id"]),
   },
   {
     name: "check_progress",
-    description: "查進度。kind 與 id 的對應：keyframes（ugc_make_keyframes 的 batch_id）、images（edit_image 的 batch_id）、video（ugc_make_video 的 video_id）、ugc_finish（ugc_finish 的 job_id）、drama_episode（episode_id）、avatar（avatar_create 的 video_id）、finished_video（finish_video 的 job_id）。ugc_finish 會回 step（做到哪一步）、progress（大約百分之幾）與做完後的 credits（實際花費）。每 15–30 秒查一次就好。",
-    inputSchema: obj({ kind: str("要查的種類。", { enum: PROGRESS_KINDS }), id: str("對應的 id。") }, ["kind", "id"]),
+    description: `查進度。kind 與 id 的對應：keyframes（ugc_make_keyframes 的 batch_id）、images（edit_image 的 batch_id）、video（ugc_make_video 的 video_id）、ugc_finish（ugc_finish 的 job_id）、drama_episode（episode_id）、avatar（avatar_create 的 video_id）、finished_video（finish_video 的 job_id）。ugc_finish 會回 step（做到哪一步）、progress（大約百分之幾）與做完後的 credits（實際花費）。想少問幾次就帶 wait_seconds：伺服器會等到做完或時間到才回覆（最多 ${MAX_WAIT_SECONDS} 秒）；還在跑時回傳的 poll_after_seconds 是建議多久後再查。`,
+    inputSchema: obj({
+      kind: str("要查的種類。", { enum: PROGRESS_KINDS }), id: str("對應的 id。"),
+      wait_seconds: int(`最多等幾秒再回覆（0–${MAX_WAIT_SECONDS}，預設 0＝馬上回）。`, 0, MAX_WAIT_SECONDS),
+    }, ["kind", "id"]),
     annotations: { readOnlyHint: true },
   },
   {
@@ -388,7 +452,7 @@ export const STUDIO_TOOLS = [
   {
     name: "drama_generate_images",
     description: "生成這一集所有還沒完成的分鏡圖（每幕一張圖的價格）。先報價，超過 max_credits 不送出。之後用 check_progress kind=drama_episode 查。",
-    inputSchema: obj({ episode_id: str("集數 id。"), max_credits: MAXC }, ["episode_id", "max_credits"]),
+    inputSchema: obj({ episode_id: str("集數 id。"), max_credits: MAXC }, ["episode_id"]),
   },
   {
     name: "drama_animate",
@@ -396,17 +460,17 @@ export const STUDIO_TOOLS = [
     inputSchema: obj({
       episode_id: str("集數 id。"), quality: str("畫質。", { enum: ["720p", "1080p", "draft"] }),
       seconds: int("每幕秒數（不給就用腳本規劃的）。", 2, 45), max_credits: MAXC,
-    }, ["episode_id", "max_credits"]),
+    }, ["episode_id"]),
   },
   {
     name: "drama_voice_lines",
     description: "替有台詞、還沒配音（或台詞改過）的幕配音，每句 1 積分；剪接時會疊進成片。",
-    inputSchema: obj({ episode_id: str("集數 id。"), max_credits: MAXC }, ["episode_id", "max_credits"]),
+    inputSchema: obj({ episode_id: str("集數 id。"), max_credits: MAXC }, ["episode_id"]),
   },
   {
     name: "drama_add_sound",
     description: `替沒有聲音的幕（Kling 4.5 長鏡頭草稿或轉 1080p 後都沒有聲音）用 AI 看畫面補環境音與動作音效，每秒約 ${soundFxCost(10) / 10} 積分；已經有聲音的幕會跳過，失敗退款。做完再 drama_compile，音效會當成那一幕的現場音。`,
-    inputSchema: obj({ episode_id: str("集數 id。"), max_credits: MAXC }, ["episode_id", "max_credits"]),
+    inputSchema: obj({ episode_id: str("集數 id。"), max_credits: MAXC }, ["episode_id"]),
   },
   {
     name: "drama_compile",
@@ -416,7 +480,7 @@ export const STUDIO_TOOLS = [
   {
     name: "drama_finish_draft",
     description: `把一幕長鏡頭草稿轉成 1080p（每秒 ${KLING45.finalPerSecond} 積分，草稿 14 天內有效，失敗退款）。`,
-    inputSchema: obj({ episode_id: str("集數 id。"), scene_index: int("第幾幕（0 起算）。", 0, 30), max_credits: MAXC }, ["episode_id", "scene_index", "max_credits"]),
+    inputSchema: obj({ episode_id: str("集數 id。"), scene_index: int("第幾幕（0 起算）。", 0, 30), max_credits: MAXC }, ["episode_id", "scene_index"]),
   },
 ] as const;
 
@@ -426,13 +490,14 @@ UGC 帶貨短片：import_image（外部商品照）→ ugc_write_script（免�
 UGC 的限制：ugc_finish 一次最多 ${UGC_FINISH_MAX_CLIPS} 支影片、同時只能跑一支（busy 時等前一支做完再送）；WAN／Seedance 只吃第一張關鍵幀，要一張一段；每段秒數 ${VIDEO_SECONDS_HELP}。報價用 quote kind=ugc_keyframes／ugc_video／ugc_finish。
 漫劇：drama_create_project → drama_write_episode（或 drama_plan_next_episode）→ drama_generate_images → drama_animate → drama_voice_lines →（用 draft／Kling 時）drama_add_sound → drama_compile，每步用 check_progress kind=drama_episode 確認完成再做下一步。
 接著做：list_works 看帳號裡做好的作品 → edit_image 改圖、avatar_create 做成數位人、finish_video 把影片加標題字幕做成成片。漫劇另有 drama_cast_ideas／drama_update_cast（換演員設定）與 drama_add_music（配樂）。
-付費工具都要 max_credits；超過就不送出並回報價格。生成中途不要重送同一個請求，先 check_progress。`;
+一段一鏡要送很多段時用 ugc_make_videos 一次送完；查進度帶 wait_seconds 可以少問幾次。
+付費工具的 max_credits 是選填：有給而且價格超過就不送出並回報價格；不給就不設上限，照實際價格扣。生成中途不要重送同一個請求，先 check_progress。`;
 
 export const STUDIO_TOOL_NAMES = new Set<string>(STUDIO_TOOLS.map(t => t.name));
 
 /* ───────────────────────── helpers ───────────────────────── */
 
-export type StudioDeps = Pick<AgentMcpDeps, "listCharacters" | "isCdnUrl" | "maxCreditsPerCall"> & {
+export type StudioDeps = Pick<AgentMcpDeps, "listCharacters" | "isCdnUrl" | "maxCreditsPerCall" | "sleep"> & {
   site: NonNullable<AgentMcpDeps["site"]>;
   importImage: NonNullable<AgentMcpDeps["importImage"]>;
   scriptToScenes: NonNullable<AgentMcpDeps["scriptToScenes"]>;
@@ -451,10 +516,11 @@ const ANCHOR_NOTE = "（最後一張圖是同一支影片的第一個鏡頭：�
 export const UGC_VIDEO_NEGATIVE = "不要新增人物、不要換臉、不要換服裝、不要浮水印、不要字幕文字、不要背景跳動、不要多餘肢體。";
 
 /** 每一段影片的提示詞：起始幀與參考表的分工、動作、台詞（口型同步）、禁止事項。 */
-export function ugcVideoPrompt(a: { motion: string; dialogue?: string; sheet: boolean }): string {
+export function ugcVideoPrompt(a: { motion: string; dialogue?: string; sheet: boolean; anchors?: string }): string {
   const line = a.dialogue?.trim().replace(/[「」"]/g, "");
   return [
     a.sheet ? "以 @Image1 為 0 秒起始幀，主角的外貌與服裝依照 @Image2 的人物參考表（@Image2 只是參考，不要出現在畫面裡）。" : "",
+    a.anchors?.trim() ? `主角全程不變的特徵：${a.anchors.trim()}。` : "",
     a.motion.trim(),
     line ? `人物看著鏡頭，用台詞原本的語言清楚說出：「${line}」口型與台詞同步，說完自然收尾。` : "",
     UGC_VIDEO_NEGATIVE,
@@ -462,9 +528,9 @@ export function ugcVideoPrompt(a: { motion: string; dialogue?: string; sheet: bo
 }
 
 /** 人物參考表的提示詞（給圖片修改模型，參考圖是角色的照片）。 */
-export function referenceSheetPrompt(a: { description?: string; outfit?: string; expressions?: string; costumeImage: boolean }): string {
+export function referenceSheetPrompt(a: { description?: string; outfit?: string; expressions?: string; anchors?: string; costumeImage: boolean }): string {
   const look = [a.description?.trim(), a.outfit?.trim() ? `服裝：${a.outfit.trim()}` : "服裝照參考圖原本的穿著"].filter(Boolean).join("；");
-  return `依參考圖中的同一位主角，生成一張人物參考表：${look}。${a.costumeImage ? "最後一張參考圖是要穿上的服裝：照它的款式、顏色與材質，只取衣服，不取裡面的人。" : ""}純白背景，橫式排版：左半是同一人物的全身站姿三個角度（正面、側面、背面），右半是肩部以上的表情特寫（${a.expressions?.trim() || "微笑、開心大笑、認真說話、驚喜"}）。寫實電影質感、柔和均勻的棚燈。臉型、五官、髮型、髮色、體型與服裝在每個角度都完全一致。不要文字、不要標籤、不要其他人物、不要道具、不要浮水印。`;
+  return `依參考圖中的同一位主角，生成一張人物參考表：${look}。${a.costumeImage ? "最後一張參考圖是要穿上的服裝：照它的款式、顏色與材質，只取衣服，不取裡面的人。" : ""}${a.anchors?.trim() ? `每個角度與表情都必須保留的特徵：${a.anchors.trim()}。` : ""}中性淺灰的純色棚拍背景，橫式排版：左半是同一人物的全身站姿三個角度（正面、90 度正側面、背面），自然站姿、雙手自然下垂，三個身影一樣高，頭頂、眼睛、肩膀、腰線水平對齊；右半是肩部以上的表情特寫（${a.expressions?.trim() || "微笑、開心大笑、認真說話、驚喜"}），每格的臉一樣大、光線一樣。寫實攝影質感，85mm 鏡頭感，柔和均勻的正面平光，不要側逆光、不要氛圍濾鏡、不要環境色偏。保留真實的皮膚紋理與毛孔，不要過度磨皮。臉型、五官、髮型、髮色、體型與服裝在每個角度都完全一致。不要文字、不要標籤、不要其他人物、不要道具、不要浮水印。`;
 }
 
 export function ugcVideoCost(model: z.infer<typeof videoModel>, resolution: "720p" | "1080p", seconds: number): number {
@@ -490,8 +556,8 @@ export async function callStudioTool(deps: StudioDeps, ctx: Ctx, name: string, a
     }
     return r.body;
   };
-  const budget = (cost: number, max: number) => {
-    if (cost > max) throw new E("over_budget", `這次要 ${cost} 積分，超過 max_credits（${max}）。`, { credits: cost });
+  const budget = (cost: number, max: number | undefined) => {
+    if (max !== undefined && cost > max) throw new E("over_budget", `這次要 ${cost} 積分，超過 max_credits（${max}）。`, { credits: cost });
     if (cost > deps.maxCreditsPerCall) throw new E("over_call_limit", `一次最多 ${deps.maxCreditsPerCall} 積分，這次要 ${cost}。請分成幾次（例如縮短秒數或分段）。`, { credits: cost });
   };
   const cdnOnly = (urls: string[], field: string) => {
@@ -504,12 +570,50 @@ export async function callStudioTool(deps: StudioDeps, ctx: Ctx, name: string, a
     return c;
   };
   /** Paid route with a quoteOnly mode: ask the price, check the budget, then send. */
-  const quoted = async (path: string, body: Record<string, unknown>, max: number) => {
+  const quoted = async (path: string, body: Record<string, unknown>, max: number | undefined) => {
     const q = await site("POST", path, { ...body, quoteOnly: true });
     const cost = Number(q?.creditCost) || 0;
     budget(cost, max);
     const r = await site("POST", path, body);
     return { credits: cost, ...((r && typeof r === "object") ? r : {}) };
+  };
+
+  const readProgress = async (v: z.infer<typeof progressInput>): Promise<Record<string, any>> => {
+    if (v.kind === "avatar" || v.kind === "finished_video") {
+      const j = await site("GET", `/api/${v.kind === "avatar" ? "avatar-videos" : "finished-videos"}/${v.id}`);
+      const url = typeof j?.videoUrl === "string" && deps.isCdnUrl(j.videoUrl) ? j.videoUrl : null;
+      return {
+        status: j?.status === "completed" ? "succeeded" : j?.status === "failed" ? "failed" : "running",
+        url, seconds: j?.seconds ?? null, credits: j?.creditsUsed ?? null, error: j?.error ?? undefined,
+        ...(v.kind === "finished_video" && j?.status === "completed" ? { review: "待人工驗收" } : {}),
+      };
+    }
+    if (v.kind === "keyframes" || v.kind === "images") {
+      const b = await site("GET", `/api/batch-generations/${v.id}`);
+      const gens: any[] = Array.isArray(b?.generations) ? b.generations : [];
+      const done = (b?.completedCount ?? 0) + (b?.failedCount ?? 0) >= (b?.totalCount ?? 0);
+      return {
+        status: !done ? "running" : (b?.failedCount ?? 0) > 0 ? "partly_failed" : "succeeded",
+        images: gens.map(g => ({ status: g.status, url: g.status === "completed" ? (g.bunnyImageUrl || g.generatedImageUrl || null) : null })),
+        note: (b?.failedCount ?? 0) > 0 ? "失敗的張數已退積分，可以只重做那幾張。" : undefined,
+      };
+    }
+    if (v.kind === "video") {
+      const g = await site("GET", `/api/video-generations/${v.id}`);
+      return { status: g?.status === "completed" ? "succeeded" : g?.status === "failed" ? "failed" : "running", url: g?.status === "completed" ? (g.bunnyVideoUrl || null) : null, seconds: g?.duration ?? null, error: g?.status === "failed" ? "生成失敗，積分已退回。" : undefined };
+    }
+    if (v.kind === "ugc_finish") {
+      const j = await site("GET", `/api/ugc/finish/${v.id}`);
+      const done = j?.status === "completed";
+      return {
+        status: done ? "succeeded" : j?.status, step: j?.step || undefined,
+        progress: done ? 100 : j?.status === "running" ? (UGC_FINISH_PROGRESS[String(j?.step)] ?? undefined) : undefined,
+        credits: done && typeof j?.result?.creditCost === "number" ? j.result.creditCost : undefined,
+        result: j?.result ? { ...j.result, review: "待人工驗收" } : undefined, error: j?.error,
+        note: j?.status === "running" ? "「混音與燒字幕」最久，整支一般 2–8 分鐘。" : j?.status === "failed" ? "預收的積分已全數退回。" : undefined,
+      };
+    }
+    return episodeSummary(await site("GET", `/api/drama/episodes/${v.id}`));
   };
 
   switch (name) {
@@ -529,15 +633,29 @@ export async function callStudioTool(deps: StudioDeps, ctx: Ctx, name: string, a
         direction: v.extra, look: "phone", aspectRatio: "9:16", count: v.shot_count, totalSeconds: v.seconds, videoModel: v.video_model,
         ugcGoal: v.goal, audience: v.audience, cta: v.cta, price: v.price, referenceNotes: v.reference_notes, voiceover: v.voiceover,
       });
-      const shots: any[] = Array.isArray(plan?.shots) ? plan.shots : [];
+      const rawShots: any[] = Array.isArray(plan?.shots) ? plan.shots : [];
+      // 讓人物自己開口時要用的台詞：有旁白用旁白，沒有就用字幕（同一個意思的精簡版）。
+      const shots: any[] = rawShots.map(s => {
+        const line = String(s?.narration || s?.subtitle || "").trim();
+        return line ? { ...s, dialogue_suggestion: line } : s;
+      });
       const clips: any[] = Array.isArray(plan?.clips) ? plan.clips : [];
+      // 一鏡一段的版本：每個鏡頭自己一段（秒數夾在模型的範圍內），可以直接當 ugc_make_videos 的 clips（補上 frame_url）。
+      const spec = VIDEO_MODELS[v.video_model];
+      const single_shot_clips = shots.map((s, i) => ({
+        shot_index: i,
+        seconds: Math.max(spec.minSeconds, Math.min(spec.maxSeconds, Math.round(Number(s?.seconds) || spec.minSeconds))),
+        motion: [[s?.framing, s?.angle, s?.camera].filter(Boolean).join("，"), s?.action].filter(Boolean).join("。").slice(0, 600) || String(s?.title ?? ""),
+        ...(s?.dialogue_suggestion ? { dialogue: String(s.dialogue_suggestion).slice(0, 200) } : {}),
+      }));
       const frames = shots.filter(s => s.keyframe).length;
       const video = clips.reduce((t, k) => t + ugcVideoCost(v.video_model, "720p", Number(k.seconds) || 0), 0);
       const finish = (v.voiceover ? shots.filter(s => s.narration).length * UGC_FINISH_COST.voiceLine : 0) + UGC_FINISH_COST.music;
       return {
-        ...plan, video_model: v.video_model, seconds: v.seconds,
+        ...plan, shots, single_shot_clips, video_model: v.video_model, seconds: v.seconds,
+        dialogue_note: "聲音二選一：(1) 人物自己開口——每段 ugc_make_video 帶 dialogue（可用 shots[].dialogue_suggestion），完片時 clips_have_dialogue=true、不給 voice；(2) 畫外旁白——影片不帶 dialogue，完片時給 voice。",
         estimate: { keyframes: frames * UGC_FRAME_COST, video_720p: video, finish, total: frames * UGC_FRAME_COST + video + finish },
-        next: "挑好 hooks 後，用 ugc_make_keyframes 先做第一個 keyframe=true 的鏡頭。",
+        next: "挑好 hooks 後，用 ugc_make_keyframes 先做第一個鏡頭，再用 anchor_url 做其餘鏡頭。要一鏡一段（建議）：每個鏡頭都做關鍵幀（shot_indexes 給全部），再把 single_shot_clips 各自補上 frame_url 丟給 ugc_make_videos；要照 clips 合成長鏡頭就用 ugc_make_video。",
       };
     }
     case "ugc_make_keyframes": {
@@ -572,10 +690,54 @@ export async function callStudioTool(deps: StudioDeps, ctx: Ctx, name: string, a
       const extra = [...rest, ...(v.costume_image_url ? [v.costume_image_url] : [])];
       const r = await site("POST", "/api/image-generations", {
         type: "image-to-image", originalImageUrl: first, additionalImageUrls: extra.length ? extra : undefined,
-        prompts: [referenceSheetPrompt({ description: c.description, outfit: v.outfit, expressions: v.expressions, costumeImage: !!v.costume_image_url })],
+        prompts: [referenceSheetPrompt({ description: c.description, outfit: v.outfit, expressions: v.expressions, anchors: v.anchors, costumeImage: !!v.costume_image_url })],
         watermark: false, size: imageSizeFor("16:9", "1.5k"),
       });
-      return { batch_id: r?.batchId ?? null, credits: UGC_FRAME_COST, next: "約 1–3 分鐘，用 check_progress kind=images 取圖；拿到的網址給每一段 ugc_make_video 的 reference_sheet_url。" };
+      return {
+        batch_id: r?.batchId ?? null, credits: UGC_FRAME_COST, ...(v.anchors ? { anchors: v.anchors } : {}),
+        next: `約 1–3 分鐘，用 check_progress kind=images 取圖；拿到的網址給每一段 ugc_make_video／ugc_make_videos 的 reference_sheet_url${v.anchors ? "，anchors 也原樣帶過去" : ""}。`,
+      };
+    }
+    case "ugc_make_videos": {
+      const v = parse(videosInput);
+      const spec = VIDEO_MODELS[v.video_model];
+      cdnOnly(v.clips.map(c => c.frame_url), "clips[].frame_url");
+      if (v.reference_sheet_url) {
+        cdnOnly([v.reference_sheet_url], "reference_sheet_url");
+        if (v.video_model !== "seedance") throw new E("invalid_arguments", `reference_sheet_url：人物參考表目前只有 seedance 支援，${spec.label} 不會用到。請改用 seedance，或拿掉這個參數。`);
+      }
+      const bad = v.clips.findIndex(c => c.seconds < spec.minSeconds || c.seconds > spec.maxSeconds);
+      if (bad >= 0) throw new E("invalid_arguments", `clips[${bad}].seconds：${spec.label} 一次 ${spec.minSeconds}–${spec.maxSeconds} 秒。`);
+      const costs = v.clips.map(c => ugcVideoCost(v.video_model, v.resolution, c.seconds));
+      const total = costs.reduce((a, b) => a + b, 0);
+      budget(total, v.max_credits);
+      const videos: { index: number; video_id: string | null; seconds: number; credits: number }[] = [];
+      let failed: { index: number; code: string; error: string } | undefined;
+      for (let i = 0; i < v.clips.length; i++) {
+        const c = v.clips[i];
+        try {
+          const r = await site("POST", "/api/video-generations", {
+            type: "image-to-video", originalImageUrl: c.frame_url,
+            additionalImageUrls: v.reference_sheet_url ? [v.reference_sheet_url] : undefined,
+            prompt: ugcVideoPrompt({ motion: c.motion, dialogue: spec.audio ? c.dialogue : undefined, sheet: !!v.reference_sheet_url, anchors: v.anchors }),
+            duration: c.seconds, resolution: v.resolution, videoModel: v.video_model,
+          });
+          videos.push({ index: i, video_id: r?.id ?? null, seconds: c.seconds, credits: costs[i] });
+        } catch (e: any) {
+          if (videos.length === 0) throw e;
+          failed = { index: i, code: typeof e?.code === "string" ? e.code : "internal_error", error: e instanceof Error ? e.message : "送出失敗" };
+          break;
+        }
+      }
+      const silent = v.clips.filter(c => !c.dialogue).length;
+      return {
+        videos, credits: videos.reduce((a, b) => a + b.credits, 0), failed,
+        note: !spec.audio ? `${spec.label} 做的片沒有聲音；要人物開口請改用 wan 或 seedance，或在 ugc_finish 加旁白。`
+          : silent ? `有 ${silent} 段沒有給 dialogue，那幾段只有環境音、人物不會說台詞。` : undefined,
+        next: failed
+          ? `第 ${failed.index + 1} 段之後沒有送出、也沒有扣積分；前面 ${videos.length} 段照常進行。處理好原因後，只重送剩下的段落。`
+          : "每段約 2–8 分鐘，用 check_progress kind=video（可帶 wait_seconds）逐一查；全部好了再一次送 ugc_finish。",
+      };
     }
     case "ugc_make_video": {
       const v = parse(videoInput);
@@ -591,7 +753,7 @@ export async function callStudioTool(deps: StudioDeps, ctx: Ctx, name: string, a
       }
       const cost = ugcVideoCost(v.video_model, v.resolution, v.seconds);
       budget(cost, v.max_credits);
-      const prompt = ugcVideoPrompt({ motion: v.motion, dialogue: spec.audio ? v.dialogue : undefined, sheet: !!v.reference_sheet_url });
+      const prompt = ugcVideoPrompt({ motion: v.motion, dialogue: spec.audio ? v.dialogue : undefined, sheet: !!v.reference_sheet_url, anchors: v.anchors });
       const note = !spec.audio
         ? `${spec.label} 做的片沒有聲音${v.dialogue ? "，dialogue 這次沒有用到" : ""}；要人物開口請改用 wan 或 seedance，或在 ugc_finish 加旁白。`
         : !v.dialogue ? "這一段沒有給 dialogue，成品只有環境音、人物不會說台詞；要台詞請重送並帶 dialogue（或在 ugc_finish 加旁白）。" : undefined;
@@ -620,41 +782,7 @@ export async function callStudioTool(deps: StudioDeps, ctx: Ctx, name: string, a
     }
     case "check_progress": {
       const v = parse(progressInput);
-      if (v.kind === "avatar" || v.kind === "finished_video") {
-        const j = await site("GET", `/api/${v.kind === "avatar" ? "avatar-videos" : "finished-videos"}/${v.id}`);
-        const url = typeof j?.videoUrl === "string" && deps.isCdnUrl(j.videoUrl) ? j.videoUrl : null;
-        return {
-          status: j?.status === "completed" ? "succeeded" : j?.status === "failed" ? "failed" : "running",
-          url, seconds: j?.seconds ?? null, credits: j?.creditsUsed ?? null, error: j?.error ?? undefined,
-          ...(v.kind === "finished_video" && j?.status === "completed" ? { review: "待人工驗收" } : {}),
-        };
-      }
-      if (v.kind === "keyframes" || v.kind === "images") {
-        const b = await site("GET", `/api/batch-generations/${v.id}`);
-        const gens: any[] = Array.isArray(b?.generations) ? b.generations : [];
-        const done = (b?.completedCount ?? 0) + (b?.failedCount ?? 0) >= (b?.totalCount ?? 0);
-        return {
-          status: !done ? "running" : (b?.failedCount ?? 0) > 0 ? "partly_failed" : "succeeded",
-          images: gens.map(g => ({ status: g.status, url: g.status === "completed" ? (g.bunnyImageUrl || g.generatedImageUrl || null) : null })),
-          note: (b?.failedCount ?? 0) > 0 ? "失敗的張數已退積分，可以只重做那幾張。" : undefined,
-        };
-      }
-      if (v.kind === "video") {
-        const g = await site("GET", `/api/video-generations/${v.id}`);
-        return { status: g?.status === "completed" ? "succeeded" : g?.status === "failed" ? "failed" : "running", url: g?.status === "completed" ? (g.bunnyVideoUrl || null) : null, seconds: g?.duration ?? null, error: g?.status === "failed" ? "生成失敗，積分已退回。" : undefined };
-      }
-      if (v.kind === "ugc_finish") {
-        const j = await site("GET", `/api/ugc/finish/${v.id}`);
-        const done = j?.status === "completed";
-        return {
-          status: done ? "succeeded" : j?.status, step: j?.step || undefined,
-          progress: done ? 100 : j?.status === "running" ? (UGC_FINISH_PROGRESS[String(j?.step)] ?? undefined) : undefined,
-          credits: done && typeof j?.result?.creditCost === "number" ? j.result.creditCost : undefined,
-          result: j?.result ? { ...j.result, review: "待人工驗收" } : undefined, error: j?.error,
-          note: j?.status === "running" ? "「混音與燒字幕」最久，整支一般 2–8 分鐘。" : j?.status === "failed" ? "預收的積分已全數退回。" : undefined,
-        };
-      }
-      return episodeSummary(await site("GET", `/api/drama/episodes/${v.id}`));
+      return waitWhilePending(() => readProgress(v), v.wait_seconds, POLL_AFTER[v.kind] ?? 15, deps.sleep);
     }
 
     /* ── 作品庫、改圖、數位人、成片 ── */

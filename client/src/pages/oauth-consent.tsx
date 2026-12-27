@@ -83,7 +83,7 @@ export default function OAuthConsentPage() {
   };
 
   const pick = (choices: number[], value: number, set: (n: number) => void, unit: (n: number) => string, testid: string) => (
-    <div className="grid grid-cols-3 gap-2">
+    <div className={`grid gap-2 ${choices.length === 4 ? "grid-cols-2" : "grid-cols-3"}`}>
       {choices.map(n => (
         <button key={n} type="button" onClick={() => set(n)} aria-pressed={value === n}
           className={`py-2 rounded-lg border-2 text-sm ${value === n ? "border-purple-500 bg-purple-50 text-purple-700 font-semibold" : "border-gray-200 text-gray-600"}`}
@@ -141,7 +141,7 @@ export default function OAuthConsentPage() {
               <div className="space-y-4">
                 <div className="space-y-2">
                   <p className="text-sm font-medium text-gray-800">{tr("每次最多花多少積分")}</p>
-                  {pick(info.creditChoices, credits ?? info.defaultCredits, setCredits, n => tr("{0} 積分", { 0: n }), "oauth-credits")}
+                  {pick(info.creditChoices, credits ?? info.defaultCredits, setCredits, n => n === 0 ? tr("不限") : tr("{0} 積分", { 0: n }), "oauth-credits")}
                 </div>
                 <div className="space-y-2">
                   <p className="text-sm font-medium text-gray-800">{tr("每天最多生成幾張圖")}</p>
