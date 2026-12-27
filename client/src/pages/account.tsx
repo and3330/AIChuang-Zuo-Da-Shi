@@ -124,7 +124,7 @@ export default function AccountPage() {
             <div className="min-w-0">
               <p className="flex items-center gap-2 text-sm text-indigo-200">
                 <span className="truncate">{user.username}</span>
-                <span className={`px-2 py-0.5 rounded-full text-[11px] font-semibold ${user.isGold ? "bg-amber-400 text-amber-950" : "bg-white/15 text-white"}`} data-testid="badge-member">
+                <span className={`px-2 py-0.5 rounded-full text-[0.6875rem] font-semibold ${user.isGold ? "bg-amber-400 text-amber-950" : "bg-white/15 text-white"}`} data-testid="badge-member">
                   {user.isGold ? tr("黃金會員") : tr("一般帳號")}
                 </span>
               </p>
@@ -137,7 +137,7 @@ export default function AccountPage() {
             <div className="flex items-center gap-4">
               <Link href="/transactions"><span className="text-sm text-indigo-100 underline underline-offset-4 cursor-pointer">{tr("交易記錄")}</span></Link>
               <Link href="/store">
-                <span className="inline-flex items-center gap-2 h-11 px-5 rounded-full bg-white text-indigo-700 text-sm font-semibold cursor-pointer hover:bg-indigo-50" data-testid="link-store">
+                <span className="inline-flex items-center gap-2 min-h-11 px-5 rounded-full bg-white text-indigo-700 text-sm font-semibold cursor-pointer hover:bg-indigo-50" data-testid="link-store">
                   <i className="fas fa-store text-xs" />{isMember ? tr("儲值積分") : tr("開通會員")}
                 </span>
               </Link>
@@ -151,7 +151,7 @@ export default function AccountPage() {
               <p className="text-base font-bold text-slate-900"><i className="fas fa-crown text-amber-500 mr-2" />{tr("黃金會員")}</p>
               <p className="text-sm text-slate-600 mt-1">{tr("更多生成服務已開啟。")}</p>
             </div>
-            <Link href="/gold"><span className="h-11 px-5 rounded-full bg-amber-400 text-amber-950 text-sm font-bold flex items-center cursor-pointer" data-testid="link-gold-zone">{tr("進入黃金專區")}</span></Link>
+            <Link href="/gold"><span className="min-h-11 px-5 rounded-full bg-amber-400 text-amber-950 text-sm font-bold flex items-center cursor-pointer" data-testid="link-gold-zone">{tr("進入黃金專區")}</span></Link>
           </section>
         )}
 
@@ -182,11 +182,11 @@ export default function AccountPage() {
             <>
               <div className="flex gap-2 mt-2">
                 <input type="date" value={birthDraft} max={new Date().toISOString().slice(0, 10)} onChange={e => setBirthDraft(e.target.value)}
-                  className="flex-1 min-w-0 h-11 px-3 border border-slate-200 rounded-xl text-sm" data-testid="input-birthdate" />
+                  className="flex-1 min-w-0 min-h-11 px-3 border border-slate-200 rounded-xl text-sm" data-testid="input-birthdate" />
                 <button onClick={saveBirthDate} disabled={saving || draftAge === null}
-                  className="h-11 px-5 rounded-xl bg-indigo-600 text-white text-sm font-semibold disabled:opacity-40" data-testid="button-save-birthdate">{tr("確定")}</button>
+                  className="min-h-11 px-5 rounded-xl bg-indigo-600 text-white text-sm font-semibold disabled:opacity-40" data-testid="button-save-birthdate">{tr("確定")}</button>
               </div>
-              <p className="text-[11px] text-slate-400 mt-1.5">{tr("用來確認年齡，不會公開。生日只能設定一次，請填寫正確。")}</p>
+              <p className="text-[0.6875rem] text-slate-400 mt-1.5">{tr("用來確認年齡，不會公開。生日只能設定一次，請填寫正確。")}</p>
             </>
           )}
         </Card>
@@ -212,7 +212,7 @@ export default function AccountPage() {
               </li>
             ))}
           </ul>
-          <p className="text-[11px] text-slate-400 mt-2">{tr("生成失敗會自動退還該次扣的積分。")}</p>
+          <p className="text-[0.6875rem] text-slate-400 mt-2">{tr("生成失敗會自動退還該次扣的積分。")}</p>
         </Card>
       </div>
       {showApply && <GoldApplyDialog onClose={() => setShowApply(false)} />}

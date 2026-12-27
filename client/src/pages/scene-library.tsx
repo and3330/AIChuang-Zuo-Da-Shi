@@ -45,7 +45,7 @@ function SceneCard({ scene }: { scene: SceneLibraryItem }) {
           {scene.description && (
             <p className="text-xs text-[#64748b] mt-1 line-clamp-2">{scene.description}</p>
           )}
-          <p className="text-[10px] text-[#94a3b8] mt-2">{tr("{0} 張參考圖", { 0: refs.length })}</p>
+          <p className="text-[0.625rem] text-[#94a3b8] mt-2">{tr("{0} 張參考圖", { 0: refs.length })}</p>
         </div>
         <div className="flex flex-col gap-1.5">
           <button onClick={() => setShowEdit(true)} className="text-xs text-indigo-500 hover:underline" data-testid={`button-edit-scene-${scene.id}`}>{tr("編輯")}</button>

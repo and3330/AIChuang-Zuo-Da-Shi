@@ -100,7 +100,7 @@ function TileCard({ t }: { t: Tile }) {
       </span>
       <span className="relative block text-xl sm:text-2xl font-extrabold leading-tight drop-shadow-sm">{t.label}</span>
       <span className="relative block text-xs sm:text-sm text-white/95 leading-snug">{t.short}</span>
-      <span className={`relative px-2.5 py-0.5 rounded-full text-[11px] font-semibold ${t.soon ? "bg-white text-orange-600" : "bg-black/20 text-white"}`}>{t.meta}</span>
+      <span className={`relative px-2.5 py-0.5 rounded-full text-[0.6875rem] font-semibold ${t.soon ? "bg-white text-orange-600" : "bg-black/20 text-white"}`}>{t.meta}</span>
     </span>
   );
   return t.href && !t.soon ? <Link href={t.href}>{body}</Link> : body;
@@ -122,12 +122,12 @@ export default function CreateHub() {
           <div className="relative px-4 py-2.5 flex items-center justify-between gap-3">
             <div className="min-w-0">
               <p className="text-sm font-semibold truncate">{tr("嗨，{name}，今天想做什麼？", { name: user?.username ?? "" })}</p>
-              <p className="text-[11px] text-indigo-200 truncate">
+              <p className="text-[0.6875rem] text-indigo-200 truncate">
                 {tr("已生成 {n} 次・已使用 {used} 積分", { n: (stats?.totalGenerations ?? 0).toLocaleString(), used: (stats?.totalCreditsUsed ?? 0).toLocaleString() })}
               </p>
             </div>
             <Link href="/store">
-              <span className="shrink-0 inline-flex items-center gap-1.5 h-9 px-3.5 rounded-full bg-white text-indigo-700 text-sm font-semibold cursor-pointer hover:bg-indigo-50 active:scale-[0.98] whitespace-nowrap" data-testid="hub-topup">
+              <span className="shrink-0 inline-flex items-center gap-1.5 min-h-9 px-3.5 rounded-full bg-white text-indigo-700 text-sm font-semibold cursor-pointer hover:bg-indigo-50 active:scale-[0.98] whitespace-nowrap" data-testid="hub-topup">
                 <i className="fas fa-plus text-xs" />{tr("儲值積分")}
               </span>
             </Link>
@@ -162,14 +162,14 @@ export default function CreateHub() {
         <section className="relative overflow-hidden rounded-3xl border border-sky-200 bg-brand-soft p-5 md:p-6" data-testid="hub-library">
           <div className="flex items-start justify-between gap-4 flex-wrap">
             <div className="min-w-0">
-              <p className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white/80 border border-fuchsia-200 text-[11px] font-semibold text-fuchsia-600">
+              <p className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white/80 border border-fuchsia-200 text-[0.6875rem] font-semibold text-fuchsia-600">
                 <i className="fas fa-bolt" />{tr("選好就生成")}
               </p>
               <h2 className="mt-2 text-xl font-bold text-slate-900">{tr("素材圖庫")} <span className="text-brand">6,925</span> {tr("個素材")}</h2>
               <p className="text-sm text-slate-600 mt-1">{tr("挑一張人像、一套服裝、幾個姿勢，直接帶進寫真工作室生成整組寫真，不用寫提示詞。")}</p>
             </div>
             <Link href="/library">
-              <span className="inline-flex items-center gap-2 h-11 px-5 rounded-full bg-indigo-600 text-white text-sm font-semibold cursor-pointer shadow-glow active:scale-[0.98]" data-testid="hub-/library">
+              <span className="inline-flex items-center gap-2 min-h-11 px-5 rounded-full bg-indigo-600 text-white text-sm font-semibold cursor-pointer shadow-glow active:scale-[0.98]" data-testid="hub-/library">
                 {tr("開啟圖庫")}<i className="fas fa-arrow-right text-xs" />
               </span>
             </Link>
@@ -181,7 +181,7 @@ export default function CreateHub() {
                   <span className="hidden sm:flex w-9 h-9 rounded-xl bg-indigo-50 text-indigo-600 items-center justify-center"><i className={`fas ${tab.icon}`} /></span>
                   <span className="min-w-0">
                     <span className="block text-sm font-semibold text-slate-900">{tab.label}</span>
-                    <span className="block text-[11px] text-slate-500 tabular-nums">{tr("{n} 張", { n: tab.n })}</span>
+                    <span className="block text-[0.6875rem] text-slate-500 tabular-nums">{tr("{n} 張", { n: tab.n })}</span>
                   </span>
                 </span>
               </Link>

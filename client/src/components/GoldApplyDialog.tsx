@@ -134,21 +134,21 @@ export function GoldApplyDialog({ onClose }: { onClose: () => void }) {
               <>
                 <div className="flex gap-2 mt-2">
                   <input value={code} onChange={e => setCode(e.target.value.replace(/\D/g, "").slice(0, 6))} inputMode="numeric" autoComplete="one-time-code" placeholder={tr("6 位數驗證碼")} aria-label={tr("Email 驗證碼")}
-                    className="flex-1 min-w-0 h-11 px-3 border border-slate-200 rounded-xl text-sm tracking-widest" data-testid="input-email-code" />
+                    className="flex-1 min-w-0 min-h-11 px-3 border border-slate-200 rounded-xl text-sm tracking-widest" data-testid="input-email-code" />
                   {codeSent && code.length === 6 ? (
-                    <button onClick={verifyCode} disabled={busy} className="h-11 px-5 rounded-xl bg-indigo-600 text-white text-sm font-semibold disabled:opacity-40" data-testid="button-verify-email">{tr("驗證")}</button>
+                    <button onClick={verifyCode} disabled={busy} className="min-h-11 px-5 rounded-xl bg-indigo-600 text-white text-sm font-semibold disabled:opacity-40" data-testid="button-verify-email">{tr("驗證")}</button>
                   ) : (
-                    <button onClick={sendCode} disabled={busy} className="h-11 px-4 rounded-xl border border-indigo-300 text-indigo-700 text-sm font-semibold disabled:opacity-40 whitespace-nowrap" data-testid="button-send-email-code">{codeSent ? tr("重新寄送") : tr("寄送驗證碼")}</button>
+                    <button onClick={sendCode} disabled={busy} className="min-h-11 px-4 rounded-xl border border-indigo-300 text-indigo-700 text-sm font-semibold disabled:opacity-40 whitespace-nowrap" data-testid="button-send-email-code">{codeSent ? tr("重新寄送") : tr("寄送驗證碼")}</button>
                   )}
                 </div>
-                <p className="text-[11px] text-slate-400 mt-1.5">{tr("驗證碼會寄到上面的信箱，10 分鐘內有效。沒收到請看垃圾信件匣。")}</p>
+                <p className="text-[0.6875rem] text-slate-400 mt-1.5">{tr("驗證碼會寄到上面的信箱，10 分鐘內有效。沒收到請看垃圾信件匣。")}</p>
               </>
             )}
 
             <label className="block mt-4">
               <span className="text-sm font-semibold text-slate-800">{tr("真實姓名")}</span>
               <input value={name} onChange={e => setName(e.target.value.slice(0, 40))} placeholder={tr("請填寫與證件相同的姓名")} autoComplete="name"
-                className="mt-2 w-full h-11 px-3 border border-slate-200 rounded-xl text-sm" data-testid="input-real-name" />
+                className="mt-2 w-full min-h-11 px-3 border border-slate-200 rounded-xl text-sm" data-testid="input-real-name" />
             </label>
 
             <div className="grid grid-cols-2 gap-2 mt-5">
@@ -190,7 +190,7 @@ export function GoldApplyDialog({ onClose }: { onClose: () => void }) {
               <button onClick={pay} disabled={busy} className="h-11 rounded-xl bg-amber-400 text-amber-950 text-sm font-bold disabled:opacity-40" data-testid="button-gold-apply-pay">{busy ? tr("前往付款中…") : tr("加入 US${0}", { 0: GOLD_MEMBERSHIP.priceUsd })}</button>
             </div>
             <PaymentPicker {...payment} provider={payment.cardProvider} newebpayOn={false} className="mt-4" />
-            <p className="text-[11px] text-slate-400 mt-3 text-center">{payment.note}</p>
+            <p className="text-[0.6875rem] text-slate-400 mt-3 text-center">{payment.note}</p>
           </>
         )}
       </div>

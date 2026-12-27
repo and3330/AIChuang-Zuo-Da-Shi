@@ -304,7 +304,7 @@ export default function EditPage() {
                     <button key={i} onClick={() => !busy && setCurrent(i)} title={v.label}
                       className={`shrink-0 w-16 rounded-lg border-2 overflow-hidden ${i === current ? "border-indigo-600" : "border-transparent hover:border-slate-300"}`}>
                       <img src={v.url} alt={v.label} className="w-full h-16 object-cover" />
-                      <span className="block text-[10px] text-slate-500 truncate px-1 py-0.5">{i === 0 ? tr("原圖") : `${i}. ${v.label}`}</span>
+                      <span className="block text-[0.625rem] text-slate-500 truncate px-1 py-0.5">{i === 0 ? tr("原圖") : `${i}. ${v.label}`}</span>
                     </button>
                   ))}
                 </div>
@@ -358,7 +358,7 @@ export default function EditPage() {
                   {PHOTO_LOOKS.map(l => (
                     <button key={l.id} onClick={() => setLookId(l.id)} disabled={busy} className={`p-2 rounded-lg border text-left ${lookId === l.id ? "border-indigo-500 bg-indigo-50" : "border-slate-200 hover:border-indigo-300"}`}>
                       <span className="block text-sm font-medium text-slate-900">{l.label}</span>
-                      <span className="block text-[11px] text-slate-500">{l.hint}</span>
+                      <span className="block text-[0.6875rem] text-slate-500">{l.hint}</span>
                     </button>
                   ))}
                 </div>
@@ -379,7 +379,7 @@ export default function EditPage() {
                 {busy ? tr("修改中…") : tr("套用修改（{0} 積分）", { 0: cost })}
               </button>
               {credits < cost && <p className="text-xs text-red-500">{tr("積分不足，請先儲值。")}</p>}
-              <p className="text-[11px] text-slate-400">{tr("修改失敗會自動退還積分。模型有時會連帶改到其他地方，不滿意可以回到上一版重試。")}</p>
+              <p className="text-[0.6875rem] text-slate-400">{tr("修改失敗會自動退還積分。模型有時會連帶改到其他地方，不滿意可以回到上一版重試。")}</p>
             </div>
           </div>
         )}

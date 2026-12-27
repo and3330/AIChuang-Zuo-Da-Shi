@@ -392,7 +392,7 @@ export function ModelPage({ id, currency, enabled, enablePanel }: { id: string; 
   const crumb = (
     <nav className="flex items-center gap-2 text-sm text-slate-600 min-w-0" aria-label={tr("目前位置")}>
       <Link href="/developer" className="inline-flex items-center gap-2 py-2 font-medium text-indigo-700 whitespace-nowrap" data-testid="studio-back"><i className="fas fa-arrow-left text-xs" />{tr("所有模型")}</Link>
-      {model && <><i className="fas fa-chevron-right text-[9px] text-slate-400" /><span className="truncate">{model.name}</span></>}
+      {model && <><i className="fas fa-chevron-right text-[0.5625rem] text-slate-400" /><span className="truncate">{model.name}</span></>}
     </nav>
   );
   if (error) return <div className="space-y-4">{crumb}<p className="text-sm text-red-600">{(error as Error).message}</p></div>;

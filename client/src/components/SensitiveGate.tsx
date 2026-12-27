@@ -16,7 +16,7 @@ export function SensitiveGate({ on, children, compact }: { on: boolean | null | 
         <i className={`fas fa-eye-slash ${compact ? "text-sm" : "text-xl"}`} />
         {!compact && <p className="text-xs leading-snug max-w-[220px]">{tr("這張圖預設隱藏。請確認周圍環境後再顯示。")}</p>}
         <button onClick={(e) => { e.stopPropagation(); setShown(true); }}
-          className={`rounded-full bg-white text-slate-900 font-semibold ${compact ? "px-2 h-6 text-[10px]" : "px-4 h-8 text-xs"}`} data-testid="button-show-sensitive">
+          className={`rounded-full bg-white text-slate-900 font-semibold ${compact ? "px-2 h-6 text-[0.625rem]" : "px-4 h-8 text-xs"}`} data-testid="button-show-sensitive">
           {tr("顯示圖片")}
         </button>
       </div>

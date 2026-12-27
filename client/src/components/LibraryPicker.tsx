@@ -66,7 +66,7 @@ export function LibraryPicker({ library, max = 1, initial = [], onConfirm, onClo
             <button onClick={onClose} className="w-9 h-9 rounded-full text-slate-400 hover:bg-slate-100" aria-label={tr("關閉")}><i className="fas fa-xmark" /></button>
           </div>
           <input value={search} onChange={e => setSearch(e.target.value.slice(0, 60))} placeholder={tr("搜尋名稱或標籤，例如：坐姿、風衣、短髮")}
-            className="w-full h-10 px-3 border border-slate-200 rounded-xl text-sm focus:ring-2 focus:ring-indigo-500 focus:border-transparent" data-testid="input-picker-search" />
+            className="w-full min-h-10 px-3 border border-slate-200 rounded-xl text-sm focus:ring-2 focus:ring-indigo-500 focus:border-transparent" data-testid="input-picker-search" />
           <div className="flex gap-1.5 overflow-x-auto pb-1 -mx-4 px-4">
             <button onClick={() => { setCategory(""); setPage(1); }} className={chip(category === "")}>{tr("全部")}</button>
             {(data?.categories ?? []).map(c => (
@@ -98,19 +98,19 @@ export function LibraryPicker({ library, max = 1, initial = [], onConfirm, onClo
                       style={{ aspectRatio: library === "portrait" ? "1 / 1" : "2 / 3" }} data-testid={`picker-item-${cur.id}`}>
                       {cur.thumbUrl || cur.imageUrl
                         ? <img src={cur.thumbUrl || cur.imageUrl || ""} alt={item.name} loading="lazy" className="w-full h-full object-contain" />
-                        : <span className="absolute inset-0 flex items-center justify-center text-[10px] text-slate-400">{tr("尚未生成")}</span>}
+                        : <span className="absolute inset-0 flex items-center justify-center text-[0.625rem] text-slate-400">{tr("尚未生成")}</span>}
                       {order >= 0 && (
                         <span className="absolute top-1.5 right-1.5 min-w-6 h-6 px-1 rounded-full bg-indigo-600 text-white text-xs font-bold flex items-center justify-center">
-                          {multi ? order + 1 : <i className="fas fa-check text-[10px]" />}
+                          {multi ? order + 1 : <i className="fas fa-check text-[0.625rem]" />}
                         </span>
                       )}
                     </button>
-                    <p className="text-[11px] font-medium text-slate-800 truncate mt-1" title={g.title}>{g.title}</p>
+                    <p className="text-[0.6875rem] font-medium text-slate-800 truncate mt-1" title={g.title}>{g.title}</p>
                     {g.variants.length > 1 && (
                       <div className="flex gap-1 overflow-x-auto pb-0.5">
                         {g.variants.map(v => (
                           <button key={v.id} onClick={() => setShown(s => ({ ...s, [g.key]: v.id }))}
-                            className={`shrink-0 px-1.5 h-5 rounded text-[10px] ${v.id === cur.id ? "bg-slate-900 text-white" : "bg-slate-100 text-slate-500"}`}>{v.label}</button>
+                            className={`shrink-0 px-1.5 h-5 rounded text-[0.625rem] ${v.id === cur.id ? "bg-slate-900 text-white" : "bg-slate-100 text-slate-500"}`}>{v.label}</button>
                         ))}
                       </div>
                     )}

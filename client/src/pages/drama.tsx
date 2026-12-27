@@ -333,7 +333,7 @@ function ChainRefCustomUploader({
 
   return (
     <div className="space-y-1">
-      <label className="text-[10px] text-[#64748b] uppercase tracking-wide">
+      <label className="text-[0.625rem] text-[#64748b] uppercase tracking-wide">
         {tr("自訂銜接圖（會優先於上方來源）")}
       </label>
       <div className="flex items-center gap-2">
@@ -347,14 +347,14 @@ function ChainRefCustomUploader({
             <button
               onClick={() => inputRef.current?.click()}
               disabled={uploading}
-              className="text-[10px] text-[#0f766e] hover:text-[#115e59] underline"
+              className="text-[0.625rem] text-[#0f766e] hover:text-[#115e59] underline"
               data-testid="button-replace-chain-ref-custom"
             >
               {uploading ? tr("上傳中…") : tr("換一張")}
             </button>
             <button
               onClick={() => onChange("")}
-              className="text-[10px] text-[#dc2626] hover:text-[#b91c1c] underline"
+              className="text-[0.625rem] text-[#dc2626] hover:text-[#b91c1c] underline"
               data-testid="button-clear-chain-ref-custom"
             >
               {tr("移除")}
@@ -364,7 +364,7 @@ function ChainRefCustomUploader({
           <button
             onClick={() => inputRef.current?.click()}
             disabled={uploading}
-            className="text-[10px] px-2 py-1 rounded-md border border-dashed border-[#10b981]/50 text-[#0f766e] hover:bg-[#10b981]/10"
+            className="text-[0.625rem] px-2 py-1 rounded-md border border-dashed border-[#10b981]/50 text-[#0f766e] hover:bg-[#10b981]/10"
             data-testid="button-upload-chain-ref-custom"
           >
             {uploading ? tr("上傳中…") : tr("＋ 上傳自訂銜接圖")}
@@ -427,12 +427,12 @@ function ImageUploadButton({
         {objectPaths.length < max && (
           <button onClick={() => inputRef.current?.click()} disabled={uploading}
             className="w-12 h-12 rounded-lg border border-dashed border-[#cbd5e1] flex flex-col items-center justify-center text-[#94a3b8] hover:border-indigo-500 hover:text-indigo-500 transition-all">
-            {uploading ? <span className="text-xs">...</span> : <><span className="text-lg leading-none">+</span><span className="text-[9px]">{tr("上傳")}</span></>}
+            {uploading ? <span className="text-xs">...</span> : <><span className="text-lg leading-none">+</span><span className="text-[0.5625rem]">{tr("上傳")}</span></>}
           </button>
         )}
         {objectPaths.length < max && (
           <button type="button" onClick={() => setFromWorks(true)}
-            className="h-12 px-3 rounded-lg border border-[#cbd5e1] bg-white text-xs text-[#334155] hover:border-indigo-500 hover:text-indigo-600 transition-all" data-testid="button-from-vault">
+            className="min-h-12 px-3 rounded-lg border border-[#cbd5e1] bg-white text-xs text-[#334155] hover:border-indigo-500 hover:text-indigo-600 transition-all" data-testid="button-from-vault">
             {tr("從作品選")}
           </button>
         )}
@@ -455,10 +455,10 @@ function FlowStep({ n, title, meta, state, children }: {
   const dot = state === "done" ? "bg-[#10b981]" : state === "active" ? "bg-indigo-600" : "bg-[#cbd5e1]";
   return (
     <div className={`flex items-center gap-2.5 rounded-xl border px-3 py-1.5 shrink-0 ${box}`} data-testid={`episode-step-${n}`} data-state={state}>
-      <span className={`w-6 h-6 rounded-full text-[11px] font-bold text-white flex items-center justify-center shrink-0 ${dot}`}>{state === "done" ? "✓" : n}</span>
+      <span className={`w-6 h-6 rounded-full text-[0.6875rem] font-bold text-white flex items-center justify-center shrink-0 ${dot}`}>{state === "done" ? "✓" : n}</span>
       <span className="leading-tight shrink-0">
         <span className="block text-xs font-bold text-[#0f172a]">{title}</span>
-        <span className="block text-[10px] text-[#64748b]">{meta}</span>
+        <span className="block text-[0.625rem] text-[#64748b]">{meta}</span>
       </span>
       {children}
     </div>
@@ -482,7 +482,7 @@ function CharacterRolePicker({ label, urls, onChange }: { label: string; urls: s
         </p>
       ) : (
         <select value={current?.id ?? ""} onChange={e => { const c = characters.find(x => x.id === e.target.value); onChange(c ? imagesOf(c) : []); }}
-          className="w-full h-11 px-3 rounded-xl border border-[#cbd5e1] bg-white text-sm text-[#0f172a]" data-testid={`select-role-${label}`}>
+          className="w-full min-h-11 px-3 rounded-xl border border-[#cbd5e1] bg-white text-sm text-[#0f172a]" data-testid={`select-role-${label}`}>
           <option value="">{urls.length > 0 && !current ? tr("（沿用先前上傳的圖）") : tr("不指定")}</option>
           {characters.map(c => <option key={c.id} value={c.id} disabled={imagesOf(c).length === 0}>{c.name}{imagesOf(c).length === 0 ? tr("（還沒有圖片）") : ""}</option>)}
         </select>
@@ -738,17 +738,17 @@ function ProjectView({
           ].map(st => (
             <li key={st.n} className={`rounded-2xl border p-3 ${st.done ? "border-[#a7f3d0] bg-[#ecfdf5]" : "border-[#e2e8f0] bg-[#f8fafc]"}`}>
               <p className="flex items-center gap-2 text-sm font-bold text-[#0f172a]">
-                <span className={`w-6 h-6 rounded-full text-[11px] flex items-center justify-center text-white ${st.done ? "bg-[#10b981]" : "bg-indigo-600"}`}>{st.done ? "✓" : st.n}</span>
+                <span className={`w-6 h-6 rounded-full text-[0.6875rem] flex items-center justify-center text-white ${st.done ? "bg-[#10b981]" : "bg-indigo-600"}`}>{st.done ? "✓" : st.n}</span>
                 {st.title}
               </p>
               <p className="text-xs text-[#64748b] mt-1.5 leading-relaxed">{st.desc}</p>
               {st.onClick && (
                 <div className="flex gap-2 mt-2.5">
-                  <button onClick={st.onClick} className="h-9 px-3 rounded-lg bg-indigo-600 text-white text-xs font-semibold" data-testid={`drama-flow-${st.n}`}>{st.action}</button>
-                  {st.alt && <button onClick={st.alt.onClick} className="h-9 px-3 rounded-lg border border-[#cbd5e1] bg-white text-xs text-[#334155]" data-testid="button-import-script">{st.alt.label}</button>}
+                  <button onClick={st.onClick} className="min-h-9 px-3 rounded-lg bg-indigo-600 text-white text-xs font-semibold" data-testid={`drama-flow-${st.n}`}>{st.action}</button>
+                  {st.alt && <button onClick={st.alt.onClick} className="min-h-9 px-3 rounded-lg border border-[#cbd5e1] bg-white text-xs text-[#334155]" data-testid="button-import-script">{st.alt.label}</button>}
                 </div>
               )}
-              {st.n >= 3 && <p className="text-[11px] text-[#94a3b8] mt-2">{episodes.length > 0 ? tr("點下方的集數進入。") : tr("先完成前兩步。")}</p>}
+              {st.n >= 3 && <p className="text-[0.6875rem] text-[#94a3b8] mt-2">{episodes.length > 0 ? tr("點下方的集數進入。") : tr("先完成前兩步。")}</p>}
             </li>
           ))}
         </ol>
@@ -786,7 +786,7 @@ function ProjectView({
           {episodes.some(e => JSON.parse(e.scenes || "[]").length > 0) && (
             <button onClick={() => planNextMutation.mutate()} disabled={planNextMutation.isPending || episodes.some(e => e.status === "scripting")}
               title={tr("AI 讀完前面各集，整理劇情進度，想好下一集並寫完整集腳本（不扣積分）")}
-              className="h-9 px-3 rounded-lg bg-indigo-600 text-white text-xs font-semibold disabled:opacity-50" data-testid="button-plan-next-episode">
+              className="min-h-9 px-3 rounded-lg bg-indigo-600 text-white text-xs font-semibold disabled:opacity-50" data-testid="button-plan-next-episode">
               {planNextMutation.isPending ? tr("🤖 規劃下一集中…約 1 分鐘") : tr("🤖 AI 規劃下一集")}
             </button>
           )}
@@ -814,7 +814,7 @@ function ProjectView({
                   <div className="flex-1">
                     <p className="font-medium text-[#0f172a]">{ep.title}</p>
                     <p className="text-xs text-[#94a3b8]">{tr("{0} 幕 · {1} 幕已生成圖片", { 0: ep.sceneCount, 1: done })}</p>
-                    {ep.errorMessage && scenes.length === 0 && <p className="text-[11px] text-[#ef4444] mt-0.5 line-clamp-2">{ep.errorMessage}</p>}
+                    {ep.errorMessage && scenes.length === 0 && <p className="text-[0.6875rem] text-[#ef4444] mt-0.5 line-clamp-2">{ep.errorMessage}</p>}
                   </div>
                   <div className="flex items-center gap-2">
                     <span className="text-xs px-2 py-0.5 rounded-full border"
@@ -884,7 +884,7 @@ function ProjectView({
             <label className="text-xs text-[#64748b] uppercase tracking-wide mb-2 block flex items-center justify-between">
               <span>{tr("📚 從範本開始（選填）")}</span>
               {selectedTemplate && (
-                <button onClick={() => setSelectedTemplate(null)} className="text-[10px] text-indigo-600 hover:text-indigo-500 normal-case tracking-normal">{tr("清除")}</button>
+                <button onClick={() => setSelectedTemplate(null)} className="text-[0.625rem] text-indigo-600 hover:text-indigo-500 normal-case tracking-normal">{tr("清除")}</button>
               )}
             </label>
             <div className="grid grid-cols-2 gap-2">
@@ -897,8 +897,8 @@ function ProjectView({
                       <span className="text-base">{t.emoji}</span>
                       <span className={`text-xs font-semibold ${active ? "text-indigo-600" : "text-[#334155]"}`}>{t.title}</span>
                     </div>
-                    <p className="text-[10px] text-[#64748b] leading-snug line-clamp-2">{t.description}</p>
-                    <p className="text-[10px] text-[#94a3b8] mt-1">{tr("共 {0} 幕 · {1} 積分", { 0: t.scenes.length, 1: t.scenes.length * IMAGE_COST })}</p>
+                    <p className="text-[0.625rem] text-[#64748b] leading-snug line-clamp-2">{t.description}</p>
+                    <p className="text-[0.625rem] text-[#94a3b8] mt-1">{tr("共 {0} 幕 · {1} 積分", { 0: t.scenes.length, 1: t.scenes.length * IMAGE_COST })}</p>
                   </button>
                 );
               })}
@@ -916,12 +916,12 @@ function ProjectView({
                 onChange={e => setNewEpSceneCount(Number(e.target.value))}
                 className="w-full accent-indigo-500" />
               <div className="flex justify-between text-xs text-[#94a3b8] mt-1"><span>{tr("2 幕")}</span><span>{tr("12 幕")}</span></div>
-              <p className="text-[10px] text-[#64748b] mt-2">{tr("💡 建立後可在編輯器中用「🤖 AI 寫腳本」一鍵生成所有幕的內容")}</p>
+              <p className="text-[0.625rem] text-[#64748b] mt-2">{tr("💡 建立後可在編輯器中用「🤖 AI 寫腳本」一鍵生成所有幕的內容")}</p>
             </div>
           )}
 
           {selectedTemplate && (
-            <div className="bg-indigo-600/5 border border-indigo-500/20 rounded-lg p-2.5 text-[11px] text-indigo-600">
+            <div className="bg-indigo-600/5 border border-indigo-500/20 rounded-lg p-2.5 text-[0.6875rem] text-indigo-600">
               {tr("✨ 將以「{0}」範本建立完整腳本，建立後可隨時微調", { 0: DRAMA_TEMPLATES.find(t => t.key === selectedTemplate)?.title })}
             </div>
           )}
@@ -973,13 +973,13 @@ function LibraryPickers({
     <div className="space-y-3">
       <div>
         <div className="flex items-center justify-between mb-1.5">
-          <label className="text-[10px] text-[#64748b] uppercase tracking-wide">{tr("角色庫角色（多選，影響出圖）")}</label>
-          <Link href="/character-library" className="text-[10px] text-indigo-500 hover:underline" data-testid="link-open-charlib">
+          <label className="text-[0.625rem] text-[#64748b] uppercase tracking-wide">{tr("角色庫角色（多選，影響出圖）")}</label>
+          <Link href="/character-library" className="text-[0.625rem] text-indigo-500 hover:underline" data-testid="link-open-charlib">
             {tr("管理 →")}
           </Link>
         </div>
         {characters.length === 0 ? (
-          <p className="text-[11px] text-[#94a3b8]">{tr("角色庫是空的，先到「角色庫」建一個角色並生成四視圖。")}</p>
+          <p className="text-[0.6875rem] text-[#94a3b8]">{tr("角色庫是空的，先到「角色庫」建一個角色並生成四視圖。")}</p>
         ) : (
           <div className="flex flex-wrap gap-1.5" data-testid="char-lib-picker">
             {characters.map(c => {
@@ -991,7 +991,7 @@ function LibraryPickers({
                   key={c.id}
                   type="button"
                   onClick={() => toggleChar(c.id)}
-                  className={`flex items-center gap-1.5 px-2 py-1 rounded-full border text-[11px] transition-all ${
+                  className={`flex items-center gap-1.5 px-2 py-1 rounded-full border text-[0.6875rem] transition-all ${
                     active
                       ? "bg-indigo-600/10 border-indigo-500 text-indigo-600"
                       : "bg-white border-[#cbd5e1] text-[#64748b] hover:border-[#94a3b8]"
@@ -1014,13 +1014,13 @@ function LibraryPickers({
 
       <div>
         <div className="flex items-center justify-between mb-1.5">
-          <label className="text-[10px] text-[#64748b] uppercase tracking-wide">{tr("場景庫場景（影響出圖背景）")}</label>
-          <Link href="/scene-library" className="text-[10px] text-indigo-500 hover:underline" data-testid="link-open-scenelib">
+          <label className="text-[0.625rem] text-[#64748b] uppercase tracking-wide">{tr("場景庫場景（影響出圖背景）")}</label>
+          <Link href="/scene-library" className="text-[0.625rem] text-indigo-500 hover:underline" data-testid="link-open-scenelib">
             {tr("管理 →")}
           </Link>
         </div>
         {sceneItems.length === 0 ? (
-          <p className="text-[11px] text-[#94a3b8]">{tr("場景庫是空的，先到「場景庫」建立場景。")}</p>
+          <p className="text-[0.6875rem] text-[#94a3b8]">{tr("場景庫是空的，先到「場景庫」建立場景。")}</p>
         ) : (
           <select
             value={scene.sceneLocationId ?? ""}
@@ -1096,7 +1096,7 @@ function ImportScriptModal({
           </button>
         </div>
 
-        <div className="text-center text-[10px] text-[#94a3b8]">{tr("— 或 —")}</div>
+        <div className="text-center text-[0.625rem] text-[#94a3b8]">{tr("— 或 —")}</div>
 
         <div>
           <label className="text-xs text-[#64748b] uppercase tracking-wide mb-1.5 block">{tr("直接貼入劇本文字")}</label>
@@ -1123,7 +1123,7 @@ function ImportScriptModal({
           </div>
         </div>
 
-        <div className="bg-[#f8fafc] rounded-lg p-2.5 text-[11px] text-[#64748b]">
+        <div className="bg-[#f8fafc] rounded-lg p-2.5 text-[0.6875rem] text-[#64748b]">
           {tr("ℹ️ 預估產出：{0} 集 × {1} 幕 = {2} 幕分鏡（不會自動扣積分，須在編輯器中手動生成圖片）", { 0: episodeCount, 1: scenesPerEpisode, 2: episodeCount * scenesPerEpisode })}
         </div>
 
@@ -1299,7 +1299,7 @@ function StoryboardFields({ scene, onUpdate, onLockChange, isLast }: {
 }) {
   const field = (label: string, key: "framing" | "angle" | "purpose" | "sound", placeholder: string) => (
     <div>
-      <label className="text-[10px] text-[#64748b] tracking-wide mb-1 block">{label}</label>
+      <label className="text-[0.625rem] text-[#64748b] tracking-wide mb-1 block">{label}</label>
       <DarkInput value={scene[key] || ""} onChange={v => onUpdate({ [key]: v.slice(0, 60) })} placeholder={placeholder} />
     </div>
   );
@@ -1309,19 +1309,19 @@ function StoryboardFields({ scene, onUpdate, onLockChange, isLast }: {
   return (
     <div className="space-y-2" data-testid="storyboard-fields">
       {chars > DIALOGUE_MAX_CHARS ? (
-        <p className="text-[11px] text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-2 py-1.5" data-testid="warn-dialogue-long">
+        <p className="text-[0.6875rem] text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-2 py-1.5" data-testid="warn-dialogue-long">
           {tr("台詞 {0} 字，一幕講不完（一幕最多約 {1} 字）。建議拆成兩幕，兩個人輪流拍。", { 0: chars, 1: DIALOGUE_MAX_CHARS })}
         </p>
       ) : needSeconds > haveSeconds ? (
-        <p className="text-[11px] text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-2 py-1.5 flex items-center gap-2" data-testid="warn-dialogue-seconds">
+        <p className="text-[0.6875rem] text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-2 py-1.5 flex items-center gap-2" data-testid="warn-dialogue-seconds">
           <span className="flex-1">{tr("台詞約需 {0} 秒，這一幕只有 {1} 秒，可能講不完。", { 0: needSeconds, 1: haveSeconds })}</span>
           <button type="button" onClick={() => onUpdate({ plannedSeconds: needSeconds })} className="underline shrink-0">{tr("改成 {0} 秒", { 0: needSeconds })}</button>
         </p>
       ) : null}
-      <label className={`flex items-start gap-2 text-[11px] ${isLast ? "text-[#cbd5e1]" : "text-[#475569]"}`}>
+      <label className={`flex items-start gap-2 text-[0.6875rem] ${isLast ? "text-[#cbd5e1]" : "text-[#475569]"}`}>
         <input type="checkbox" checked={!!scene.endOnNext && !isLast} disabled={isLast}
           onChange={e => onUpdate({ endOnNext: e.target.checked })} className="mt-0.5 accent-indigo-500" data-testid="checkbox-end-on-next" />
-        <span>{tr("轉場：動作收在下一幕的畫面")}<br /><span className="text-[10px] text-[#94a3b8]">{tr("動畫會用下一幕的分鏡圖當最後一格，兩幕接起來比較順。下一幕要先有圖。")}</span></span>
+        <span>{tr("轉場：動作收在下一幕的畫面")}<br /><span className="text-[0.625rem] text-[#94a3b8]">{tr("動畫會用下一幕的分鏡圖當最後一格，兩幕接起來比較順。下一幕要先有圖。")}</span></span>
       </label>
       <div className="grid grid-cols-2 gap-2">
         {field(tr("景別"), "framing", tr("例：近景"))}
@@ -1331,15 +1331,15 @@ function StoryboardFields({ scene, onUpdate, onLockChange, isLast }: {
       {field(tr("聲音"), "sound", tr("例：雨聲、遠處車聲"))}
       {(scene.locks ?? []).length > 0 && (
         <div>
-          <label className="text-[10px] text-[#64748b] tracking-wide mb-1 block">{tr("固定外觀（鎖定錨點）")}</label>
-          <p className="text-[10px] text-[#94a3b8] mb-1.5">{tr("每一幕生圖都會一字不改地帶上這些描述，角色、道具與場景才不會每幕長得不一樣。改這裡會一起改所有用到它的幕。")}</p>
+          <label className="text-[0.625rem] text-[#64748b] tracking-wide mb-1 block">{tr("固定外觀（鎖定錨點）")}</label>
+          <p className="text-[0.625rem] text-[#94a3b8] mb-1.5">{tr("每一幕生圖都會一字不改地帶上這些描述，角色、道具與場景才不會每幕長得不一樣。改這裡會一起改所有用到它的幕。")}</p>
           <div className="space-y-1.5">
             {(scene.locks ?? []).map(l => (
               <div key={l.id} className="rounded-lg border border-[#e2e8f0] bg-[#f8fafc] p-2">
-                <span className="text-[10px] font-semibold text-indigo-600">{l.id}・{l.name}</span>
+                <span className="text-[0.625rem] font-semibold text-indigo-600">{l.id}・{l.name}</span>
                 <textarea value={l.lock} onChange={e => onLockChange(l.id, e.target.value.slice(0, 240))} rows={2}
                   aria-label={tr("{0} 的固定外觀", { 0: l.name })}
-                  className="mt-1 w-full text-[11px] leading-relaxed bg-white border border-[#e2e8f0] rounded-md px-2 py-1 resize-none" />
+                  className="mt-1 w-full text-[0.6875rem] leading-relaxed bg-white border border-[#e2e8f0] rounded-md px-2 py-1 resize-none" />
               </div>
             ))}
           </div>
@@ -1422,7 +1422,7 @@ function AIScriptDialog({
             placeholder={tr("例：{0}", { 0: genre === "懸疑" ? "失憶女記者調查三年前的命案，意外發現真兇是自己的未婚夫" : "霸道總裁愛上小助理，第一次在電梯相遇文件灑滿地" })}
             rows={4}
           />
-          <p className="text-[10px] text-[#94a3b8] mt-1.5">{tr("💬 越具體越好（角色、衝突、地點、結局想法都可以加進來）")}</p>
+          <p className="text-[0.625rem] text-[#94a3b8] mt-1.5">{tr("💬 越具體越好（角色、衝突、地點、結局想法都可以加進來）")}</p>
         </div>
 
         <div>
@@ -1435,19 +1435,19 @@ function AIScriptDialog({
         </div>
 
         {(characterAName || characterBName) && (
-          <div className="bg-[#f8fafc] rounded-lg p-2.5 text-[11px] text-[#64748b] space-y-0.5">
+          <div className="bg-[#f8fafc] rounded-lg p-2.5 text-[0.6875rem] text-[#64748b] space-y-0.5">
             {characterAName && <div>{tr("🎭 角色 A：")}<span className="text-indigo-600">{characterAName}</span></div>}
             {characterBName && <div>{tr("🎭 角色 B：")}<span className="text-[#d97706]">{characterBName}</span></div>}
           </div>
         )}
 
-        <div className="bg-[#ca8a04]/5 border border-[#ca8a04]/20 rounded-lg p-2.5 text-[11px] text-[#ca8a04]">
+        <div className="bg-[#ca8a04]/5 border border-[#ca8a04]/20 rounded-lg p-2.5 text-[0.6875rem] text-[#ca8a04]">
           {tr("⚠️ AI 會「覆蓋」當前所有幕的腳本內容（描述、台詞、分鏡欄位、秒數與動態提示詞）。已生成的圖片與影片會保留，但內容會換新。")}
         </div>
 
         <label className="flex items-start gap-2 rounded-lg border border-[#e2e8f0] p-2.5 cursor-pointer" data-testid="toggle-long-takes">
           <input type="checkbox" checked={longTakes} onChange={e => setLongTakes(e.target.checked)} className="mt-0.5" />
-          <span className="text-[11px] leading-relaxed text-[#475569]">
+          <span className="text-[0.6875rem] leading-relaxed text-[#475569]">
             <b className="text-[#0f172a]">{tr("長鏡頭模式")}</b>：{tr("每幕 12–30 秒、一幕裡切 2–4 個鏡頭，動作和角色比較連貫。建議幕數 2–4 幕。")}
           </span>
         </label>
@@ -1459,7 +1459,7 @@ function AIScriptDialog({
           </button>
           {directions.map((d, i) => (
             <button key={i} type="button" onClick={() => setPicked(picked === i ? null : i)}
-              className={`w-full text-left rounded-lg border p-2.5 text-[11px] leading-relaxed ${picked === i ? "border-indigo-500 bg-indigo-600/5" : "border-[#e2e8f0] bg-white"}`}
+              className={`w-full text-left rounded-lg border p-2.5 text-[0.6875rem] leading-relaxed ${picked === i ? "border-indigo-500 bg-indigo-600/5" : "border-[#e2e8f0] bg-white"}`}
               data-testid={`script-direction-${i}`}>
               <span className="font-semibold text-[#0f172a]">{picked === i ? "✓ " : ""}{d.title}</span>
               <span className="text-[#64748b]">｜{d.template}</span>
@@ -1489,10 +1489,10 @@ function PromptSnippetsPanel({
 
   return (
     <div className="border-t border-[#e2e8f0] pt-3">
-      <p className="text-[10px] text-[#64748b] uppercase tracking-wide mb-2 flex items-center gap-1">
+      <p className="text-[0.625rem] text-[#64748b] uppercase tracking-wide mb-2 flex items-center gap-1">
         <span>✨</span><span>{tr("提示詞素材庫")}</span>
       </p>
-      <p className="text-[10px] text-[#cbd5e1] mb-2 leading-snug">{tr("點擊任一標籤快速插入到場景描述末尾")}</p>
+      <p className="text-[0.625rem] text-[#cbd5e1] mb-2 leading-snug">{tr("點擊任一標籤快速插入到場景描述末尾")}</p>
       <div className="space-y-1.5">
         {PROMPT_SNIPPETS.map(cat => (
           <div key={cat.key} className="rounded-lg border border-[#e2e8f0] overflow-hidden bg-[#f8fafc]">
@@ -1501,10 +1501,10 @@ function PromptSnippetsPanel({
               className="w-full flex items-center justify-between px-2.5 py-1.5 hover:bg-[#f8fafc] transition-colors"
               style={{ borderLeft: `2px solid ${cat.color}` }}
             >
-              <span className="text-[11px] font-medium" style={{ color: cat.color }}>
+              <span className="text-[0.6875rem] font-medium" style={{ color: cat.color }}>
                 {cat.emoji} {cat.label}
               </span>
-              <span className="text-[10px] text-[#94a3b8]">{openCategory === cat.key ? "▾" : "▸"}</span>
+              <span className="text-[0.625rem] text-[#94a3b8]">{openCategory === cat.key ? "▾" : "▸"}</span>
             </button>
             {openCategory === cat.key && (
               <div className="p-2 flex flex-wrap gap-1">
@@ -1513,7 +1513,7 @@ function PromptSnippetsPanel({
                     key={s.label}
                     onClick={() => onInsert(s.text)}
                     title={s.text}
-                    className="text-[10px] px-2 py-0.5 rounded-full border bg-[#f8fafc] transition-all hover:scale-105"
+                    className="text-[0.625rem] px-2 py-0.5 rounded-full border bg-[#f8fafc] transition-all hover:scale-105"
                     style={{ borderColor: `${cat.color}30`, color: `${cat.color}` }}
                   >
                     + {s.label}
@@ -2297,7 +2297,7 @@ function EpisodeView({
         <div className="flex items-center gap-2 px-3 h-12 bg-white border-b border-[#e2e8f0] shrink-0">
           <button onClick={onBack} className="text-[#64748b] text-sm shrink-0 px-1" data-testid="mobile-back">←</button>
           <div className="flex-1 min-w-0">
-            <p className="text-[10px] text-[#94a3b8] truncate leading-tight">{project?.title}</p>
+            <p className="text-[0.625rem] text-[#94a3b8] truncate leading-tight">{project?.title}</p>
             <p className="text-sm font-medium text-[#0f172a] truncate leading-tight">{episode.title}</p>
           </div>
           <button
@@ -2328,19 +2328,19 @@ function EpisodeView({
             {[tr("劇本"), tr("分鏡圖"), tr("動畫"), tr("合成")].map((t, i) => {
               const st = flowState(i + 1);
               return (
-                <span key={t} className={`flex-1 text-center text-[11px] font-semibold py-1 rounded-full ${st === "active" ? "bg-indigo-600 text-white" : st === "done" ? "bg-[#d1fae5] text-[#047857]" : "bg-[#f1f5f9] text-[#94a3b8]"}`}>
+                <span key={t} className={`flex-1 text-center text-[0.6875rem] font-semibold py-1 rounded-full ${st === "active" ? "bg-indigo-600 text-white" : st === "done" ? "bg-[#d1fae5] text-[#047857]" : "bg-[#f1f5f9] text-[#94a3b8]"}`}>
                   {st === "done" ? "✓ " : `${i + 1} `}{t}
                 </span>
               );
             })}
           </div>
-          <p className="text-[11px] text-[#64748b] mt-1.5">{flowHint}</p>
+          <p className="text-[0.6875rem] text-[#64748b] mt-1.5">{flowHint}</p>
         </div>
 
         {/* Mobile Progress Bar */}
         <div className="bg-white border-b border-[#e2e8f0] px-4 py-2.5 space-y-2 shrink-0">
           <div>
-            <div className="flex items-center justify-between text-[11px] mb-1">
+            <div className="flex items-center justify-between text-[0.6875rem] mb-1">
               <span className="text-[#475569] font-medium">
                 {tr("🎨 圖片 {0}/{1}", { 0: imgDone, 1: totalScenes })}
                 {imgGen > 0 && <span className="ml-1.5 text-[#ca8a04] animate-pulse">{tr("● {0} 生成中", { 0: imgGen })}</span>}
@@ -2357,7 +2357,7 @@ function EpisodeView({
           </div>
           {vidTotal > 0 && (
             <div>
-              <div className="flex items-center justify-between text-[11px] mb-1">
+              <div className="flex items-center justify-between text-[0.6875rem] mb-1">
                 <span className="text-[#475569] font-medium">
                   {tr("🎬 影片 {0}/{1}", { 0: vidDone, 1: vidTotal })}
                   {vidGen > 0 && <span className="ml-1.5 text-[#0ea5e9] animate-pulse">{tr("● {0} 渲染中", { 0: vidGen })}</span>}
@@ -2373,7 +2373,7 @@ function EpisodeView({
             </div>
           )}
           {isCompiling && (
-            <div className="flex items-center gap-2 text-[11px] text-[#7c3aed]">
+            <div className="flex items-center gap-2 text-[0.6875rem] text-[#7c3aed]">
               <Spinner color="#7c3aed" />
               <span className="animate-pulse">{tr("影片合併中…")}</span>
             </div>
@@ -2438,32 +2438,32 @@ function EpisodeView({
                     </div>
                     {/* status pill */}
                     <div
-                      className="absolute top-2 right-2 text-[10px] px-2 py-0.5 rounded-full font-medium text-white"
+                      className="absolute top-2 right-2 text-[0.625rem] px-2 py-0.5 rounded-full font-medium text-white"
                       style={{ background: statusColor }}
                     >
                       {statusLabel}
                     </div>
                     {/* video badge */}
                     {vidUrl && (
-                      <div className="absolute bottom-12 right-2 bg-[#a855f7]/90 text-white text-[10px] px-2 py-0.5 rounded-full">
+                      <div className="absolute bottom-12 right-2 bg-[#a855f7]/90 text-white text-[0.625rem] px-2 py-0.5 rounded-full">
                         {tr("▶ 影片")}
                       </div>
                     )}
                     {/* chain badge */}
                     {chainEffective[idx] && idx > 0 && (
-                      <div className="absolute bottom-12 left-2 bg-[#10b981] text-white text-[10px] px-2 py-0.5 rounded-full font-medium">
+                      <div className="absolute bottom-12 left-2 bg-[#10b981] text-white text-[0.625rem] px-2 py-0.5 rounded-full font-medium">
                         {tr("🔗 銜接 #{0}", { 0: idx })}
                       </div>
                     )}
                     {/* dark overlay for text */}
                     <div className="absolute bottom-0 left-0 right-0 bg-gradient-to-t from-black/75 to-transparent p-3 pointer-events-none">
                       <p className="text-white text-sm font-semibold truncate">{scene.title}</p>
-                      <p className="text-white/70 text-[11px] line-clamp-2">{scene.description || tr("（尚未填寫描述）")}</p>
+                      <p className="text-white/70 text-[0.6875rem] line-clamp-2">{scene.description || tr("（尚未填寫描述）")}</p>
                     </div>
                   </div>
 
                   {/* Hint text */}
-                  <p className="text-center text-[10px] text-[#94a3b8] mt-2">
+                  <p className="text-center text-[0.625rem] text-[#94a3b8] mt-2">
                     {tr("輕點編輯 · 長按開啟操作")}
                   </p>
                 </div>
@@ -2480,9 +2480,9 @@ function EpisodeView({
                 >
                   <span className="text-5xl mb-2">＋</span>
                   <span className="text-sm font-medium">{tr("新增幕")}</span>
-                  <span className="text-[10px] mt-1">{tr("最多 12 幕")}</span>
+                  <span className="text-[0.625rem] mt-1">{tr("最多 12 幕")}</span>
                 </button>
-                <p className="text-center text-[10px] text-[#94a3b8] mt-2">{tr("滑動瀏覽分鏡")}</p>
+                <p className="text-center text-[0.625rem] text-[#94a3b8] mt-2">{tr("滑動瀏覽分鏡")}</p>
               </div>
             )}
           </div>
@@ -2490,7 +2490,7 @@ function EpisodeView({
 
         {/* Mobile Bottom Action Bar */}
         <div className="bg-white border-t border-[#e2e8f0] pl-3 pr-[76px] py-2 shrink-0 flex items-center gap-2">
-          <div className="text-[10px] text-[#94a3b8] flex-1 leading-tight">
+          <div className="text-[0.625rem] text-[#94a3b8] flex-1 leading-tight">
             {tr("積分")}<span className="font-semibold text-[#334155]">{user?.credits ?? 0}</span>
             <br />
             {tr("待生成 {0} 幕", { 0: pendingCount })}
@@ -2557,7 +2557,7 @@ function EpisodeView({
 
         {/* Tiny status strip */}
         {anyBusy && (
-          <div className="bg-[#fef3c7] border-t border-[#fde68a] px-3 py-1 text-[10px] text-[#92400e] text-center shrink-0 animate-pulse">
+          <div className="bg-[#fef3c7] border-t border-[#fde68a] px-3 py-1 text-[0.625rem] text-[#92400e] text-center shrink-0 animate-pulse">
             {tr("⟳ 背景處理中，可繼續滑動瀏覽")}
           </div>
         )}
@@ -2806,7 +2806,7 @@ function EpisodeView({
           ) : null;
         })()}
 
-          {flowImg === 0 && <span className="text-[11px] text-[#94a3b8]">{tr("先完成分鏡圖")}</span>}
+          {flowImg === 0 && <span className="text-[0.6875rem] text-[#94a3b8]">{tr("先完成分鏡圖")}</span>}
         </FlowStep>
         <FlowStep n={4} title={tr("合成")} meta={flowCompiled ? tr("已完成") : tr("剪接＋字幕")} state={flowState(4)}>
         {/* Compile (stitch + subtitles) */}
@@ -2828,7 +2828,7 @@ function EpisodeView({
                 title={tr("相鄰幕之間的轉場淡入淡出時間（影像 + 音訊），0=硬切")}
                 data-testid="group-crossfade-slider"
               >
-                <span className="text-[11px] text-[#047857] font-medium select-none whitespace-nowrap">
+                <span className="text-[0.6875rem] text-[#047857] font-medium select-none whitespace-nowrap">
                   {tr("轉場")}
                 </span>
                 <Slider
@@ -2845,7 +2845,7 @@ function EpisodeView({
                   data-testid="slider-crossfade-ms"
                 />
                 <span
-                  className="text-[11px] text-[#047857] font-semibold tabular-nums select-none whitespace-nowrap min-w-[3.5rem] text-right"
+                  className="text-[0.6875rem] text-[#047857] font-semibold tabular-nums select-none whitespace-nowrap min-w-[3.5rem] text-right"
                   data-testid="text-crossfade-value"
                 >
                   {compileCrossfadeMs === 0 ? tr("硬切") : `${compileCrossfadeMs}ms`}
@@ -2872,7 +2872,7 @@ function EpisodeView({
           );
         })()}
 
-          {flowVid < flowTotal || flowTotal === 0 ? <span className="text-[11px] text-[#94a3b8]">{tr("全部動畫完成後開放")}</span> : null}
+          {flowVid < flowTotal || flowTotal === 0 ? <span className="text-[0.6875rem] text-[#94a3b8]">{tr("全部動畫完成後開放")}</span> : null}
         </FlowStep>
         <span className="self-center text-xs text-[#64748b] pl-1" data-testid="episode-flow-hint">{flowHint}</span>
         {autoRun === "review" ? (
@@ -2971,7 +2971,7 @@ function EpisodeView({
                 ].map(({ color, label }) => (
                   <div key={label} className="flex items-center gap-1.5">
                     <div className="w-2.5 h-2.5 rounded-full" style={{ background: color }} />
-                    <span className="text-[10px] text-[#94a3b8]">{label}</span>
+                    <span className="text-[0.625rem] text-[#94a3b8]">{label}</span>
                   </div>
                 ))}
               </div>
@@ -2998,11 +2998,11 @@ function EpisodeView({
                           ) : <span className="text-3xl">🎬</span>}
                         </div>
                       )}
-                      <div className="absolute top-1.5 left-1.5 bg-[#0f172a]/85 text-white text-[10px] px-1.5 py-0.5 rounded-full">{scene.sceneNumber}</div>
-                      {ss?.videoStatus === "completed" && <div className="absolute top-1.5 right-1.5 bg-[#a855f7]/80 text-white text-[10px] px-1.5 py-0.5 rounded-full">▶</div>}
+                      <div className="absolute top-1.5 left-1.5 bg-[#0f172a]/85 text-white text-[0.625rem] px-1.5 py-0.5 rounded-full">{scene.sceneNumber}</div>
+                      {ss?.videoStatus === "completed" && <div className="absolute top-1.5 right-1.5 bg-[#a855f7]/80 text-white text-[0.625rem] px-1.5 py-0.5 rounded-full">▶</div>}
                       {chainEffective[idx] && idx > 0 && (
                         <div
-                          className="absolute bottom-1.5 left-1.5 bg-[#10b981] text-white text-[10px] px-1.5 py-0.5 rounded-full font-medium shadow"
+                          className="absolute bottom-1.5 left-1.5 bg-[#10b981] text-white text-[0.625rem] px-1.5 py-0.5 rounded-full font-medium shadow"
                           title={tr("銜接第 {0} 幕的尾幀", { 0: idx })}
                         >
                           {tr("🔗 銜接 #{0}", { 0: idx })}
@@ -3010,7 +3010,7 @@ function EpisodeView({
                       )}
                     </div>
                     <div className="p-2 bg-[#ffffff]">
-                      <p className="text-[10px] text-[#64748b] truncate">{scene.title}</p>
+                      <p className="text-[0.625rem] text-[#64748b] truncate">{scene.title}</p>
                     </div>
                   </div>
                 );
@@ -3047,7 +3047,7 @@ function EpisodeView({
 
               {/* Scene title */}
               <div>
-                <label className="text-[10px] text-[#64748b] uppercase tracking-wide mb-1.5 block">{tr("幕名稱")}</label>
+                <label className="text-[0.625rem] text-[#64748b] uppercase tracking-wide mb-1.5 block">{tr("幕名稱")}</label>
                 <DarkInput
                   value={selectedScene.title}
                   onChange={v => updateScene(selectedIdx!, { title: v })}
@@ -3057,7 +3057,7 @@ function EpisodeView({
 
               {/* Description */}
               <div>
-                <label className="text-[10px] text-[#64748b] uppercase tracking-wide mb-1.5 block">{tr("場景描述")}</label>
+                <label className="text-[0.625rem] text-[#64748b] uppercase tracking-wide mb-1.5 block">{tr("場景描述")}</label>
                 <DarkTextarea
                   value={selectedScene.description}
                   onChange={v => updateScene(selectedIdx!, { description: v })}
@@ -3080,7 +3080,7 @@ function EpisodeView({
 
               {/* Dialogue */}
               <div>
-                <label className="text-[10px] text-[#64748b] uppercase tracking-wide mb-1.5 block">{tr("台詞（選填）")}</label>
+                <label className="text-[0.625rem] text-[#64748b] uppercase tracking-wide mb-1.5 block">{tr("台詞（選填）")}</label>
                 <DarkInput
                   value={selectedScene.dialogue || ""}
                   onChange={v => updateScene(selectedIdx!, { dialogue: v })}
@@ -3090,7 +3090,7 @@ function EpisodeView({
 
               {/* Camera movement */}
               <div>
-                <label className="text-[10px] text-[#64748b] uppercase tracking-wide mb-1.5 block">{tr("攝影機運鏡")}</label>
+                <label className="text-[0.625rem] text-[#64748b] uppercase tracking-wide mb-1.5 block">{tr("攝影機運鏡")}</label>
                 <DarkSelect
                   value={selectedScene.cameraMovement || "none"}
                   onChange={v => updateScene(selectedIdx!, { cameraMovement: v === "none" ? "" : v })}
@@ -3101,7 +3101,7 @@ function EpisodeView({
               {/* Character toggles */}
               {((project?.characterAUrls ?? []).length > 0 || (project?.characterBUrls ?? []).length > 0) && (
                 <div>
-                  <label className="text-[10px] text-[#64748b] uppercase tracking-wide mb-1.5 block">{tr("角色出場")}</label>
+                  <label className="text-[0.625rem] text-[#64748b] uppercase tracking-wide mb-1.5 block">{tr("角色出場")}</label>
                   <div className="flex gap-2">
                     {(project?.characterAUrls ?? []).length > 0 && (
                       <button onClick={() => updateScene(selectedIdx!, { useCharA: !selectedScene.useCharA })}
@@ -3134,11 +3134,11 @@ function EpisodeView({
               {/* AI Video Prompt */}
               <div>
                 <div className="flex items-center justify-between mb-1.5">
-                  <label className="text-[10px] text-[#64748b] uppercase tracking-wide">{tr("視頻提示詞（影片生成用）")}</label>
+                  <label className="text-[0.625rem] text-[#64748b] uppercase tracking-wide">{tr("視頻提示詞（影片生成用）")}</label>
                   <button
                     onClick={() => generateVideoPromptMutation.mutate(selectedIdx!)}
                     disabled={generateVideoPromptMutation.isPending || !selectedScene.description.trim()}
-                    className="text-[10px] text-[#7c3aed] hover:text-[#6d28d9] disabled:text-[#cbd5e1] flex items-center gap-1"
+                    className="text-[0.625rem] text-[#7c3aed] hover:text-[#6d28d9] disabled:text-[#cbd5e1] flex items-center gap-1"
                     data-testid="button-ai-video-prompt"
                   >
                     {generateVideoPromptMutation.isPending ? tr("AI 撰寫中…") : tr("✨ AI 寫提示詞")}
@@ -3152,7 +3152,7 @@ function EpisodeView({
                   rows={3}
                 />
                 <div className="mt-2">
-                  <label className="text-[10px] text-[#64748b] tracking-wide block mb-1">
+                  <label className="text-[0.625rem] text-[#64748b] tracking-wide block mb-1">
                     {tr("這一幕動畫：")}<span className="text-indigo-600 font-bold">{tr("{0} 秒", { 0: dramaSceneSeconds(selectedScene) })}</span>
                     <span className="ml-1 text-[#94a3b8]">{tr("（720P {0} 積分）", { 0: dramaVideoCost(dramaSceneSeconds(selectedScene), "720p") })}</span>
                   </label>
@@ -3214,9 +3214,9 @@ function EpisodeView({
                     <div>
                       <p className="text-xs font-semibold text-[#0f172a]">
                         {tr("🔗 銜接上一幕")}
-                        {effective && <span className="ml-1 text-[10px] text-[#047857]">{tr("·啟用中")}</span>}
+                        {effective && <span className="ml-1 text-[0.625rem] text-[#047857]">{tr("·啟用中")}</span>}
                       </p>
-                      <p className="text-[10px] text-[#64748b] mt-0.5">
+                      <p className="text-[0.625rem] text-[#64748b] mt-0.5">
                         {tr("指定一張參考圖，讓本幕構圖自然延續")}
                       </p>
                     </div>
@@ -3230,7 +3230,7 @@ function EpisodeView({
                         <button
                           key={o.v}
                           onClick={() => updateScene(selectedIdx!, { chainModeOverride: o.v })}
-                          className={`flex-1 text-[10px] py-1 rounded-md transition-all ${
+                          className={`flex-1 text-[0.625rem] py-1 rounded-md transition-all ${
                             ov === o.v
                               ? "bg-[#10b981] text-white font-medium"
                               : "text-[#64748b] hover:text-[#334155]"
@@ -3245,7 +3245,7 @@ function EpisodeView({
                     {effective && (
                       <>
                         <div className="space-y-1">
-                          <label className="text-[10px] text-[#64748b] uppercase tracking-wide">
+                          <label className="text-[0.625rem] text-[#64748b] uppercase tracking-wide">
                             {tr("銜接來源")}
                           </label>
                           <select
@@ -3254,7 +3254,7 @@ function EpisodeView({
                               chainRefSource: e.target.value as DramaScene["chainRefSource"],
                             })}
                             data-testid="select-chain-ref-source"
-                            className="w-full bg-white border border-[#cbd5e1] rounded-lg px-2 py-1 text-[11px] text-[#0f172a] focus:outline-none focus:border-[#10b981]"
+                            className="w-full bg-white border border-[#cbd5e1] rounded-lg px-2 py-1 text-[0.6875rem] text-[#0f172a] focus:outline-none focus:border-[#10b981]"
                           >
                             <option value="auto">{tr("自動（尾幀 → 主圖）")}</option>
                             <option value="prevLast">{tr("上一幕尾幀")}</option>
@@ -3287,7 +3287,7 @@ function EpisodeView({
                               ));
                               toast({ title: tr("✅ 已套用至 {0} 幕，記得按「💾 儲存」", { 0: targetCount }) });
                             }}
-                            className="w-full mt-1 text-[10px] py-1 rounded-md border border-[#10b981]/40 text-[#047857] bg-[#10b981]/5 hover:bg-[#10b981]/10 transition-colors"
+                            className="w-full mt-1 text-[0.625rem] py-1 rounded-md border border-[#10b981]/40 text-[#047857] bg-[#10b981]/5 hover:bg-[#10b981]/10 transition-colors"
                             data-testid="button-apply-chain-to-all"
                             title={tr("把目前這幕的銜接來源與模式套用到其他每一幕")}
                           >
@@ -3312,13 +3312,13 @@ function EpisodeView({
                               alt={tr("銜接參考")}
                               className="w-12 h-20 object-cover rounded border border-[#10b981]/40 shrink-0"
                             />
-                            <p className="text-[10px] text-[#475569]">
+                            <p className="text-[0.625rem] text-[#475569]">
                               {resolvedLabel}<br />
                               <span className="text-[#94a3b8]">{tr("（重生本幕後構圖會接續）")}</span>
                             </p>
                           </div>
                         ) : (
-                          <p className="text-[10px] text-[#ca8a04]">
+                          <p className="text-[0.625rem] text-[#ca8a04]">
                             {tr("⚠ 沒有可用的銜接參考圖，請上傳自訂圖或等上一幕生成完成")}
                           </p>
                         )}
@@ -3333,7 +3333,7 @@ function EpisodeView({
                 <div className="flex items-center justify-between">
                   <div>
                     <p className="text-xs font-semibold text-[#0f172a]">{tr("🎞 首尾關鍵幀模式")}</p>
-                    <p className="text-[10px] text-[#64748b] mt-0.5">{tr("先生兩張關鍵幀，影片更平順")}</p>
+                    <p className="text-[0.625rem] text-[#64748b] mt-0.5">{tr("先生兩張關鍵幀，影片更平順")}</p>
                   </div>
                   <button
                     onClick={() => updateScene(selectedIdx!, { useFirstLastFrame: !selectedScene.useFirstLastFrame })}
@@ -3355,11 +3355,11 @@ function EpisodeView({
                         {url ? (
                           <img src={url} alt={which} className="w-full h-full object-cover" />
                         ) : status === "generating" ? (
-                          <><Spinner color="#ca8a04" /><span className="text-[10px] text-[#ca8a04] mt-1">{tr("生成中")}</span></>
+                          <><Spinner color="#ca8a04" /><span className="text-[0.625rem] text-[#ca8a04] mt-1">{tr("生成中")}</span></>
                         ) : status === "failed" ? (
-                          <span className="text-[10px] text-[#ef4444]">{tr("失敗")}</span>
+                          <span className="text-[0.625rem] text-[#ef4444]">{tr("失敗")}</span>
                         ) : (
-                          <span className="text-[10px] text-[#94a3b8]">{which === "first" ? tr("首幀") : tr("尾幀")}</span>
+                          <span className="text-[0.625rem] text-[#94a3b8]">{which === "first" ? tr("首幀") : tr("尾幀")}</span>
                         )}
                       </div>
                     );
@@ -3389,7 +3389,7 @@ function EpisodeView({
 
               {/* Actions */}
               <div className="space-y-2">
-                <p className="text-[10px] text-[#64748b] uppercase tracking-wide">{tr("動作")}</p>
+                <p className="text-[0.625rem] text-[#64748b] uppercase tracking-wide">{tr("動作")}</p>
 
                 {selectedServerScene?.imageStatus === "completed" && (
                   <DarkButton variant="secondary" className="w-full justify-center"
@@ -3463,15 +3463,15 @@ function EpisodeView({
 
               {/* Port info (like ComicFlow inspector) */}
               <div className="border-t border-[#e2e8f0] pt-3">
-                <p className="text-[10px] text-[#cbd5e1] uppercase tracking-wide mb-2">{tr("連接埠")}</p>
+                <p className="text-[0.625rem] text-[#cbd5e1] uppercase tracking-wide mb-2">{tr("連接埠")}</p>
                 <div className="flex items-center justify-between">
-                  <span className="text-[10px] text-[#94a3b8] font-mono border border-[#e2e8f0] rounded px-2 py-0.5">◎ text_in</span>
-                  <span className="text-[10px] text-indigo-500 font-mono border border-indigo-500/20 rounded px-2 py-0.5">image_out ◉</span>
+                  <span className="text-[0.625rem] text-[#94a3b8] font-mono border border-[#e2e8f0] rounded px-2 py-0.5">◎ text_in</span>
+                  <span className="text-[0.625rem] text-indigo-500 font-mono border border-indigo-500/20 rounded px-2 py-0.5">image_out ◉</span>
                 </div>
                 {selectedServerScene?.imageStatus === "completed" && (
                   <div className="flex items-center justify-between mt-1">
-                    <span className="text-[10px] text-[#94a3b8] font-mono border border-[#e2e8f0] rounded px-2 py-0.5">◎ image_in</span>
-                    <span className="text-[10px] text-[#a855f7] font-mono border border-[#a855f7]/20 rounded px-2 py-0.5">video_out ◉</span>
+                    <span className="text-[0.625rem] text-[#94a3b8] font-mono border border-[#e2e8f0] rounded px-2 py-0.5">◎ image_in</span>
+                    <span className="text-[0.625rem] text-[#a855f7] font-mono border border-[#a855f7]/20 rounded px-2 py-0.5">video_out ◉</span>
                   </div>
                 )}
               </div>
@@ -3490,9 +3490,9 @@ function EpisodeView({
 
       {/* Status bar */}
       <div className="flex items-center justify-between px-4 h-7 bg-[#f1f5f9] border-t border-[#e2e8f0] shrink-0">
-        <span className="text-[10px] text-[#cbd5e1]">{tr("節點")} {localScenes.length} {tr("個 ／ 完成")} {serverScenes.filter(s => s.imageStatus === "completed").length} {tr("幕")}</span>
-        <span className="text-[10px] text-[#cbd5e1]">{tr("積分 {0} ／ 待生成 {1} 幕", { 0: user?.credits ?? 0, 1: pendingCount })}</span>
-        <span className={`text-[10px] ${episode.status === "generating" ? "text-[#ca8a04]" : "text-[#cbd5e1]"}`}>
+        <span className="text-[0.625rem] text-[#cbd5e1]">{tr("節點")} {localScenes.length} {tr("個 ／ 完成")} {serverScenes.filter(s => s.imageStatus === "completed").length} {tr("幕")}</span>
+        <span className="text-[0.625rem] text-[#cbd5e1]">{tr("積分 {0} ／ 待生成 {1} 幕", { 0: user?.credits ?? 0, 1: pendingCount })}</span>
+        <span className={`text-[0.625rem] ${episode.status === "generating" ? "text-[#ca8a04]" : "text-[#cbd5e1]"}`}>
           {episode.status === "generating" ? tr("⟳ 執行中...") : tr("● 就緒")}
         </span>
       </div>
@@ -3550,7 +3550,7 @@ function EpisodeView({
                 })}
               </div>
               {animResolution === "draft" && (
-                <p className="text-[11px] text-[#64748b] mt-2 leading-relaxed">
+                <p className="text-[0.6875rem] text-[#64748b] mt-2 leading-relaxed">
                   {tr("Kling 4.5 長鏡頭，最長 {0} 秒、480p、沒有環境音（台詞配音照樣會疊上）。滿意後可以按「轉 1080p」，每秒 {1} 積分。", { 0: DRAMA_SECONDS.draftMax, 1: dramaFinishCost(1) })}
                 </p>
               )}
@@ -3602,10 +3602,10 @@ function EpisodeView({
                 {episodeAssets.map(a => (
                   <div key={a.id} className="rounded-lg border border-[#e2e8f0] bg-[#f8fafc] p-2">
                     <div className="flex items-center justify-between gap-2">
-                      <span className="text-[11px] font-semibold text-indigo-600">{a.id}・{a.name}</span>
+                      <span className="text-[0.6875rem] font-semibold text-indigo-600">{a.id}・{a.name}</span>
                       {a.id.startsWith("S") && (
                         <select value={a.voice ? upgradeVoice(a.voice, a.lock) : ""} onChange={e => updateVoice(a.id, e.target.value)} aria-label={tr("{0} 的配音聲線", { 0: a.name })}
-                          className="text-[11px] border border-[#e2e8f0] rounded-md px-1.5 py-0.5 bg-white" data-testid={`select-voice-${a.id}`}>
+                          className="text-[0.6875rem] border border-[#e2e8f0] rounded-md px-1.5 py-0.5 bg-white" data-testid={`select-voice-${a.id}`}>
                           <option value="">{tr("配音：自動")}</option>
                           {PICKABLE_VOICES.map(v => <option key={v.id} value={v.id}>{tr("配音：{0}", { 0: tr(v.label) })}</option>)}
                         </select>
@@ -3613,17 +3613,17 @@ function EpisodeView({
                     </div>
                     <textarea value={a.lock} onChange={e => updateLock(a.id, e.target.value.slice(0, 240))} rows={2}
                       aria-label={tr("{0} 的固定外觀", { 0: a.name })}
-                      className="mt-1 w-full text-[11px] leading-relaxed bg-white border border-[#e2e8f0] rounded-md px-2 py-1 resize-none" />
+                      className="mt-1 w-full text-[0.6875rem] leading-relaxed bg-white border border-[#e2e8f0] rounded-md px-2 py-1 resize-none" />
                   </div>
                 ))}
               </div>
-              <p className="text-[10px] text-[#94a3b8] mt-1.5">{tr("改完記得按儲存。已經生成的圖不會自動改變，要重新生成那一幕。")}</p>
+              <p className="text-[0.625rem] text-[#94a3b8] mt-1.5">{tr("改完記得按儲存。已經生成的圖不會自動改變，要重新生成那一幕。")}</p>
             </div>
           )}
           <div className="space-y-1">
             <p className="text-xs font-semibold text-[#0f172a]">{tr("分鏡總表")}</p>
             {localScenes.map((sc, i) => (
-              <p key={sc.id} className="text-[11px] text-[#475569] leading-relaxed">
+              <p key={sc.id} className="text-[0.6875rem] text-[#475569] leading-relaxed">
                 <b>{i + 1}</b>｜{tr("{0} 秒", { 0: dramaSceneSeconds(sc) })}｜{[sc.framing, sc.angle].filter(Boolean).join("・") || "—"}｜{sc.title}{sc.purpose ? `｜${sc.purpose}` : ""}
               </p>
             ))}
@@ -3727,7 +3727,7 @@ function EpisodeView({
                       <span className="bg-[#0f172a] text-white text-xs px-2 py-0.5 rounded-full">{scene.sceneNumber}</span>
                       <span className="truncate">{scene.title}</span>
                     </DrawerTitle>
-                    <p className="text-[11px] text-[#94a3b8] text-left line-clamp-2">{scene.description || tr("（尚未填寫描述）")}</p>
+                    <p className="text-[0.6875rem] text-[#94a3b8] text-left line-clamp-2">{scene.description || tr("（尚未填寫描述）")}</p>
                   </DrawerHeader>
                   <div className="px-4 pb-2 space-y-2">
                     <button
@@ -3841,20 +3841,20 @@ function EpisodeView({
                     </div>
                   )}
                   <div>
-                    <label className="text-[10px] text-[#64748b] uppercase tracking-wide mb-1.5 block">{tr("幕名稱")}</label>
+                    <label className="text-[0.625rem] text-[#64748b] uppercase tracking-wide mb-1.5 block">{tr("幕名稱")}</label>
                     <DarkInput value={selectedScene.title} onChange={v => updateScene(selectedIdx!, { title: v })} placeholder={tr("幕名稱")} />
                   </div>
                   <div>
-                    <label className="text-[10px] text-[#64748b] uppercase tracking-wide mb-1.5 block">{tr("場景描述")}</label>
+                    <label className="text-[0.625rem] text-[#64748b] uppercase tracking-wide mb-1.5 block">{tr("場景描述")}</label>
                     <DarkTextarea value={selectedScene.description} onChange={v => updateScene(selectedIdx!, { description: v })} placeholder={tr("描述場景內容...")} rows={4} enhance="image" />
                   </div>
                   <StoryboardFields scene={selectedScene} isLast={selectedIdx === localScenes.length - 1} onUpdate={patch => updateScene(selectedIdx!, patch)} onLockChange={updateLock} />
                   <div>
-                    <label className="text-[10px] text-[#64748b] uppercase tracking-wide mb-1.5 block">{tr("台詞（選填）")}</label>
+                    <label className="text-[0.625rem] text-[#64748b] uppercase tracking-wide mb-1.5 block">{tr("台詞（選填）")}</label>
                     <DarkInput value={selectedScene.dialogue || ""} onChange={v => updateScene(selectedIdx!, { dialogue: v })} placeholder={tr("人物台詞")} />
                   </div>
                   <div>
-                    <label className="text-[10px] text-[#64748b] uppercase tracking-wide mb-1.5 block">{tr("攝影機運鏡")}</label>
+                    <label className="text-[0.625rem] text-[#64748b] uppercase tracking-wide mb-1.5 block">{tr("攝影機運鏡")}</label>
                     <DarkSelect
                       value={selectedScene.cameraMovement || "none"}
                       onChange={v => updateScene(selectedIdx!, { cameraMovement: v === "none" ? "" : v })}
@@ -3863,7 +3863,7 @@ function EpisodeView({
                   </div>
                   {((project?.characterAUrls ?? []).length > 0 || (project?.characterBUrls ?? []).length > 0) && (
                     <div>
-                      <label className="text-[10px] text-[#64748b] uppercase tracking-wide mb-1.5 block">{tr("角色出場")}</label>
+                      <label className="text-[0.625rem] text-[#64748b] uppercase tracking-wide mb-1.5 block">{tr("角色出場")}</label>
                       <div className="flex gap-2">
                         {(project?.characterAUrls ?? []).length > 0 && (
                           <button onClick={() => updateScene(selectedIdx!, { useCharA: !selectedScene.useCharA })}
@@ -3881,7 +3881,7 @@ function EpisodeView({
                     </div>
                   )}
                   <div className="border-t border-[#e2e8f0] pt-3 space-y-2">
-                    <p className="text-[10px] text-[#64748b] uppercase tracking-wide">{tr("動作")}</p>
+                    <p className="text-[0.625rem] text-[#64748b] uppercase tracking-wide">{tr("動作")}</p>
                     <button
                       onClick={() => { setMobileInspectorOpen(false); setActionSheetIdx(selectedIdx); }}
                       className="w-full py-2.5 rounded-xl bg-[#f1f5f9] text-[#0f172a] text-sm font-medium"

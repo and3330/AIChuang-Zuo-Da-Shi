@@ -88,7 +88,7 @@ function SubscriptionPlans() {
             {renews && <span className="block text-xs text-slate-500 mt-0.5">{current.cancelAtPeriodEnd ? tr("已取消，{0} 到期後停止", { 0: renews }) : current.status === "past_due" ? tr("扣款失敗，請到 Stripe 更新付款方式") : tr("下次扣款：{0}", { 0: renews })}</span>}
           </p>
           <button onClick={() => setCancel(!current.cancelAtPeriodEnd)} disabled={!!busy}
-            className="h-10 px-4 rounded-full border border-slate-300 text-sm text-slate-700 disabled:opacity-50" data-testid="button-subscription-toggle">
+            className="min-h-10 px-4 rounded-full border border-slate-300 text-sm text-slate-700 disabled:opacity-50" data-testid="button-subscription-toggle">
             {current.cancelAtPeriodEnd ? tr("恢復月費") : tr("取消月費")}
           </button>
         </div>
@@ -98,7 +98,7 @@ function SubscriptionPlans() {
           const mine = current?.plan === p.id;
           return (
             <div key={p.id} className={`relative rounded-3xl border-2 p-5 flex flex-col ${p.id === POPULAR_PLAN ? "border-indigo-400 bg-brand-soft" : "border-slate-200"}`} data-testid={`plan-${p.id}`}>
-              {p.id === POPULAR_PLAN && <span className="absolute -top-3 left-5 px-3 py-1 rounded-full bg-fuchsia-500 text-white text-[11px] font-bold">{tr("最多人選")}</span>}
+              {p.id === POPULAR_PLAN && <span className="absolute -top-3 left-5 px-3 py-1 rounded-full bg-fuchsia-500 text-white text-[0.6875rem] font-bold">{tr("最多人選")}</span>}
               <p className="text-xs font-semibold text-indigo-600">{tr(p.name)}</p>
               <p className="mt-1 text-3xl font-bold text-slate-900">NT${p.twd.toLocaleString()}<span className="text-sm font-normal text-slate-500">{tr("／月")}</span></p>
               <ul className="mt-3 space-y-1.5 text-sm text-slate-600 flex-1">
@@ -114,7 +114,7 @@ function SubscriptionPlans() {
           );
         })}
       </div>
-      <p className="text-[11px] text-slate-500 mt-3">{tr("月費用信用卡經 Stripe 每月扣款。要換方案，請先取消，到期後再訂新的。")}</p>
+      <p className="text-[0.6875rem] text-slate-500 mt-3">{tr("月費用信用卡經 Stripe 每月扣款。要換方案，請先取消，到期後再訂新的。")}</p>
     </section>
   );
 }
@@ -247,7 +247,7 @@ export default function StorePage() {
             <div>
               <p className="flex items-center gap-2 text-sm text-indigo-200">
                 {tr("會員商城")}
-                <span className={`px-2 py-0.5 rounded-full text-[11px] font-semibold ${user.isGold ? "bg-amber-400 text-amber-950" : "bg-white/15 text-white"}`} data-testid="store-badge">
+                <span className={`px-2 py-0.5 rounded-full text-[0.6875rem] font-semibold ${user.isGold ? "bg-amber-400 text-amber-950" : "bg-white/15 text-white"}`} data-testid="store-badge">
                   {user.isGold ? tr("黃金會員") : tr("一般帳號")}
                 </span>
               </p>
@@ -297,7 +297,7 @@ export default function StorePage() {
                 </div>
               )}
               <div className="relative bg-brand-soft border-2 border-indigo-400 rounded-3xl p-5 flex flex-col shadow-glow" data-testid="card-membership">
-                <span className="absolute -top-3 left-5 px-3 py-1 rounded-full bg-fuchsia-500 text-white text-[11px] font-bold">{tr("最划算")}</span>
+                <span className="absolute -top-3 left-5 px-3 py-1 rounded-full bg-fuchsia-500 text-white text-[0.6875rem] font-bold">{tr("最划算")}</span>
                 <p className="text-xs font-semibold text-indigo-600"><i className="fas fa-crown mr-1" />{tr("正式會員")}</p>
                 <p className="mt-1 text-3xl font-bold text-slate-900">US${MEMBERSHIP.priceUsd}</p>
                 <ul className="mt-3 space-y-1.5 text-sm text-slate-600 flex-1">
@@ -312,7 +312,7 @@ export default function StorePage() {
                 </button>
               </div>
             </div>
-            <p className="text-[11px] text-slate-500 mt-3">{tr("註冊並完成信箱驗證已送你 {0} 積分。", { 0: SIGNUP_CREDITS })}{pay.cardNote}</p>
+            <p className="text-[0.6875rem] text-slate-500 mt-3">{tr("註冊並完成信箱驗證已送你 {0} 積分。", { 0: SIGNUP_CREDITS })}{pay.cardNote}</p>
           </section>
         )}
 
@@ -333,22 +333,22 @@ export default function StorePage() {
                 <button key={p.twd} disabled={!isMember} onClick={() => { setAmount(p.twd); setCustomAmount(""); }}
                   className={`relative rounded-2xl border-2 px-2 py-3 text-center transition-colors ${selected ? "border-indigo-500 bg-indigo-50" : "border-slate-200 hover:border-indigo-300"} disabled:cursor-not-allowed disabled:hover:border-slate-200`}
                   data-testid={`pack-${p.twd}`}>
-                  {p.twd === POPULAR_PACK && <span className="absolute -top-2.5 left-1/2 -translate-x-1/2 px-2 py-0.5 rounded-full bg-fuchsia-500 text-white text-[10px] font-bold whitespace-nowrap">{tr("最多人選")}</span>}
+                  {p.twd === POPULAR_PACK && <span className="absolute -top-2.5 left-1/2 -translate-x-1/2 px-2 py-0.5 rounded-full bg-fuchsia-500 text-white text-[0.625rem] font-bold whitespace-nowrap">{tr("最多人選")}</span>}
                   <span className="block text-xl font-bold text-slate-900 tabular-nums">{p.credits.toLocaleString()}</span>
-                  <span className="block text-[11px] text-slate-500">{tr("積分")}</span>
+                  <span className="block text-[0.6875rem] text-slate-500">{tr("積分")}</span>
                   <span className="block text-sm font-semibold text-slate-700 mt-1.5">NT${p.twd.toLocaleString()}</span>
-                  <span className={`inline-block mt-1 px-1.5 py-0.5 rounded text-[10px] font-semibold ${bonus > 0 ? "bg-emerald-50 text-emerald-700" : "text-transparent"}`}>{tr("加贈 {0}%", { 0: bonus })}</span>
+                  <span className={`inline-block mt-1 px-1.5 py-0.5 rounded text-[0.625rem] font-semibold ${bonus > 0 ? "bg-emerald-50 text-emerald-700" : "text-transparent"}`}>{tr("加贈 {0}%", { 0: bonus })}</span>
                 </button>
               );
             })}
           </div>
           {isMember && (
             <>
-              <div className="flex gap-2 mt-4">
+              <div className="flex flex-wrap gap-2 mt-4">
                 <input type="number" inputMode="numeric" min={MIN_TOPUP} value={customAmount} onChange={e => setCustomAmount(e.target.value)} placeholder={tr("自訂金額，最少 NT${0}", { 0: MIN_TOPUP })}
-                  className="flex-1 min-w-0 h-12 px-3 border border-slate-200 rounded-xl text-sm" data-testid="input-topup-custom" />
+                  className="flex-1 min-w-[10rem] min-h-12 px-3 border border-slate-200 rounded-xl text-sm" data-testid="input-topup-custom" />
                 <button onClick={() => checkout("topup")} disabled={!!paying || finalAmount < MIN_TOPUP}
-                  className="h-12 px-5 rounded-xl bg-indigo-600 text-white text-sm font-semibold whitespace-nowrap disabled:opacity-40" data-testid="button-topup">
+                  className="grow sm:grow-0 min-h-12 px-5 rounded-xl bg-indigo-600 text-white text-sm font-semibold whitespace-nowrap disabled:opacity-40" data-testid="button-topup">
                   {paying === "topup" ? tr("前往付款中…") : tr("付款 NT${0}", { 0: (finalAmount || 0).toLocaleString() })}
                 </button>
               </div>
@@ -367,11 +367,11 @@ export default function StorePage() {
               <p className="text-base font-bold text-slate-900"><i className="fas fa-crown text-amber-500 mr-2" />{tr("黃金會員")}</p>
               <p className="text-sm text-slate-600 mt-1">{tr("更多生成服務已開啟。")}</p>
             </div>
-            <Link href="/gold"><span className="h-11 px-5 rounded-full bg-amber-400 text-amber-950 text-sm font-bold flex items-center cursor-pointer" data-testid="link-gold-zone">{tr("進入黃金專區")}</span></Link>
+            <Link href="/gold"><span className="min-h-11 px-5 rounded-full bg-amber-400 text-amber-950 text-sm font-bold flex items-center cursor-pointer" data-testid="link-gold-zone">{tr("進入黃金專區")}</span></Link>
           </section>
         ) : showGoldOffer && (
           <section className="rounded-3xl border border-amber-300 bg-amber-50 p-5 md:p-6" data-testid="card-gold">
-            <p className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-amber-400 text-amber-950 text-[11px] font-bold"><i className="fas fa-crown" />{tr("會員升級")}</p>
+            <p className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-amber-400 text-amber-950 text-[0.6875rem] font-bold"><i className="fas fa-crown" />{tr("會員升級")}</p>
             <div className="mt-3 flex items-end justify-between gap-4 flex-wrap">
               <div>
                 <h2 className="text-xl font-bold text-slate-900">{tr("黃金會員")} <span className="text-amber-600">US${GOLD_MEMBERSHIP.priceUsd}</span></h2>
@@ -382,15 +382,15 @@ export default function StorePage() {
                 </ul>
               </div>
               <button onClick={() => checkout("gold")} disabled={!!paying}
-                className="h-12 px-6 rounded-full bg-amber-400 text-amber-950 text-sm font-bold disabled:opacity-50" data-testid="button-gold">
+                className="min-h-12 px-6 rounded-full bg-amber-400 text-amber-950 text-sm font-bold disabled:opacity-50" data-testid="button-gold">
                 {paying === "gold" ? tr("前往付款中…") : tr("加入黃金會員 US${0}", { 0: GOLD_MEMBERSHIP.priceUsd })}
               </button>
             </div>
-            <p className="text-[11px] text-slate-500 mt-3">{tr("積分與一般區共用，用完可以隨時加購。")}{pay.cardNote}</p>
+            <p className="text-[0.6875rem] text-slate-500 mt-3">{tr("積分與一般區共用，用完可以隨時加購。")}{pay.cardNote}</p>
           </section>
         )}
 
-        <p className="text-[11px] text-slate-400 text-center">{tr("積分沒有使用期限。生成失敗會自動退還該次扣的積分。")}</p>
+        <p className="text-[0.6875rem] text-slate-400 text-center">{tr("積分沒有使用期限。生成失敗會自動退還該次扣的積分。")}</p>
       </div>
 
       {showGoldGuide && (

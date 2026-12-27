@@ -246,7 +246,7 @@ export default function VaultPage() {
                       ? <img src={thumbOf(it.poster)} onError={e => { if (!e.currentTarget.dataset.full) { e.currentTarget.dataset.full = "1"; e.currentTarget.src = it.poster!; } }} alt="" loading="lazy" decoding="async" className="w-full h-full object-cover" />
                       : <VideoThumb url={it.url} />}
                   {it.kind === "video" && (
-                    <span className="absolute top-1.5 right-1.5 w-6 h-6 rounded-full bg-black/60 text-white flex items-center justify-center"><i className="fas fa-play text-[9px]" /></span>
+                    <span className="absolute top-1.5 right-1.5 w-6 h-6 rounded-full bg-black/60 text-white flex items-center justify-center"><i className="fas fa-play text-[0.5625rem]" /></span>
                   )}
                 </button>
               ))}
@@ -425,14 +425,14 @@ export default function VaultPage() {
             <p className="text-sm text-slate-600 mt-2">{tr("公開後所有人都看得到這件作品和你的使用者名稱。送出後要先經過審核，通過才會上牆；之後可以隨時取消公開。")}</p>
             <label className="block text-xs font-semibold text-slate-600 mt-4 mb-1">{tr("標題（可不填，最多 40 字）")}</label>
             <input value={title} onChange={e => setTitle(e.target.value)} maxLength={40} placeholder={tr("幫作品取個名字")}
-              className="w-full h-11 px-3 border border-slate-200 rounded-xl text-sm" data-testid="input-publish-title" />
+              className="w-full min-h-11 px-3 border border-slate-200 rounded-xl text-sm" data-testid="input-publish-title" />
             {publishing.prompt && (
               <label className="flex items-start gap-2 mt-4 text-sm text-slate-800 cursor-pointer">
                 <input type="checkbox" checked={showPrompt} onChange={e => setShowPrompt(e.target.checked)} className="mt-1 accent-indigo-600" data-testid="checkbox-publish-prompt" />
                 <span>{tr("一起公開提示詞，讓別人可以「做同款」")}</span>
               </label>
             )}
-            <p className="text-[11px] text-slate-400 mt-3">{tr("請不要公開含有他人肖像、個人資料或不適合公開的內容。")}</p>
+            <p className="text-[0.6875rem] text-slate-400 mt-3">{tr("請不要公開含有他人肖像、個人資料或不適合公開的內容。")}</p>
             <div className="grid grid-cols-2 gap-2 mt-5">
               <button onClick={() => setPublishing(null)} className="h-11 rounded-xl border border-slate-200 text-sm text-slate-600">{tr("取消")}</button>
               <button onClick={publish} disabled={sending} className="h-11 rounded-xl bg-indigo-600 text-white text-sm font-semibold disabled:opacity-40" data-testid="button-publish-confirm">
