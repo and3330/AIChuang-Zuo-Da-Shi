@@ -11,9 +11,9 @@ import { Onboarding } from "@/components/Onboarding";
 // 創作中心：登入後的首頁。由上到下：
 //
 //   帳戶列     一條窄列：問候語與儲值按鈕。積分數字已經在右上角，這裡不再放大顯示。
-//   四格入口   圖片生成、影片生成、數字人區、我的作品：手機兩欄兩列，寬螢幕一列四格。
+//   四格入口   圖片生成、影片生成、數位人區、我的作品：手機兩欄兩列，寬螢幕一列四格。
 //              使用者多是小朋友與長輩，所以每格是一個色塊加一個大圖示和大字，整格可點。
-//              數字人區是 client/src/pages/avatar.tsx（照片 + 一段話 → 會說話的影片）。
+//              數位人區是 client/src/pages/avatar.tsx（照片 + 一段話 → 會說話的影片）。
 //   範本牆     給不知道要做什麼的人：看圖選一個想要的成果，點了就進到已經選好設定的流程
 //              （寫真工作室、UGC 實拍短片、圖生影片、漫劇）。TEMPLATES 的 href 帶著該流程的參數。
 //   素材圖庫   賣點：選好人像、服裝、姿勢就能直接生成
@@ -33,7 +33,7 @@ const TEMPLATES: Template[] = [
   { href: "/photoset?mode=kit", title: tr("寫真套圖"), desc: tr("選服裝和姿勢，一次生成整組可以貼的寫真。"), tag: tr("寫真"), icon: "fa-camera-retro", image: "/landing/cafe-selfie.webp", video: "/landing/cafe-selfie.mp4", tile: "from-indigo-500 to-blue-600" },
   { href: "/photoset?mode=scene", title: tr("照片同款"), desc: tr("放一張喜歡的照片，換成你的角色和服裝。"), tag: tr("寫真"), icon: "fa-panorama", image: "/landing/street-walk.webp", video: "/landing/street-walk.mp4", tile: "from-indigo-500 to-sky-500" },
   { href: "/ugc", title: tr("UGC 實拍"), desc: tr("給一件商品，AI 寫腳本，用你的角色拍成帶貨短片。"), tag: tr("影片"), icon: "fa-mobile-screen", image: "/landing/tpl-ugc.webp", video: "/landing/tpl-ugc.mp4", tile: "from-fuchsia-500 to-indigo-600" },
-  { href: "/create/video", title: tr("讓照片動起來"), desc: tr("上傳一張圖，變成 4 到 12 秒的短影片。"), tag: tr("影片"), icon: "fa-clapperboard", image: "/landing/autumn-selfie.webp", video: "/landing/autumn-selfie.mp4", tile: "from-violet-500 to-indigo-600" },
+  { href: "/create/video?mode=photo", title: tr("讓照片動起來"), desc: tr("上傳一張圖，變成 4 到 12 秒的短影片。"), tag: tr("影片"), icon: "fa-clapperboard", image: "/landing/autumn-selfie.webp", video: "/landing/autumn-selfie.mp4", tile: "from-violet-500 to-indigo-600" },
   { href: "/drama", title: tr("一句話做短劇"), desc: tr("從一句劇情，到分鏡、出圖、動畫與整集短劇。"), tag: tr("漫劇"), icon: "fa-film", image: "/landing/tpl-drama.webp", video: "/landing/tpl-drama.mp4", tile: "from-blue-500 to-sky-500" },
 ];
 
@@ -42,9 +42,9 @@ type Tile = { href?: string; label: string; icon: string; short: string; meta: s
 const TILES: Tile[] = [
   { href: "/create/image", label: tr("圖片生成"), icon: "fa-image", short: tr("打一句話，AI 幫你畫圖"), meta: tr("{n} 積分／張起", { n: TEXT_IMAGE_COST }), tile: "from-violet-500 to-indigo-600" },
   { href: "/create/video", label: tr("影片生成"), icon: "fa-clapperboard", short: tr("把文字或照片變成短影片"), meta: tr("{n} 積分／秒起", { n: VIDEO_COST_PER_SECOND["720p"] }), tile: "from-fuchsia-500 to-pink-500" },
-  { href: "/avatar", label: tr("數字人區"), icon: "fa-user-tie", short: tr("讓你的分身開口說話"), meta: tr("{n} 積分／秒", { n: AVATAR_COST_PER_SECOND }), tile: "from-amber-400 to-orange-500" },
+  { href: "/avatar", label: tr("數位人區"), icon: "fa-user-tie", short: tr("讓你的分身開口說話"), meta: tr("{n} 積分／秒", { n: AVATAR_COST_PER_SECOND }), tile: "from-amber-400 to-orange-500" },
   { href: "/finish", label: tr("成片"), icon: "fa-film", short: tr("加標題、字幕和穿插畫面"), meta: tr("{n} 積分起", { n: FINISH_BASE_COST }), tile: "from-rose-500 to-fuchsia-600" },
-  { href: "/vault", label: tr("我的作品"), icon: "fa-photo-film", short: tr("看我做過的圖片和影片"), meta: tr("作品庫"), tile: "from-sky-500 to-teal-500" },
+  { href: "/vault", label: tr("作品庫"), icon: "fa-photo-film", short: tr("看我做過的圖片和影片"), meta: tr("圖片與影片"), tile: "from-sky-500 to-teal-500" },
 ];
 
 const LIBRARY_TABS = [

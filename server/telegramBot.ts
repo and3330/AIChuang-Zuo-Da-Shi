@@ -228,16 +228,11 @@ export function startTelegramBot() {
 
     const statusMsg = await bot.sendMessage(chatId, `🎨 正在生成圖片...\n提示詞：${prompt}\n消耗：${cost} 積分`);
 
+    // Set once credits are really taken: only then is there anything to give back.
+    let charged = false;
     try {
-      const newBalance = credits - cost;
-      await storage.updateUserCredits(user.id, newBalance);
-      await storage.createCreditTransaction({
-        userId: user.id,
-        type: "consume",
-        amount: -cost,
-        balance: newBalance,
-        description: `Telegram 圖片生成消耗 ${cost} 積分`,
-      });
+      const { newBalance } = await storage.atomicDeductCredits(user.id, cost, `Telegram 圖片生成消耗 ${cost} 積分`);
+      charged = true;
 
       const generation = await storage.createImageGeneration({
         type: "text-to-image",
@@ -277,6 +272,10 @@ export function startTelegramBot() {
       });
     } catch (error: any) {
       console.error("Telegram image generation error:", error);
+      if (!charged) {
+        bot.editMessageText(`❌ 沒有開始：${error?.message || "未知錯誤"}\n沒有扣積分。`, { chat_id: chatId, message_id: statusMsg.message_id }).catch(() => {});
+        return;
+      }
       try {
         await storage.atomicAddCredits(user.id, cost, `Telegram 圖片生成失敗退款 ${cost} 積分`);
       } catch (refundErr) {
@@ -321,16 +320,11 @@ export function startTelegramBot() {
 
     const statusMsg = await bot.sendMessage(chatId, `🎬 正在生成影片（${duration}秒 720P）...\n提示詞：${prompt}\n消耗：${cost} 積分\n\n⏳ 影片生成需要 2-5 分鐘，請耐心等候...`);
 
+    // Set once credits are really taken: only then is there anything to give back.
+    let charged = false;
     try {
-      const newBalance = credits - cost;
-      await storage.updateUserCredits(user.id, newBalance);
-      await storage.createCreditTransaction({
-        userId: user.id,
-        type: "consume",
-        amount: -cost,
-        balance: newBalance,
-        description: `Telegram 影片生成消耗 ${cost} 積分`,
-      });
+      const { newBalance } = await storage.atomicDeductCredits(user.id, cost, `Telegram 影片生成消耗 ${cost} 積分`);
+      charged = true;
 
       const generation = await storage.createVideoGeneration({
         type: "text-to-video",
@@ -374,6 +368,10 @@ export function startTelegramBot() {
       });
     } catch (error: any) {
       console.error("Telegram video generation error:", error);
+      if (!charged) {
+        bot.editMessageText(`❌ 沒有開始：${error?.message || "未知錯誤"}\n沒有扣積分。`, { chat_id: chatId, message_id: statusMsg.message_id }).catch(() => {});
+        return;
+      }
       try {
         await storage.atomicAddCredits(user.id, cost, `Telegram 影片生成失敗退款 ${cost} 積分`);
       } catch (refundErr) {
@@ -478,6 +476,8 @@ export function startTelegramBot() {
 
     const statusMsg = await bot.sendMessage(chatId, `🎨 正在處理圖片編輯...\n描述：${caption}\n消耗：${cost} 積分`);
 
+    // Set once credits are really taken: only then is there anything to give back.
+    let charged = false;
     try {
       const photos = msg.photo!;
       const fileId = photos[photos.length - 1].file_id;
@@ -488,15 +488,8 @@ export function startTelegramBot() {
       const imgBuffer = Buffer.from(await imgResp.arrayBuffer());
       const base64Image = `data:image/jpeg;base64,${imgBuffer.toString("base64")}`;
 
-      const newBalance = credits - cost;
-      await storage.updateUserCredits(user.id, newBalance);
-      await storage.createCreditTransaction({
-        userId: user.id,
-        type: "consume",
-        amount: -cost,
-        balance: newBalance,
-        description: `Telegram 圖片編輯消耗 ${cost} 積分`,
-      });
+      const { newBalance } = await storage.atomicDeductCredits(user.id, cost, `Telegram 圖片編輯消耗 ${cost} 積分`);
+      charged = true;
 
       const generation = await storage.createImageGeneration({
         type: "image-to-image",
@@ -536,6 +529,10 @@ export function startTelegramBot() {
       });
     } catch (error: any) {
       console.error("Telegram image edit error:", error);
+      if (!charged) {
+        bot.editMessageText(`❌ 沒有開始：${error?.message || "未知錯誤"}\n沒有扣積分。`, { chat_id: chatId, message_id: statusMsg.message_id }).catch(() => {});
+        return;
+      }
       try {
         await storage.atomicAddCredits(user.id, cost, `Telegram 圖片編輯失敗退款 ${cost} 積分`);
       } catch (refundErr) {

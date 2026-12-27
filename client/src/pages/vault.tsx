@@ -37,12 +37,20 @@ function VideoThumb({ url }: { url: string }) {
   );
 }
 
+type VaultJob = {
+  id: string; kind: "image" | "video"; source: VaultItem["source"] | "ugc"; state: "running" | "failed";
+  message?: string; prompt: string; createdAt: string | null;
+};
+type VaultJobs = { running: VaultJob[]; failed: VaultJob[] };
+
 type VaultResponse = { items: VaultItem[]; total: number; counts: { image: number; video: number }; page: number; pageSize: number };
 
 type MyPost = { id: string; mediaUrl: string; status: string };
 
 const PAGE_SIZE = 60;
-const SOURCE_LABEL: Record<VaultItem["source"], string> = { image: tr("文字生圖"), edit: tr("圖片編輯"), photoset: tr("寫真套圖"), video: tr("影片"), avatar: tr("數字人"), finished: tr("成片") };
+const SOURCE_LABEL: Record<VaultItem["source"], string> = { image: tr("文字生圖"), edit: tr("圖片編輯"), photoset: tr("寫真套圖"), video: tr("影片"), avatar: tr("數位人"), finished: tr("成片") };
+
+const JOB_LABEL: Record<VaultJob["source"], string> = { ...SOURCE_LABEL, ugc: tr("UGC 完片") };
 
 function formatDate(iso: string | null): string {
   return iso ? new Date(iso).toLocaleString(dateLocale(), { hour12: false, month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" }) : "";
@@ -102,6 +110,23 @@ export default function VaultPage() {
     refetchOnMount: "always",
   });
 
+  // 正在做的、最近沒做成功的。有東西在做時每 8 秒看一次；做好一件就重新讀作品清單。
+  const { data: jobs } = useQuery<VaultJobs>({
+    queryKey: ["/api/vault/jobs"],
+    staleTime: 0,
+    refetchOnMount: "always",
+    refetchInterval: q => (q.state.data?.running.length ? 8000 : false),
+  });
+  const runningCount = jobs?.running.length ?? 0;
+  const lastRunning = useRef(0);
+  useEffect(() => {
+    if (runningCount < lastRunning.current) {
+      queryClient.invalidateQueries({ predicate: q => String(q.queryKey[0]).startsWith("/api/vault?") });
+      queryClient.invalidateQueries({ queryKey: ["/api/auth/me"] });
+    }
+    lastRunning.current = runningCount;
+  }, [runningCount, queryClient]);
+
   const items = data?.items ?? [];
   const pages = data ? Math.max(1, Math.ceil(data.total / PAGE_SIZE)) : 1;
   const copy = async (text: string) => {
@@ -124,6 +149,49 @@ export default function VaultPage() {
           <h1 className="hidden md:block text-2xl font-bold text-slate-900">{tr("作品庫")}</h1>
           <p className="text-sm text-slate-500 md:mt-1">{tr("你做過的圖片與影片都在這裡。點開可以下載、複製提示詞，或送去編輯。")}</p>
         </div>
+
+        {jobs && (jobs.running.length > 0 || jobs.failed.length > 0) && (
+          <section className="mb-5 space-y-3" data-testid="vault-jobs">
+            {jobs.running.length > 0 && (
+              <div className="bg-white border border-indigo-200 rounded-2xl p-4" data-testid="vault-jobs-running">
+                <h2 className="text-base font-bold text-slate-900 flex items-center gap-2">
+                  <i className="fas fa-spinner fa-spin text-indigo-500" />{tr("正在做的（{0}）", { 0: jobs.running.length })}
+                </h2>
+                <p className="text-sm text-slate-500 mt-1">{tr("做好會自動出現在下面，可以先去做別的事。")}</p>
+                <ul className="mt-2 divide-y divide-slate-100">
+                  {jobs.running.map(j => (
+                    <li key={j.id} className="py-2.5 flex items-center gap-3">
+                      <span className="shrink-0 px-2.5 py-1 rounded-lg bg-indigo-50 text-indigo-700 text-sm font-semibold">{JOB_LABEL[j.source]}</span>
+                      <span className="flex-1 min-w-0 truncate text-sm text-slate-600">{j.prompt}</span>
+                      <span className="shrink-0 text-xs text-slate-400">{formatDate(j.createdAt)}</span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+            {jobs.failed.length > 0 && (
+              <div className="bg-white border border-amber-200 rounded-2xl p-4" data-testid="vault-jobs-failed">
+                <h2 className="text-base font-bold text-slate-900 flex items-center gap-2">
+                  <i className="fas fa-circle-exclamation text-amber-500" />{tr("最近沒做成功的（{0}）", { 0: jobs.failed.length })}
+                </h2>
+                <p className="text-sm text-slate-500 mt-1">{tr("積分退回的紀錄可以在積分明細看到。")}</p>
+                <ul className="mt-2 divide-y divide-slate-100">
+                  {jobs.failed.map(j => (
+                    <li key={j.id} className="py-2.5">
+                      <div className="flex items-center gap-3">
+                        <span className="shrink-0 px-2.5 py-1 rounded-lg bg-amber-50 text-amber-800 text-sm font-semibold">{JOB_LABEL[j.source]}</span>
+                        <span className="flex-1 min-w-0 truncate text-sm text-slate-600">{j.prompt}</span>
+                        <span className="shrink-0 text-xs text-slate-400">{formatDate(j.createdAt)}</span>
+                      </div>
+                      <p className="mt-1.5 text-sm text-slate-700">{j.message ? tr(j.message) : tr("這一件沒有做成功。")}</p>
+                    </li>
+                  ))}
+                </ul>
+                <Link href="/transactions"><span className="inline-block mt-2 text-sm font-semibold text-indigo-600 cursor-pointer">{tr("看積分明細")}</span></Link>
+              </div>
+            )}
+          </section>
+        )}
 
         <div className="flex gap-2 mb-5 flex-wrap">
           {tab("all", `${tr("全部")}${data ? ` ${data.counts.image + data.counts.video}` : ""}`)}

@@ -551,8 +551,8 @@ export const ATLAS_AVATAR_MODEL = "heygen/avatar-6-turbo/image-to-video";
  * `seconds` is the audio length, used only for cost tracking. Throws on failure so callers can refund.
  */
 export async function atlasGenerateAvatarVideo(args: { image: string; audio: string; seconds: number; motionPrompt?: string }): Promise<AtlasVideoResult> {
-  if (!args.image) throw new Error("數字人需要一張人像照片");
-  if (!args.audio) throw new Error("數字人需要一段語音");
+  if (!args.image) throw new Error("數位人需要一張人像照片");
+  if (!args.audio) throw new Error("數位人需要一段語音");
   const started = Date.now();
   const payload: Record<string, any> = { model: ATLAS_AVATAR_MODEL, image: args.image, audio: args.audio };
   if (args.motionPrompt?.trim()) payload.motion_prompt = args.motionPrompt.trim().slice(0, 1200);
@@ -560,7 +560,7 @@ export async function atlasGenerateAvatarVideo(args: { image: string; audio: str
   console.log(`[Atlas] submitted ${ATLAS_AVATAR_MODEL} prediction ${predictionId} (${args.seconds}s of speech)`);
   const done = await atlasPollUntilDone(predictionId, { timeoutMs: 20 * 60 * 1000, intervalMs: 5000 });
   const url = extractFirstImageUrl(done);
-  if (!url) throw new Error("AtlasCloud 數字人完成但沒有影片網址");
+  if (!url) throw new Error("AtlasCloud 數位人完成但沒有影片網址");
   reportUsage({ kind: "video", model: ATLAS_AVATAR_MODEL, seconds: args.seconds, resolution: "avatar" });
   return { videoUrl: url.replace(/&amp;/g, "&"), predictionId, processingTime: (Date.now() - started) / 1000 };
 }

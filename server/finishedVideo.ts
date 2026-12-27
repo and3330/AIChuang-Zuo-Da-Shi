@@ -1,4 +1,4 @@
-// 成片：把自己一支已完成的影片（多半是數字人）加上標題、字幕、模糊背景與 AI 配圖，輸出直式成片。
+// 成片：把自己一支已完成的影片（多半是數位人）加上標題、字幕、模糊背景與 AI 配圖，輸出直式成片。
 //
 //   POST /api/finished-videos      { sourceId, title?, text?, subtitles?, broll? }  建立任務，先扣積分
 //   GET  /api/finished-videos/:id  查單一任務（只能查自己的）
@@ -16,7 +16,9 @@ import {
   brollWindows, cleanFinishTitle, finishCost, isFinishStyle, splitSubtitleLines, timeSubtitleLines, type FinishStyle,
 } from "@shared/finishedVideo";
 import { composeFinishedVideo } from "./finishedVideoComposer";
+import { isStuck, STUCK_SOLO_VIDEO_MS } from "./stuckJobs";
 
+export const FINISH_INTERRUPTED = "成片製作中斷了，積分已退回，請再試一次。";
 export const FINISH_FAILED = "成片製作失敗，積分已退回，請稍後再試。";
 export const FINISH_TOO_LONG = `來源影片超過 ${FINISH_MAX_SOURCE_SECONDS} 秒，目前做不了，積分已退回。`;
 
@@ -24,7 +26,7 @@ export type FinishRow = {
   id: string; userId: string; type: string; status: string; prompt: string;
   originalImageUrl?: string | null; taskId?: string | null;
   generatedVideoUrl?: string | null; bunnyVideoUrl?: string | null;
-  duration?: number | null; creditsUsed?: number | null; errorMessage?: string | null; createdAt?: Date | string | null;
+  duration?: number | null; creditsUsed?: number | null; errorMessage?: string | null; createdAt?: Date | string | null; updatedAt?: Date | string | null;
 };
 type Options = { title: string; broll: number; subtitles: boolean; sourceId: string; style: FinishStyle };
 
@@ -162,7 +164,14 @@ export function registerFinishedVideoRoutes(app: Express, deps: FinishDeps) {
       const refusal = deps.refuse(`${title}\n${text}`, user, req);
       if (refusal) return res.status(refusal.status).json(refusal.body);
       if (!deps.configured()) return res.status(503).json({ error: "成片功能暫時無法使用，請稍後再試。", code: "unavailable" });
-      if ((await deps.listRows(userId)).some(r => r.type === FINISH_VIDEO_TYPE && IN_FLIGHT.has(r.status))) {
+      // 卡太久的不算「還在做」：先收掉並退款，不然這個人就再也不能用這個功能。
+      let running = false;
+      for (const r of await deps.listRows(userId)) {
+        if (r.type !== FINISH_VIDEO_TYPE || !IN_FLIGHT.has(r.status)) continue;
+        if (isStuck(r, STUCK_SOLO_VIDEO_MS)) await deps.failAndRefund(r.id, FINISH_INTERRUPTED).catch(console.error);
+        else running = true;
+      }
+      if (running) {
         return res.status(409).json({ error: "上一支成片還在製作中，請等它完成再做下一支。", code: "in_progress" });
       }
 

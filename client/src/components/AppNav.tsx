@@ -59,8 +59,8 @@ export const DESTINATIONS: Destination[] = [
 ];
 
 /** The main modules: desktop bar and the first four mobile tabs. */
-// 手機底部分頁的順序（老闆 2026-12-23）：創作、數位人、AI 劇、寫真，最後是「我的」。圖庫收進「我的」。
-const PRIMARY = ["/", "/avatar", "/drama", "/photoset"];
+// 手機底部分頁的順序：創作、數位人、AI+、AI 劇、「我的」。老闆 2026-12-27 拿掉寫真（收進「我的」），AI+ 左右各兩格。
+const PRIMARY = ["/", "/avatar", "/drama"];
 /** Desktop bar only: the phone tab bar has room for four, so 商品帶貨 and 作品牆 are in the 「我的」 sheet there. */
 const DESKTOP_PRIMARY = ["/", "/avatar", "/photoset", "/product", "/drama", "/library", "/wall"];
 /** 英、日、越文的字比中文長：底部分頁在 AI+ 旁邊只剩一小格，換成更短的說法、字小一號；桌面導覽列一律用短名稱。 */
@@ -309,7 +309,7 @@ export default function MobileTabBar() {
   return (
     <>
       <nav className="md:hidden fixed bottom-0 inset-x-0 z-50 glass border-t border-indigo-100/70 pb-[env(safe-area-inset-bottom)]" aria-label={tr("主要導覽")} data-testid="mobile-tab-bar">
-        {/* 左右兩半一樣寬，AI+ 才會在螢幕正中間（左邊兩格、右邊三格）。 */}
+        {/* 左右兩半一樣寬，AI+ 才會在螢幕正中間（左右各兩格）。 */}
         <div className="flex items-stretch h-14">
           <div className="flex-1 min-w-0 flex">{tabs.slice(0, 2).map(tabLink)}</div>
           <div className="w-[68px] shrink-0 relative"><AiPlusButton size="tab" /></div>

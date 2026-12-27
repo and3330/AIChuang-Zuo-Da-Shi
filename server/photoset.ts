@@ -52,6 +52,7 @@ import { assertAllowedRemoteUrl, fetchImageWithLimits } from "./ssrfGuard";
 import { PHOTO_LOOKS, poseById, type Pose } from "@shared/photosetOptions";
 import { LANGUAGE_NAME, languageNote, type RequestLang } from "./lang";
 import { VIDEO_MODELS, type VideoModelKey } from "@shared/pricing";
+import { DE_AI_NOTE } from "./deAi";
 
 const PLANNER_MODEL = ATLAS_SEED_MODEL;
 
@@ -363,6 +364,40 @@ ${SHOT_RULES}
 ${outputFormat(req.count)}`;
 }
 
+/**
+ * 商品帶貨圖的銷售路徑：一組圖從「停下來看」走到「想買」，每個鏡頭有自己的任務，不是幾張隨機的情境照。
+ * 整理自公司的電商詳情頁六張圖做法；這裡不在圖上放字，由畫面本身完成每一步。
+ */
+export const PRODUCT_SALES_PATH = [
+  { role: "吸引", task: "封面。人物的臉與商品同時清楚，一眼看得出在分享什麼；背景乾淨、留白多。" },
+  { role: "共鳴", task: "會用到它的那個日常時刻：出門前、工作到一半、運動後、睡前……讓人覺得「這就是我」。商品在畫面裡但不是特寫。" },
+  { role: "價值", task: "用了之後的樣子：人物正在使用，表情與姿態放鬆、滿意，環境也跟著整齊舒服。" },
+  { role: "功能", task: "最主要的用法做到一半的瞬間（按下、打開、倒出、穿上、塗抹），手與商品的近景，動作要看得懂。" },
+  { role: "細節", task: "商品的局部特寫：材質、質地、接縫、瓶蓋、標籤這類照片上看得到的做工。人物只露出手或不入鏡。" },
+  { role: "購買理由", task: "收尾。商品自然地放在生活場景裡或隨身帶著，畫面讓人想擁有；可以是人物拿著商品看向鏡頭的邀請感。" },
+] as const;
+
+/** 張數不是 6 張時的取用順序：先顧封面、用法、細節，再補情境。排列仍照銷售路徑的先後。 */
+export function productSalesRoles(count: number): string[] {
+  const priority = [0, 3, 4, 1, 2, 5];
+  const picked = priority.slice(0, Math.min(count, 6)).sort((a, b) => a - b).map(i => PRODUCT_SALES_PATH[i].role as string);
+  // 超過 6 張：多拍幾個不同角度的功能與細節，放在購買理由之前
+  for (let k = 6; k < count; k++) picked.splice(picked.length - 1, 0, k % 2 === 0 ? "功能" : "細節");
+  return picked;
+}
+
+function productSalesBlock(count: number): string {
+  const roles = productSalesRoles(count);
+  const tasks = PRODUCT_SALES_PATH.filter(p => roles.includes(p.role)).map(p => `- ${p.role}：${p.task}`).join("\n");
+  return `【銷售路徑：${count} 個鏡頭依序擔任的任務】
+${roles.map((r, i) => `${i + 1}. ${r}`).join("　")}
+${tasks}
+- 同一個任務出現兩次時，換不同的景別與角度，不要重複同一個畫面。
+- 每個鏡頭的 title 用「任務｜名稱」的寫法，例如「吸引｜窗邊拿著自拍」；任務名稱照上面的字寫。
+- 整組圖像同一次拍攝：同一個場景、同一套服裝、同樣的色溫與光線。
+- 只拍照片上看得到、或賣家有提供的特點；不要用畫面暗示沒有根據的功效、規格或認證。`;
+}
+
 function buildProductPrompt(req: PlanRequest, refLooks: number, productLooks: number): string {
   const info: string[] = [];
   if (req.productName?.trim()) info.push(`商品名稱：${req.productName.trim()}`);
@@ -377,12 +412,13 @@ ${info.length ? `\n【商品資訊】\n${info.join("\n")}\n` : ""}
 【再規劃 ${req.count} 個鏡頭】
 ${SHOT_RULES}
 
+${productSalesBlock(req.count)}
+
 【商品帶貨圖的要求】
 - 每個鏡頭都要寫出人物如何與商品互動（手持展示、正在使用、穿戴在身上、放在身旁桌面等），以及商品在畫面中的位置與大小；商品必須清楚可辨識。
 - 每個鏡頭的提示詞都要用一句話具體描述商品的外觀（品類、形狀、顏色、材質），因為生成時要靠文字與商品圖一起還原它。
 - 依商品品類決定合理的用法：穿戴類（衣服、鞋包、飾品）要穿戴在身上；手持類（保養品、飲料、3C）要有手部與商品的近景；大型或居家類放在環境中由人物使用。
-- 景別要有變化：至少一張人物與商品都清楚的半身、一張商品為主的手部或細節特寫、一張帶環境的生活情境（張數不足時依序優先）。
-- 第一張適合當封面：人物的臉與商品同時清楚。
+- 景別跟著任務走，整組要有遠有近：有人物與商品都清楚的半身、有商品為主的手部或細節特寫、有帶環境的生活情境。
 - 所有鏡頭都是同一位人物、同一件商品，不要改變人物身分與年齡，不要讓商品變形或出現第二種商品。
 - 補充資訊若指定了服裝或場景，請遵守。${userExtras(req)}
 
@@ -390,10 +426,11 @@ ${SHOT_RULES}
 - caption：繁體中文，80–160 字，第一人稱、口語、像真的在分享使用心得；第一句要能吸引人停下來看；結尾帶一句自然的行動呼籲（例如問問題或邀請留言）。可以用 1–3 個表情符號。
 - 只能寫圖片上看得到的特徵與賣家提供的賣點，不要編造成分、價格、折扣、產地或數據；不要寫療效、醫療功效、「保證有效」「第一」「最」這類宣稱。
 - hashtags：5–8 個，不含 # 符號，混合品類詞與情境詞。
+${DE_AI_NOTE}
 
 【輸出格式】
 只輸出一個 JSON 物件，不要有任何其他文字或 Markdown：
-{"analysis":"……","shots":[{"title":"4–10 字的鏡頭名稱","prompt":"完整提示詞"}],"caption":"……","hashtags":["……"]}
+{"analysis":"……","shots":[{"title":"任務｜4–10 字的鏡頭名稱","prompt":"完整提示詞"}],"caption":"……","hashtags":["……"]}
 shots 陣列必須剛好 ${req.count} 個元素。`;
 }
 
@@ -494,6 +531,7 @@ ${SHOT_RULES}
 【貼文文案】
 - caption：繁體中文，60–120 字，第一人稱，搭配這支影片發布用；規則同字幕。
 - hashtags：5–8 個，不含 # 符號。
+${DE_AI_NOTE}
 
 【輸出格式】
 只輸出一個 JSON 物件，不要有任何其他文字或 Markdown：

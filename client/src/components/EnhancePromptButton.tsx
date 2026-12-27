@@ -8,7 +8,7 @@ import { useToast } from "@/hooks/use-toast";
 //   kind  image（圖片／關鍵幀）・video（影片動態，英文）・copy（賣點、要求）・subtitle（一句字幕）
 //   context  只當事實參考的補充資訊（例如商品名稱與賣點），不會被當成指令。
 
-export type EnhanceKind = "image" | "video" | "copy" | "subtitle";
+export type EnhanceKind = "image" | "edit" | "video" | "copy" | "subtitle";
 
 function errorText(e: unknown): string {
   const msg = e instanceof Error ? e.message : String(e);

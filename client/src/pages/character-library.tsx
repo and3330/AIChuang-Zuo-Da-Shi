@@ -177,7 +177,7 @@ function CharacterCard({ character }: { character: CharacterLibraryItem }) {
             {fourViewStatus === "failed" && (
               <span className="text-[10px] bg-[#ef4444]/10 text-[#dc2626] px-2 py-0.5 rounded-full">{tr("✗ 失敗")}</span>
             )}
-            {fourViewStatus === "failed" && character.fourViewError && (
+            {(fourViewStatus === "failed" || frontOnly) && character.fourViewError && (
               <p className="basis-full text-[11px] leading-snug text-[#dc2626]" data-testid={`four-view-error-${character.id}`}>{trServer(character.fourViewError)}</p>
             )}
             {frontOnly && (

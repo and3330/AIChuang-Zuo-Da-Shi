@@ -104,7 +104,12 @@ export default function Home({ section = "image" }: { section?: "image" | "video
     description: tr("使用 AI 創意工坊生成高品質圖片和影片。支援文字生圖、圖片編輯、多圖融合、序列生成、批次處理、AI 影片生成等功能。"),
     keywords: tr("AI生成,文字生圖,圖片編輯,AI影片,批次生成,序列生成,多圖融合"),
   });
-  const [mode, setMode] = useState<"image-to-image" | "text-to-image" | "image-to-video" | "text-to-video" | "story">(section === "video" ? "text-to-video" : "text-to-image");
+  const [mode, setMode] = useState<"image-to-image" | "text-to-image" | "image-to-video" | "text-to-video" | "story">(() => {
+    if (section !== "video") return "text-to-image";
+    // 首頁「讓照片動起來」帶 ?mode=photo 進來：直接開在上傳照片的模式
+    try { if (new URLSearchParams(window.location.search).get("mode") === "photo") return "image-to-video"; } catch { /* ignore */ }
+    return "text-to-video";
+  });
   // 文字生圖預設是「簡單版」：只留寫一句話和按鈕，模型、尺寸、浮水印收進「更多設定」（老闆 2026-12-23：長輩不太會滑、流程要簡單）。
   const [simple, setSimple] = useState(() => { try { return localStorage.getItem("create-simple") !== "0"; } catch { return true; } });
   const toggleSimple = () => setSimple(v => { try { localStorage.setItem("create-simple", v ? "0" : "1"); } catch { /* 存不了就算了 */ } return !v; });
@@ -112,11 +117,12 @@ export default function Home({ section = "image" }: { section?: "image" | "video
   const [uploadedImageUrl, setUploadedImageUrl] = useState<string>("");
   const [vaultPickerOpen, setVaultPickerOpen] = useState(false);
   const [uploadedImagePath, setUploadedImagePath] = useState<string>("");
-  const [prompt, setPrompt] = useState(tr("把泡泡變成愛心形狀"));
+  const [prompt, setPrompt] = useState("");
   // 「做同款」from the 作品牆 leaves its prompt in sessionStorage (REMIX_KEY in components/Showcase.tsx).
   // 打到一半的字留在這台裝置上（lib/stored.ts），頁面跳掉再回來還在。
   const [textPrompt, setTextPromptState] = useState(() => {
-    const fallback = tr("一幅美麗的日落山水風景畫，有山脈和湖泊");
+    // 輸入框一開始是空的（範例寫在提示文字裡），不用先刪掉一段字才能打
+    const fallback = "";
     if (section !== "image") return fallback;
     try {
       const remix = window.sessionStorage.getItem("remixPrompt");
@@ -150,7 +156,7 @@ export default function Home({ section = "image" }: { section?: "image" | "video
   const [additionalImages, setAdditionalImages] = useState<{url: string, path: string}[]>([]);
   const [isMultiImageMode, setIsMultiImageMode] = useState(false);
   
-  const [videoPrompt, setVideoPrompt] = useStoredString("draft-video", () => tr("高速穿越障礙物或美麗的自然風景，帶來沉浸式的飛行體驗"));
+  const [videoPrompt, setVideoPrompt] = useStoredString("draft-video");
   const [videoDuration, setVideoDuration] = useState(5);
   const [cameraFixed, setCameraFixed] = useState(false);
   const [videoAspectRatio, setVideoAspectRatio] = useState<string>("16:9");
@@ -750,7 +756,7 @@ export default function Home({ section = "image" }: { section?: "image" | "video
       queryClient.invalidateQueries({ queryKey: ["/api/video-generations", data.id] });
       queryClient.invalidateQueries({ queryKey: ["/api/stats"] });
       queryClient.invalidateQueries({ queryKey: ["/api/auth/me"] });
-      toast({ title: tr("影片生成已開始"), description: tr("正在處理您的影片，這可能需要 1-3 分鐘...") });
+      toast({ title: tr("影片生成已開始"), description: tr("正在處理您的影片，通常 1 到 5 分鐘，人多時會更久...") });
     },
     onError: (error: any) => {
       const msg = error?.message || tr("無法開始影片生成。");
@@ -1343,14 +1349,6 @@ export default function Home({ section = "image" }: { section?: "image" | "video
                       ))}
                     </select>
                   </div>
-                  <div>
-                    <Label className="text-sm font-medium text-gray-700">{tr("引導強度")}</Label>
-                    <Input 
-                      type="number" min="1" max="20" value={guidanceScale} step="0.5"
-                      className="mt-1.5 w-full px-3 py-2 border border-gray-200 rounded-lg"
-                      onChange={(e) => setGuidanceScale(parseFloat(e.target.value))}
-                    />
-                  </div>
                 </div>
                 </>)}
               </CardContent>
@@ -1455,7 +1453,7 @@ export default function Home({ section = "image" }: { section?: "image" | "video
                         value={prompt}
                         onChange={(e) => setPrompt(e.target.value)}
                       />
-                      <div className="flex justify-end -mt-2"><EnhancePromptButton value={prompt} onChange={setPrompt} kind="image" testId="enhance-edit-prompt" /></div>
+                      <div className="flex justify-end -mt-2"><EnhancePromptButton value={prompt} onChange={setPrompt} kind="edit" testId="enhance-edit-prompt" /></div>
 
                       {isMultiImageMode && (
                         <div className="p-4 bg-green-50 border border-green-200 rounded-xl">
@@ -1543,33 +1541,6 @@ export default function Home({ section = "image" }: { section?: "image" | "video
                   )}
 
                   {/* Advanced Settings */}
-                  <details className="group">
-                    <summary className="cursor-pointer text-sm font-medium text-blue-600 hover:text-blue-800 flex items-center gap-2">
-                      <i className="fas fa-cog"></i>{tr("進階設定")}
-                      <i className="fas fa-chevron-down text-xs transform group-open:rotate-180 transition-transform"></i>
-                    </summary>
-                    <div className="mt-3 grid grid-cols-2 gap-4 p-4 bg-gray-50 rounded-xl">
-                      <div>
-                        <Label className="text-sm text-gray-600">{tr("引導強度")}</Label>
-                        <Input 
-                          type="range" min="1" max="20" value={guidanceScale} step="0.5"
-                          className="mt-1 w-full"
-                          onChange={(e) => setGuidanceScale(parseFloat(e.target.value))}
-                        />
-                        <div className="flex justify-between text-xs text-gray-400 mt-0.5">
-                          <span>1</span><span>{guidanceScale}</span><span>20</span>
-                        </div>
-                      </div>
-                      <div>
-                        <Label className="text-sm text-gray-600">{tr("種子值")}</Label>
-                        <Input 
-                          type="number" value={seed} min="0" max="999999"
-                          className="mt-1 w-full px-3 py-2 border border-gray-200 rounded-lg"
-                          onChange={(e) => setSeed(parseInt(e.target.value) || 0)}
-                        />
-                      </div>
-                    </div>
-                  </details>
                 </CardContent>
               </Card>
             </>
@@ -1664,33 +1635,6 @@ export default function Home({ section = "image" }: { section?: "image" | "video
                       </div>
                     </div>
                   </div>
-                  <div>
-                    <Label className="text-sm font-medium text-gray-700">{tr("鏡頭模式")}</Label>
-                    <div className="mt-1.5 grid grid-cols-2 gap-2">
-                      <button
-                        onClick={() => setCameraFixed(false)}
-                        className={`p-3 rounded-lg border-2 text-center transition-all ${
-                          !cameraFixed 
-                            ? "border-purple-500 bg-purple-50 text-purple-700" 
-                            : "border-gray-200 text-gray-600 hover:border-purple-200"
-                        }`}
-                      >
-                        <div className="font-semibold text-sm">{tr("動態鏡頭")}</div>
-                        <div className="text-xs mt-0.5">{tr("自動運鏡")}</div>
-                      </button>
-                      <button
-                        onClick={() => setCameraFixed(true)}
-                        className={`p-3 rounded-lg border-2 text-center transition-all ${
-                          cameraFixed 
-                            ? "border-purple-500 bg-purple-50 text-purple-700" 
-                            : "border-gray-200 text-gray-600 hover:border-purple-200"
-                        }`}
-                      >
-                        <div className="font-semibold text-sm">{tr("固定鏡頭")}</div>
-                        <div className="text-xs mt-0.5">{tr("穩定畫面")}</div>
-                      </button>
-                    </div>
-                  </div>
                 </div>
 
                 <div>
@@ -1777,7 +1721,7 @@ export default function Home({ section = "image" }: { section?: "image" | "video
 
                 <div className="p-3 bg-purple-50 border border-purple-100 rounded-lg text-sm text-purple-700 flex items-center gap-2">
                   <i className="fas fa-info-circle"></i>
-                  {tr("影片生成需要 1-3 分鐘，費用：{0} 積分", { 0: Math.round(videoDuration * videoPerSec) })}
+                  {tr("影片通常 1 到 5 分鐘做好，費用：{0} 積分", { 0: Math.round(videoDuration * videoPerSec) })}
                 </div>
 
                 <div className="p-4 bg-gradient-to-r from-blue-50 to-purple-50 border border-blue-200 rounded-xl">
@@ -1932,33 +1876,6 @@ export default function Home({ section = "image" }: { section?: "image" | "video
                           </div>
                         </div>
                       </div>
-                      <div>
-                        <Label className="text-sm font-medium text-gray-700">{tr("鏡頭模式")}</Label>
-                        <div className="mt-1.5 grid grid-cols-2 gap-2">
-                          <button
-                            onClick={() => setCameraFixed(false)}
-                            className={`p-3 rounded-lg border-2 text-center transition-all ${
-                              !cameraFixed 
-                                ? "border-purple-500 bg-purple-50 text-purple-700" 
-                                : "border-gray-200 text-gray-600 hover:border-purple-200"
-                            }`}
-                          >
-                            <div className="font-semibold text-sm">{tr("動態鏡頭")}</div>
-                            <div className="text-xs mt-0.5">{tr("自動運鏡")}</div>
-                          </button>
-                          <button
-                            onClick={() => setCameraFixed(true)}
-                            className={`p-3 rounded-lg border-2 text-center transition-all ${
-                              cameraFixed 
-                                ? "border-purple-500 bg-purple-50 text-purple-700" 
-                                : "border-gray-200 text-gray-600 hover:border-purple-200"
-                            }`}
-                          >
-                            <div className="font-semibold text-sm">{tr("固定鏡頭")}</div>
-                            <div className="text-xs mt-0.5">{tr("穩定畫面")}</div>
-                          </button>
-                        </div>
-                      </div>
                     </div>
 
                     <div>
@@ -2033,7 +1950,7 @@ export default function Home({ section = "image" }: { section?: "image" | "video
 
                     <div className="p-3 bg-purple-50 border border-purple-100 rounded-lg text-sm text-purple-700 flex items-center gap-2">
                       <i className="fas fa-info-circle"></i>
-                      {tr("影片生成需要 1-3 分鐘，費用：{0} 積分", { 0: Math.round(videoDuration * (videoResolution === "720p" ? selectedI2VMeta.per720 : selectedI2VMeta.per1080)) })}
+                      {tr("影片通常 1 到 5 分鐘做好，費用：{0} 積分", { 0: Math.round(videoDuration * (videoResolution === "720p" ? selectedI2VMeta.per720 : selectedI2VMeta.per1080)) })}
                     </div>
 
                     <div className="p-4 bg-gradient-to-r from-blue-50 to-purple-50 border border-blue-200 rounded-xl">
@@ -2721,22 +2638,23 @@ export default function Home({ section = "image" }: { section?: "image" | "video
                     {isVideoMode ? tr("正在生成影片") : tr("正在處理您的圖片")}
                   </h3>
                   <p className="text-gray-500 text-sm">
-                    {isVideoMode ? tr("影片生成需要 1-3 分鐘，請耐心等待...") : tr("這可能需要一些時間...")}
+                    {isVideoMode ? tr("影片通常 1 到 5 分鐘做好，人多時會更久，請耐心等待...") : tr("這可能需要一些時間...")}
                   </p>
                   {isVideoMode && videoElapsedSec > 0 && (
                     <p className="text-purple-700 text-sm font-medium">
                       <i className="fas fa-stopwatch mr-1"></i>
                       {tr("已生成 {0}:{1}", { 0: Math.floor(videoElapsedSec / 60), 1: String(videoElapsedSec % 60).padStart(2, "0") })}
-                      <span className="text-gray-400 ml-2">{tr("（一般 60–180 秒）")}</span>
+                      <span className="text-gray-400 ml-2">{tr("（一般 1 到 5 分鐘）")}</span>
                     </p>
                   )}
                   <div className="w-full bg-gray-200 rounded-full h-1.5 max-w-sm mx-auto">
                     <div
-                      className={`${isVideoMode ? "bg-purple-500" : "bg-blue-500"} h-1.5 rounded-full transition-all`}
+                      className={`${isVideoMode ? "bg-purple-500" : "bg-blue-500 animate-pulse"} h-1.5 rounded-full transition-all`}
                       style={{
+                        // 影片照經過的時間往前走；圖片沒有可靠的進度，整條閃動表示還在做。
                         width: isVideoMode
-                          ? `${Math.min(95, 10 + (videoElapsedSec / 180) * 85)}%`
-                          : "45%",
+                          ? `${Math.min(95, 10 + (videoElapsedSec / 300) * 85)}%`
+                          : "100%",
                       }}
                     />
                   </div>
