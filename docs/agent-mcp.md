@@ -54,6 +54,27 @@ bearer_token_env_var = "AICHUANG_MCP_TOKEN"
 | `get_job` | 否 | 查進度；`status` 為 `succeeded` 時回傳每張圖的永久 CDN 網址 |
 | `write_post` | 否 | 依平台寫文案與 hashtag，可看圖寫（只接受本站圖片網址） |
 
+### 作品庫、改圖、數位人、成片（`server/agentMcpStudio.ts`）
+
+這些工具走網站自己的路由（`server/agentSiteBridge.ts`），扣款、退款、內容檢查都和網站同一套。
+
+| 工具 | 扣積分 | 用途 |
+|---|---|---|
+| `list_works` | 否 | 這個帳號做好的圖片與影片（每頁 30 件）；不含成人向作品 |
+| `edit_image` | 是 | 拿本站的一張圖照提示詞改成新的一張，可帶其他參考圖 |
+| `avatar_create` | 是 | 數位人：人像照＋一段話（200 字內）＋聲音。每秒 4 積分，照實際秒數結算。`consent` 必須是 `true` |
+| `finish_video` | 是 | 成片：作品庫的影片加大標題、字幕、0–3 張穿插畫面。成品停在待人工驗收 |
+| `check_progress` | 否 | `images`、`avatar`、`finished_video`（以及原本的 `keyframes`、`video`、`ugc_finish`、`drama_episode`） |
+
+### UGC 短片與漫劇
+
+- UGC：`import_image`、`ugc_write_script`、`ugc_make_keyframes`、`ugc_make_video`、`ugc_finish`
+- 漫劇：`drama_list_projects`、`drama_create_project`、`drama_list_episodes`、`drama_get_episode`、`drama_write_episode`、`drama_plan_next_episode`、`drama_generate_images`、`drama_animate`、`drama_voice_lines`、`drama_add_sound`、`drama_compile`、`drama_finish_draft`
+- 漫劇演員：`drama_cast_ideas`（免費，三個不一樣的版本，只給建議）、`drama_update_cast`（免費，改名字、長相、聲音）
+- 漫劇配樂：`drama_add_music`（12 積分，一集只收一次，之後重新接片都帶著；做不出來自動退）
+
+串接的例子：`create_image` 做一張人像 → `avatar_create` 讓他開口說話 → `list_works` 找到那支影片的 id → `finish_video` 加標題字幕 → `write_post` 寫貼文。
+
 ## 一般流程
 
 1. `list_characters`、`search_library`（服裝）、`list_scenes`、`list_options` 選素材

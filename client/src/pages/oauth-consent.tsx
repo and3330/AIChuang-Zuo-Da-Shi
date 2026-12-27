@@ -120,8 +120,8 @@ export default function OAuthConsentPage() {
             </div>
 
             <ul className="text-sm text-gray-700 space-y-2 bg-gray-50 rounded-xl p-4">
-              <li className="flex gap-2"><i className="fas fa-check text-green-600 mt-0.5" aria-hidden="true"></i>{tr("看你的角色庫、場景庫和積分餘額")}</li>
-              <li className="flex gap-2"><i className="fas fa-check text-green-600 mt-0.5" aria-hidden="true"></i>{tr("用你的積分生成圖片、套圖、短影音和漫劇（價格和網站相同）")}</li>
+              <li className="flex gap-2"><i className="fas fa-check text-green-600 mt-0.5" aria-hidden="true"></i>{tr("看你的角色庫、場景庫、作品庫和積分餘額")}</li>
+              <li className="flex gap-2"><i className="fas fa-check text-green-600 mt-0.5" aria-hidden="true"></i>{tr("用你的積分生成和修改圖片、套圖、短影音、數位人、成片和漫劇（價格和網站相同）")}</li>
               <li className="flex gap-2"><i className="fas fa-times text-gray-400 mt-0.5" aria-hidden="true"></i>{tr("不能看到你的密碼、不能儲值或付款、不能代你發文")}</li>
             </ul>
 

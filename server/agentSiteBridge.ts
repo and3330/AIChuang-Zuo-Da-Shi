@@ -40,7 +40,12 @@ export const AGENT_SITE_PATHS: Array<[string, RegExp]> = [
   ["POST", /^\/api\/drama\/(ai-generate-script|ai-script-directions)$/],
   ["GET", /^\/api\/drama\/episodes\/[\w-]{1,80}$/],
   ["PATCH", /^\/api\/drama\/episodes\/[\w-]{1,80}$/],
-  ["POST", /^\/api\/drama\/episodes\/[\w-]{1,80}\/(voice-lines|sound-fx|generate-images|animate-all|compile)$/],
+  ["POST", /^\/api\/drama\/episodes\/[\w-]{1,80}\/(voice-lines|sound-fx|generate-images|animate-all|compile|music|cast|cast-ideas)$/],
+  ["GET", /^\/api\/vault$/],
+  ["POST", /^\/api\/avatar-videos$/],
+  ["GET", /^\/api\/avatar-videos\/[\w-]{1,80}$/],
+  ["POST", /^\/api\/finished-videos$/],
+  ["GET", /^\/api\/finished-videos\/[\w-]{1,80}$/],
   ["POST", /^\/api\/drama\/episodes\/[\w-]{1,80}\/finish-draft\/\d{1,3}$/],
 ];
 
@@ -81,7 +86,8 @@ export function agentSiteBridge(req: Request, res: Response, next: NextFunction)
 
 /** Call a website route as `userId` (loopback only). */
 export async function callSiteAsUser(port: number, userId: string, req: { method: "GET" | "POST" | "PATCH"; path: string; body?: unknown }): Promise<{ status: number; body: any }> {
-  if (!agentPathAllowed(req.method, req.path)) return { status: 403, body: { error: "這個操作不開放給 MCP。", code: "forbidden" } };
+  // 只比對路徑；查詢參數（例如作品庫的分頁）不算在內
+  if (!agentPathAllowed(req.method, req.path.split("?")[0])) return { status: 403, body: { error: "這個操作不開放給 MCP。", code: "forbidden" } };
   const resp = await fetch(`http://127.0.0.1:${port}${req.path}`, {
     method: req.method,
     headers: { "Content-Type": "application/json", [SECRET_HEADER]: SECRET, [USER_HEADER]: userId, "X-Lang": "zh-TW" },
