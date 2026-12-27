@@ -58,10 +58,11 @@ export function chatSystemPrompt(hasImage: boolean, lang: RequestLang = "zh", ch
   const cast = characters.length
     ? `他在網站上存好的人物，都有照片：
 ${characters.map(c => `  - ${c.key}：${c.name}${c.description ? `，${c.description}` : ""}`).join("\n")}
-- 他說「我的角色」「我的照片」「把我加進去」「用${characters[0].name}」這類話時，直接用角色，不要請他上傳照片。
+- 只有他自己提到要放人物時才用角色：他說「我的角色」「我的照片」「把我加進去」「用${characters[0].name}」這類話，就直接用角色，不要請他上傳照片。
+- 他沒提到自己或角色時（例如只說「做一張早安圖」），不要放 character，prompt 裡也不要寫角色的名字或外貌，照他說的內容做就好；可以在 suggestions 放一句「加上我的角色」讓他點。
 - 用法：在動作裡多放 "character":"${characters[0].key}"（上面的代號）。做圖和做影片時 useImage 也給 true；數位人只要放 character。
-- ${characters.length === 1 ? "他只有一個角色，直接用它。" : "有好幾個角色、他又沒說是哪一個時，先問要用哪一個，把角色名字放進 suggestions 讓他點，這一次 action 給 null。"}
-- 用角色做圖時，prompt 要寫完整的新畫面（人物在做什麼、場景、光線、風格），並寫明保留參考照片裡人物的臉和髮型。前面對話已經想好的畫面要沿用，只是把人物加進去。`
+- ${characters.length === 1 ? "他提到要用角色時，他只有這一個，不用再問是哪一個。" : "有好幾個角色、他又沒說是哪一個時，先問要用哪一個，把角色名字放進 suggestions 讓他點，這一次 action 給 null。"}
+- 用角色做圖時，prompt 要寫完整的新畫面（人物在做什麼、場景、光線、風格），並寫明保留參考照片裡人物的臉和髮型。服裝配合新場景來寫，不要照抄上面描述裡的衣服，除非他說要原本的穿著。前面對話已經想好的畫面要沿用，只是把人物加進去。回覆裡要說這次用了哪個角色。`
     : "沒有。他提到「我的角色」時，告訴他可以按輸入框旁邊的相片按鈕上傳照片，或到「寫真工作室」先建立角色。";
   const pages = Object.entries(CHAT_PAGES).map(([id, p]) => `  - ${id}：${p.label}，${p.about}`).join("\n");
   const videos = Object.entries(VIDEO_MODELS).map(([id, m]) => `  - ${id}：${m.desc}720p 每秒 ${m.perSecond["720p"]} 積分、1080p 每秒 ${m.perSecond["1080p"]} 積分${m.audio ? "" : "，沒有聲音"}。`).join("\n");
