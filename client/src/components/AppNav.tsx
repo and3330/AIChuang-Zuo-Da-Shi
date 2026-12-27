@@ -144,15 +144,15 @@ function CreditsPill({ credits }: { credits: number }) {
   // 從客戶小鎮進來的工作區：點數在小鎮，這裡不能儲值，點了回小鎮看點數。
   if (embed) return (
     <a href={`${embed.returnOrigin}/insights`} target="_blank" rel="noreferrer"
-      className="inline-flex items-center gap-1.5 h-8 px-3 rounded-full bg-amber-50 border border-amber-200 text-amber-700 text-sm font-semibold hover:border-amber-300" data-testid="pill-credits-embed" title={tr("這是你在客戶小鎮的點數，點擊回小鎮儲值")}>
+      className="inline-flex items-center gap-1.5 min-h-8 px-3 rounded-full bg-amber-50 border border-amber-200 text-amber-700 text-sm font-semibold hover:border-amber-300" data-testid="pill-credits-embed" title={tr("這是你在客戶小鎮的點數，點擊回小鎮儲值")}>
       <i className="fas fa-coins text-amber-500 text-xs" />
       {credits.toLocaleString()}
-      <span className="text-[11px] font-medium text-amber-600">{tr("回小鎮儲值")}</span>
+      <span className="text-[0.6875rem] font-medium text-amber-600">{tr("回小鎮儲值")}</span>
     </a>
   );
   return (
     <Link href="/store">
-      <span className="inline-flex items-center gap-1.5 h-8 px-3 rounded-full bg-amber-50 border border-amber-200 text-amber-700 text-sm font-semibold cursor-pointer hover:border-amber-300" data-testid="pill-credits" title={tr("積分餘額，點擊前往儲值")}>
+      <span className="inline-flex items-center gap-1.5 min-h-8 px-3 rounded-full bg-amber-50 border border-amber-200 text-amber-700 text-sm font-semibold cursor-pointer hover:border-amber-300" data-testid="pill-credits" title={tr("積分餘額，點擊前往儲值")}>
         <i className="fas fa-coins text-amber-500 text-xs" />
         {credits.toLocaleString()}
       </span>
@@ -185,12 +185,12 @@ export function NavigationHeader() {
   const assetsActive = [...inGroup("assets"), ...inGroup("admin")].some(d => isActive(location, d.href));
   const meActive = inGroup("me").some(d => isActive(location, d.href));
   const navCls = (active: boolean) =>
-    `relative inline-flex items-center gap-2 h-9 px-2 lg:px-2.5 rounded-lg text-sm font-medium cursor-pointer whitespace-nowrap transition-colors ${active ? "text-indigo-700 bg-indigo-50" : "text-slate-600 hover:bg-slate-100 hover:text-slate-900"}`;
+    `relative inline-flex items-center gap-2 min-h-9 px-2 lg:px-2.5 rounded-lg text-sm font-medium cursor-pointer whitespace-nowrap transition-colors ${active ? "text-indigo-700 bg-indigo-50" : "text-slate-600 hover:bg-slate-100 hover:text-slate-900"}`;
 
   return (
     <header className="sticky top-0 z-40 glass border-b border-indigo-100/70 pt-[env(safe-area-inset-top)]" data-testid="app-header">
       {/* ── 手機：標題列 ── */}
-      <div className="md:hidden h-12 px-2 flex items-center gap-1.5">
+      <div className="md:hidden min-h-12 px-2 flex items-center gap-1.5">
         {isRootTab || !here ? (
           <Link href="/"><span className="w-10 h-10 flex items-center justify-center cursor-pointer" aria-label={tr("回到首頁")}><Logo size="w-7 h-7 text-xs" /></span></Link>
         ) : (
@@ -199,12 +199,12 @@ export function NavigationHeader() {
             <i className="fas fa-chevron-left" />
           </button>
         )}
-        <h1 className="flex-1 min-w-0 text-[17px] font-semibold text-slate-900 truncate">{here?.href === "/" ? tr("AI 創意工坊") : here?.label ?? tr("AI 創意工坊")}</h1>
+        <h1 className="flex-1 min-w-0 text-[1.0625rem] font-semibold text-slate-900 truncate">{here?.href === "/" ? tr("AI 創意工坊") : here?.label ?? tr("AI 創意工坊")}</h1>
         <CreditsPill credits={user.credits ?? 0} />
       </div>
 
       {/* ── 桌面：導覽列 ── */}
-      <div className="hidden md:flex max-w-7xl mx-auto h-14 px-4 lg:px-6 items-center gap-2 lg:gap-3">
+      <div className="hidden md:flex max-w-7xl mx-auto min-h-14 px-4 lg:px-6 items-center gap-2 lg:gap-3">
         <Link href="/">
           <span className="flex items-center gap-2.5 cursor-pointer shrink-0">
             <Logo />
@@ -231,7 +231,7 @@ export function NavigationHeader() {
             <DropdownMenuTrigger asChild>
               <button className={navCls(assetsActive)} aria-label={tr("角色與場景")} data-testid="nav-more">
                 <i className={`fas fa-layer-group text-xs ${assetsActive ? "text-indigo-600" : "text-slate-400"}`} />
-                <span className={LONG_WORDS ? "hidden" : "hidden lg:inline"}>{tr("角色與場景")}</span><i className="fas fa-chevron-down text-[10px]" />
+                <span className={LONG_WORDS ? "hidden" : "hidden lg:inline"}>{tr("角色與場景")}</span><i className="fas fa-chevron-down text-[0.625rem]" />
               </button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="start" className="w-48">
@@ -251,7 +251,7 @@ export function NavigationHeader() {
                   {(user.username || "?").slice(0, 1).toUpperCase()}
                 </span>
                 <span className="text-sm font-medium text-slate-700 hidden lg:inline">{tr("我的")}</span>
-                <i className="fas fa-chevron-down text-[10px] text-slate-400" />
+                <i className="fas fa-chevron-down text-[0.625rem] text-slate-400" />
               </button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end" className="w-52">
@@ -272,10 +272,10 @@ export function NavigationHeader() {
       {/* ── 黃金專區：專區內的頁面切換 ── */}
       {inGoldZone(location) && hasGoldAccess(user) && (
         <div className="border-t border-amber-200/70 bg-amber-50/90" data-testid="gold-zone-bar">
-          <div className="max-w-7xl mx-auto h-10 px-2 md:px-6 flex items-center gap-1 overflow-x-auto whitespace-nowrap text-sm">
+          <div className="max-w-7xl mx-auto min-h-10 px-2 md:px-6 flex items-center gap-1 overflow-x-auto whitespace-nowrap text-sm">
             <Link href="/gold">
               <span className="inline-flex items-center gap-1.5 h-7 px-2.5 rounded-full bg-amber-400 text-amber-950 text-xs font-bold cursor-pointer shrink-0">
-                <i className="fas fa-crown text-[10px]" />{tr("黃金專區")}
+                <i className="fas fa-crown text-[0.625rem]" />{tr("黃金專區")}
               </span>
             </Link>
             {GOLD_PAGES.map(g => {
@@ -316,14 +316,14 @@ export default function MobileTabBar() {
   const sheetSections = sheetGroups(listed, !!embedded);
 
   const tabCls = (active: boolean) => `flex-1 min-w-0 h-full flex flex-col items-center justify-center gap-0.5 select-none ${active ? "text-indigo-600" : "text-slate-400 active:text-slate-600"}`;
-  const iconCls = (active: boolean) => `h-8 w-full max-w-[48px] rounded-full flex items-center justify-center transition-all ${active ? "bg-brand text-white shadow-glow" : ""}`;
-  const labelCls = (active: boolean) => `max-w-full truncate leading-[1.15] ${LONG_WORDS ? "text-[12px] tracking-tight" : "text-[13px]"} ${active ? "font-semibold" : "font-medium"}`;
+  const iconCls = (active: boolean) => `h-[32px] shrink-0 w-full max-w-[48px] rounded-full flex items-center justify-center transition-all ${active ? "bg-brand text-white shadow-glow" : ""}`;
+  const labelCls = (active: boolean) => `max-w-full shrink-0 truncate leading-[1.15] ${LONG_WORDS ? "text-[0.75rem] tracking-tight" : "text-[0.8125rem]"} ${active ? "font-semibold" : "font-medium"}`;
 
   const tabLink = (tab: Destination) => {
     const active = isActive(location, tab.href);
     return (
       <Link key={tab.href} href={tab.href} className={tabCls(active)} aria-current={active ? "page" : undefined} data-testid={`tab-${tab.href}`}>
-        <span className={iconCls(active)}><i className={`fas ${tab.icon} text-[22px]`} /></span>
+        <span className={iconCls(active)}><i className={`fas ${tab.icon} text-[1.375rem]`} /></span>
         <span className={labelCls(active)}>{tabName(tab.href, tab.short ?? tab.label)}</span>
       </Link>
     );
@@ -333,13 +333,14 @@ export default function MobileTabBar() {
     <>
       <nav className="md:hidden fixed bottom-0 inset-x-0 z-50 glass border-t border-indigo-100/70 pb-[env(safe-area-inset-bottom)]" aria-label={tr("主要導覽")} data-testid="mobile-tab-bar">
         {/* 左右兩半一樣寬，AI+ 才會在螢幕正中間（左右各兩格）。 */}
-        <div className="flex items-stretch h-14">
+        {/* 高度用 px：手機把字放大時，根字級會被調小（見 lib/textZoom），rem 的高度會跟著變矮。 */}
+        <div className="flex items-stretch h-[56px]">
           <div className="flex-1 min-w-0 flex">{tabs.slice(0, 2).map(tabLink)}</div>
           <div className="w-[68px] shrink-0 relative"><AiPlusButton size="tab" /></div>
           <div className="flex-1 min-w-0 flex">
             {tabs.slice(2).map(tabLink)}
             <button onClick={() => setSheetOpen(true)} className={tabCls(meActive)} aria-haspopup="dialog" data-testid="tab-me">
-              <span className={iconCls(meActive)}><i className="fas fa-user text-[22px]" /></span>
+              <span className={iconCls(meActive)}><i className="fas fa-user text-[1.375rem]" /></span>
               <span className={labelCls(meActive)}>{tabName("me", tr("我的"))}</span>
             </button>
           </div>
@@ -357,7 +358,7 @@ export default function MobileTabBar() {
                 <span className="block text-xs font-normal text-slate-500">{tr("積分 {n}", { n: (user.credits ?? 0).toLocaleString() })}</span>
               </span>
               <Link href="/store" onClick={() => setSheetOpen(false)}>
-                <span className="h-9 px-4 rounded-full bg-brand text-white text-xs font-semibold flex items-center shadow-glow">{tr("儲值")}</span>
+                <span className="min-h-9 px-4 rounded-full bg-brand text-white text-xs font-semibold flex items-center shadow-glow">{tr("儲值")}</span>
               </Link>
             </SheetTitle>
           </SheetHeader>
@@ -370,7 +371,7 @@ export default function MobileTabBar() {
                 <Link key={d.href} href={d.href} onClick={() => setSheetOpen(false)}>
                   <span className={`flex flex-col items-center gap-1.5 py-3 rounded-2xl border ${active ? "border-indigo-300 bg-indigo-50" : "border-slate-200 bg-white active:bg-slate-50"}`} data-testid={`quick-${d.href}`}>
                     <span className="w-9 h-9 rounded-xl bg-brand-soft text-indigo-600 flex items-center justify-center"><i className={`fas ${d.icon}`} /></span>
-                    <span className="text-[11px] font-medium text-slate-700">{d.label}</span>
+                    <span className="text-[0.6875rem] font-medium text-slate-700">{d.label}</span>
                   </span>
                 </Link>
               );
@@ -382,7 +383,7 @@ export default function MobileTabBar() {
             <div key={sec.id} className="mb-3" data-testid={`menu-section-${sec.id}`}>
               {sec.collapsed ? (
                 <button type="button" onClick={() => setMoreOpen(v => !v)} aria-expanded={moreOpen}
-                  className="w-full flex items-center justify-between h-11 px-4 rounded-2xl bg-slate-50 text-[15px] text-slate-600 active:bg-slate-100" data-testid="menu-more-toggle">
+                  className="w-full flex items-center justify-between min-h-11 px-4 rounded-2xl bg-slate-50 text-[0.9375rem] text-slate-600 active:bg-slate-100" data-testid="menu-more-toggle">
                   <span>{sec.title}</span><i className={`fas ${moreOpen ? "fa-chevron-up" : "fa-chevron-down"} text-xs text-slate-400`} />
                 </button>
               ) : <p className="px-1 mb-1.5 text-xs font-semibold text-slate-500">{sec.title}</p>}
@@ -390,9 +391,9 @@ export default function MobileTabBar() {
                 <div className={`bg-slate-50 rounded-2xl divide-y divide-slate-200/70 overflow-hidden ${sec.collapsed ? "mt-1.5" : ""}`}>
                   {sec.items.map(d => (
                     <Link key={d.href} href={d.href} onClick={() => setSheetOpen(false)}>
-                      <span className={`flex items-center gap-3 h-12 px-4 active:bg-slate-100 ${isActive(location, d.href) ? "text-indigo-700 font-semibold" : "text-slate-800"}`} data-testid={`menu-${d.href}`}>
+                      <span className={`flex items-center gap-3 min-h-12 px-4 active:bg-slate-100 ${isActive(location, d.href) ? "text-indigo-700 font-semibold" : "text-slate-800"}`} data-testid={`menu-${d.href}`}>
                         <i className={`fas ${d.icon} w-5 text-center text-slate-400`} />
-                        <span className="flex-1 text-[15px]">{d.label}</span>
+                        <span className="flex-1 text-[0.9375rem]">{d.label}</span>
                         <i className="fas fa-chevron-right text-xs text-slate-300" />
                       </span>
                     </Link>
@@ -401,7 +402,7 @@ export default function MobileTabBar() {
               )}
             </div>
           ))}
-          <button onClick={() => { setSheetOpen(false); logout(); }} className="w-full h-12 rounded-2xl bg-slate-50 text-red-600 text-[15px] font-medium active:bg-slate-100" data-testid="button-logout-mobile">
+          <button onClick={() => { setSheetOpen(false); logout(); }} className="w-full h-12 rounded-2xl bg-slate-50 text-red-600 text-[0.9375rem] font-medium active:bg-slate-100" data-testid="button-logout-mobile">
             {tr("登出")}
           </button>
         </SheetContent>

@@ -79,7 +79,7 @@ export function ReferenceCollage({ tiles, onClose }: { tiles: CollageTile[]; onC
         <div className="flex items-center justify-between gap-3 mb-3">
           <h3 className="text-base font-bold text-slate-900">{tr("參考圖拼合卡片")}</h3>
           <div className="flex items-center gap-2">
-            <button onClick={download} disabled={busy} className="h-9 px-3 rounded-lg border border-slate-200 text-sm text-slate-700 hover:border-indigo-300 disabled:opacity-50" data-testid="button-collage-download">
+            <button onClick={download} disabled={busy} className="min-h-9 px-3 rounded-lg border border-slate-200 text-sm text-slate-700 hover:border-indigo-300 disabled:opacity-50" data-testid="button-collage-download">
               <i className="fas fa-download mr-1.5 text-xs" />{busy ? tr("產生中…") : tr("下載拼圖")}
             </button>
             <button onClick={onClose} className="w-9 h-9 rounded-full text-slate-400 hover:bg-slate-100" aria-label={tr("關閉")}><i className="fas fa-xmark" /></button>
@@ -89,7 +89,7 @@ export function ReferenceCollage({ tiles, onClose }: { tiles: CollageTile[]; onC
           {tiles.map(t => (
             <div key={t.label} className="min-w-0 rounded-lg overflow-hidden">
               <div className="bg-slate-800 px-2 py-1.5">
-                <p className="text-[10px] text-slate-400">{t.label}</p>
+                <p className="text-[0.625rem] text-slate-400">{t.label}</p>
                 <p className="text-xs font-semibold text-white truncate" title={t.name}>{t.name}</p>
               </div>
               <div className="bg-slate-200" style={{ aspectRatio: "3 / 4" }}>
@@ -98,7 +98,7 @@ export function ReferenceCollage({ tiles, onClose }: { tiles: CollageTile[]; onC
             </div>
           ))}
         </div>
-        <p className="text-[11px] text-slate-400 mt-3">{tr("生成時會依這個順序把圖交給模型：先人像，再服裝，最後是姿勢。")}</p>
+        <p className="text-[0.6875rem] text-slate-400 mt-3">{tr("生成時會依這個順序把圖交給模型：先人像，再服裝，最後是姿勢。")}</p>
       </div>
     </div>
   );

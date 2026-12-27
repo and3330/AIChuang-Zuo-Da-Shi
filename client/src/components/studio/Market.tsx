@@ -74,7 +74,7 @@ function CheckRow({ on, label, count, onClick, testId }: { on: boolean; label: s
   return (
     <button role="checkbox" aria-checked={on} onClick={onClick} data-testid={testId} disabled={!on && count === 0}
       className="w-full flex items-center gap-2.5 py-2 text-sm text-left disabled:opacity-40">
-      <span className={`w-4 h-4 rounded border flex items-center justify-center text-[9px] shrink-0 ${on ? "bg-indigo-600 border-indigo-600 text-white" : "border-slate-300 bg-white text-transparent"}`}><i className="fas fa-check" /></span>
+      <span className={`w-4 h-4 rounded border flex items-center justify-center text-[0.5625rem] shrink-0 ${on ? "bg-indigo-600 border-indigo-600 text-white" : "border-slate-300 bg-white text-transparent"}`}><i className="fas fa-check" /></span>
       <span className={`flex-1 min-w-0 truncate ${on ? "text-slate-900 font-medium" : "text-slate-700"}`}>{label}</span>
       <span className="text-xs text-slate-500 tabular-nums">{count}</span>
     </button>
@@ -107,7 +107,7 @@ function ModelCard({ m, currency, list, onOpen }: { m: StudioModel; currency: Cu
           <FeatureBadge type={m.type} feature={m.features[0]} />
           <span className="text-xs text-slate-500 truncate">{m.vendor}</span>
         </div>
-        <h3 className="text-[15px] font-semibold text-slate-900 leading-snug mt-2.5 line-clamp-2">{m.name}</h3>
+        <h3 className="text-[0.9375rem] font-semibold text-slate-900 leading-snug mt-2.5 line-clamp-2">{m.name}</h3>
         <p className="text-xs text-slate-500 leading-relaxed mt-1.5 line-clamp-2">{m.description}</p>
         <div className="flex items-end justify-between gap-2 mt-auto pt-3.5">
           <p className="min-w-0">

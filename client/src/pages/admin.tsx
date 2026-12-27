@@ -388,7 +388,7 @@ export default function AdminPage() {
           >
             <i className="fas fa-comments mr-2"></i>{tr("客服對話")}
             {chatList && chatList.reduce((sum, c) => sum + c.unreadCount, 0) > 0 && (
-              <span className="absolute -top-1 -right-1 w-5 h-5 bg-red-500 rounded-full text-white text-[10px] flex items-center justify-center font-bold">
+              <span className="absolute -top-1 -right-1 w-5 h-5 bg-red-500 rounded-full text-white text-[0.625rem] flex items-center justify-center font-bold">
                 {chatList.reduce((sum, c) => sum + c.unreadCount, 0)}
               </span>
             )}
@@ -520,7 +520,7 @@ export default function AdminPage() {
                     <div className="flex justify-between"><span className="text-gray-600">{tr("失敗")}</span><span className="font-medium text-red-500">{tr("{0} 次", { 0: stats.failedImages })}</span></div>
                     <div className="flex justify-between"><span className="text-gray-600">{tr("消耗積分")}</span><span className="font-medium">{tr("{0} 積分", { 0: stats.imageCreditsUsed })}</span></div>
                     <div className="flex justify-between border-t pt-1 mt-1"><span className="text-gray-600">{tr("API 成本")}</span><span className="font-bold text-green-700">${stats.imageCost.toFixed(2)} USD</span></div>
-                    <div className="text-[10px] text-gray-400 text-right">{tr("圖片成本以 USD 計算")}</div>
+                    <div className="text-[0.625rem] text-gray-400 text-right">{tr("圖片成本以 USD 計算")}</div>
                   </div>
                 </div>
                 <div className="bg-indigo-50 rounded-lg p-4">
@@ -530,7 +530,7 @@ export default function AdminPage() {
                     <div className="flex justify-between"><span className="text-gray-600">{tr("失敗")}</span><span className="font-medium text-red-500">{tr("{0} 次", { 0: stats.failedVideos })}</span></div>
                     <div className="flex justify-between"><span className="text-gray-600">{tr("消耗積分")}</span><span className="font-medium">{tr("{0} 積分", { 0: stats.videoCreditsUsed })}</span></div>
                     <div className="flex justify-between border-t pt-1 mt-1"><span className="text-gray-600">{tr("API 成本")}</span><span className="font-bold text-green-700">NT${stats.videoCost.toFixed(2)}</span></div>
-                    <div className="text-[10px] text-gray-400 text-right">{tr("影片成本：720P 5.5/秒、1080P 11/秒（TWD）")}</div>
+                    <div className="text-[0.625rem] text-gray-400 text-right">{tr("影片成本：720P 5.5/秒、1080P 11/秒（TWD）")}</div>
                   </div>
                 </div>
               </div>
@@ -699,7 +699,7 @@ export default function AdminPage() {
                               <div className="font-medium text-sm flex items-center gap-2">
                                 {chat.username}
                                 {chat.unreadCount > 0 && (
-                                  <span className="px-1.5 py-0.5 text-[10px] bg-red-500 text-white rounded-full font-bold">
+                                  <span className="px-1.5 py-0.5 text-[0.625rem] bg-red-500 text-white rounded-full font-bold">
                                     {chat.unreadCount}
                                   </span>
                                 )}
@@ -707,7 +707,7 @@ export default function AdminPage() {
                               <div className="text-xs text-gray-400 mt-0.5 truncate">{chat.email}</div>
                               <div className="text-xs text-gray-500 mt-1 truncate">{chat.lastMessage}</div>
                             </div>
-                            <div className="text-[10px] text-gray-400 whitespace-nowrap ml-2">
+                            <div className="text-[0.625rem] text-gray-400 whitespace-nowrap ml-2">
                               {chat.lastMessageAt ? new Date(chat.lastMessageAt).toLocaleString(dateLocale(), { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" }) : ""}
                             </div>
                           </div>
@@ -758,7 +758,7 @@ export default function AdminPage() {
                               : "bg-white text-gray-800 rounded-tl-sm shadow-sm border border-gray-100"
                           }`}>
                             {msg.message}
-                            <div className={`text-[10px] mt-1 ${msg.isAdmin ? "text-white/60" : "text-gray-400"}`}>
+                            <div className={`text-[0.625rem] mt-1 ${msg.isAdmin ? "text-white/60" : "text-gray-400"}`}>
                               {new Date(msg.createdAt).toLocaleString(dateLocale(), { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" })}
                             </div>
                           </div>
@@ -907,7 +907,7 @@ export default function AdminPage() {
                               </td>
                               <td className="px-3 py-2">
                                 <div className="text-sm font-medium">{g.username}</div>
-                                <div className="text-[10px] text-gray-400">{g.email}</div>
+                                <div className="text-[0.625rem] text-gray-400">{g.email}</div>
                               </td>
                               <td className="px-3 py-2">
                                 {g.category === "image" ? (
@@ -1021,12 +1021,12 @@ export default function AdminPage() {
                             <div className="font-medium text-sm flex items-center gap-2">
                               {u.username}
                               {u.isAdmin && (
-                                <span className="px-1.5 py-0.5 text-[10px] bg-red-100 text-red-700 rounded">{tr("管理員")}</span>
+                                <span className="px-1.5 py-0.5 text-[0.625rem] bg-red-100 text-red-700 rounded">{tr("管理員")}</span>
                               )}
                               {u.isGold ? (
-                                <span className="px-1.5 py-0.5 text-[10px] bg-amber-100 text-amber-800 rounded">{tr("黃金")}</span>
+                                <span className="px-1.5 py-0.5 text-[0.625rem] bg-amber-100 text-amber-800 rounded">{tr("黃金")}</span>
                               ) : u.isMember ? (
-                                <span className="px-1.5 py-0.5 text-[10px] bg-indigo-100 text-indigo-700 rounded">{tr("會員")}</span>
+                                <span className="px-1.5 py-0.5 text-[0.625rem] bg-indigo-100 text-indigo-700 rounded">{tr("會員")}</span>
                               ) : null}
                             </div>
                             <div className="text-xs text-gray-400 mt-0.5">{u.email}</div>
@@ -1035,7 +1035,7 @@ export default function AdminPage() {
                             <div className="text-sm font-semibold text-yellow-600">
                               <i className="fas fa-coins mr-1"></i>{u.credits}
                             </div>
-                            <div className="text-[10px] text-gray-400">{tr("{0} 次生成", { 0: u.totalGenerations })}</div>
+                            <div className="text-[0.625rem] text-gray-400">{tr("{0} 次生成", { 0: u.totalGenerations })}</div>
                           </div>
                         </div>
                       </button>

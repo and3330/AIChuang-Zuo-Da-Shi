@@ -114,7 +114,7 @@ export function MyVoicesPanel() {
                 <p className="font-semibold text-slate-900 truncate">{v.name}</p>
                 {v.seconds != null && <p className="text-xs text-slate-400">{tr("錄音 {n} 秒", { n: Math.round(v.seconds) })}</p>}
               </div>
-              <button type="button" onClick={() => remove(v)} className="h-11 px-4 rounded-xl border border-red-200 text-red-600 text-sm font-semibold" data-testid={`voice-delete-${v.id}`}>
+              <button type="button" onClick={() => remove(v)} className="min-h-11 px-4 rounded-xl border border-red-200 text-red-600 text-sm font-semibold" data-testid={`voice-delete-${v.id}`}>
                 {tr("刪除")}
               </button>
             </li>
@@ -148,7 +148,7 @@ export function MyVoicesPanel() {
                 <i className="fas fa-stop mr-2" aria-hidden="true" />{tr("錄好了（{n} 秒）", { n: elapsed })}
               </button>
             )}
-            <label className="h-14 px-4 rounded-2xl border-2 border-slate-200 bg-white text-slate-700 text-sm font-semibold flex items-center cursor-pointer">
+            <label className="min-h-14 px-4 rounded-2xl border-2 border-slate-200 bg-white text-slate-700 text-sm font-semibold flex items-center cursor-pointer">
               <i className="fas fa-upload mr-2" aria-hidden="true" />{tr("上傳錄音檔")}
               <input type="file" accept="audio/*" className="sr-only" onChange={e => { pickFile(e.target.files?.[0]); e.target.value = ""; }} data-testid="voice-file" />
             </label>
@@ -161,7 +161,7 @@ export function MyVoicesPanel() {
               <div>
                 <label htmlFor="voice-name" className="block text-sm font-bold text-slate-900 mb-1.5">{tr("第 2 步：幫這個聲音取個名字")}</label>
                 <input id="voice-name" value={name} maxLength={CUSTOM_VOICE_NAME_MAX} onChange={e => setName(e.target.value)} placeholder={tr("例如：我的聲音")}
-                  className="w-full h-12 px-3.5 rounded-xl border border-slate-300 text-base" data-testid="voice-name" />
+                  className="w-full min-h-12 px-3.5 rounded-xl border border-slate-300 text-base" data-testid="voice-name" />
               </div>
               <label className="flex items-start gap-3 text-base text-slate-800 cursor-pointer">
                 <input type="checkbox" checked={consent} onChange={e => setConsent(e.target.checked)} className="mt-1 w-6 h-6 shrink-0" data-testid="voice-consent" />
@@ -173,7 +173,7 @@ export function MyVoicesPanel() {
           {error && <p className="text-sm font-semibold text-red-600" role="alert" data-testid="voice-error">{error}</p>}
 
           <div className="flex gap-2.5">
-            <button type="button" onClick={reset} disabled={busy} className="h-12 px-5 rounded-xl border border-slate-300 text-slate-700 font-semibold">{tr("取消")}</button>
+            <button type="button" onClick={reset} disabled={busy} className="min-h-12 px-5 rounded-xl border border-slate-300 text-slate-700 font-semibold">{tr("取消")}</button>
             <button type="button" onClick={save} disabled={!clip || recording || tooShort || !name.trim() || !consent || busy}
               className="flex-1 h-12 rounded-xl bg-indigo-600 text-white font-bold disabled:opacity-40" data-testid="voice-save">
               {busy ? tr("正在建立聲音…") : tr("存成我的聲音")}

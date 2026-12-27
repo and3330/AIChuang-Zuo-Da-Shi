@@ -91,8 +91,8 @@ export function Onboarding() {
                 {tr("開始做我的第一組寫真")}<i className="fas fa-arrow-right ml-2 text-xs" />
               </button>
               <div className="flex items-center justify-between mt-2">
-                <button onClick={() => setShowOthers(true)} className="h-11 px-2 text-sm text-indigo-600" data-testid="onboarding-others">{tr("我想先做別的")}</button>
-                <button onClick={() => finish()} className="h-11 px-2 text-sm text-slate-400" data-testid="onboarding-skip">{tr("略過")}</button>
+                <button onClick={() => setShowOthers(true)} className="min-h-11 px-2 text-sm text-indigo-600" data-testid="onboarding-others">{tr("我想先做別的")}</button>
+                <button onClick={() => finish()} className="min-h-11 px-2 text-sm text-slate-400" data-testid="onboarding-skip">{tr("略過")}</button>
               </div>
             </>
           ) : (
@@ -110,8 +110,8 @@ export function Onboarding() {
                   </button>
                 ))}
               </div>
-              <p className="text-[11px] text-slate-400 mt-3">{tr("不管先做哪一個，第一次建立角色的四視圖都是免費的。")}</p>
-              <button onClick={() => setShowOthers(false)} className="mt-1 h-11 px-2 text-sm text-slate-500">{tr("← 回到寫真步驟")}</button>
+              <p className="text-[0.6875rem] text-slate-400 mt-3">{tr("不管先做哪一個，第一次建立角色的四視圖都是免費的。")}</p>
+              <button onClick={() => setShowOthers(false)} className="mt-1 min-h-11 px-2 text-sm text-slate-500">{tr("← 回到寫真步驟")}</button>
             </>
           )}
         </div>

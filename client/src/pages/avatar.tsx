@@ -225,7 +225,7 @@ export default function AvatarPage() {
             <div className="flex-1 min-w-[12rem] text-sm text-slate-600 leading-relaxed">
               <p>{tr("請用正面、臉部清楚、光線充足的半身照，效果最好。")}</p>
               {preview && <button type="button" onClick={() => fileRef.current?.click()} className="mt-2 font-semibold text-indigo-600 underline underline-offset-4">{tr("換一張")}</button>}
-              <button type="button" onClick={() => setPicking(true)} className="mt-3 flex items-center justify-center gap-2 h-12 px-4 rounded-xl border border-slate-200 bg-white text-base font-semibold text-slate-700 hover:border-indigo-300" data-testid="avatar-pick-vault">
+              <button type="button" onClick={() => setPicking(true)} className="mt-3 flex items-center justify-center gap-2 min-h-12 px-4 rounded-xl border border-slate-200 bg-white text-base font-semibold text-slate-700 hover:border-indigo-300" data-testid="avatar-pick-vault">
                 <i className="fas fa-images text-sm" aria-hidden="true" />{tr("從作品庫選一張")}
               </button>
             </div>
@@ -259,7 +259,7 @@ export default function AvatarPage() {
           <div className="inline-flex p-1 rounded-full bg-slate-100 mb-3" role="tablist">
             {AVATAR_SCRIPT_TABS.map(t => (
               <button key={t.id} type="button" role="tab" aria-selected={tab === t.id} onClick={() => setTab(t.id)}
-                className={`h-11 px-5 rounded-full text-base font-bold ${tab === t.id ? "bg-white text-orange-600 shadow" : "text-slate-600"}`}
+                className={`min-h-11 px-5 rounded-full text-base font-bold ${tab === t.id ? "bg-white text-orange-600 shadow" : "text-slate-600"}`}
                 data-testid={`avatar-tab-${t.id}`}>{tr(t.label)}</button>
             ))}
           </div>
@@ -298,7 +298,7 @@ export default function AvatarPage() {
             <div className="flex flex-wrap gap-2" role="radiogroup" aria-label={tr("說話風格")}>
               {AVATAR_SCRIPT_STYLES.map(o => (
                 <button key={o.id} type="button" role="radio" aria-checked={style === o.id} onClick={() => setStyle(o.id)}
-                  className={`h-11 px-4 rounded-full border-2 text-base font-semibold ${style === o.id ? "border-indigo-500 bg-indigo-600 text-white" : "border-slate-200 bg-white text-slate-700"}`}
+                  className={`min-h-11 px-4 rounded-full border-2 text-base font-semibold ${style === o.id ? "border-indigo-500 bg-indigo-600 text-white" : "border-slate-200 bg-white text-slate-700"}`}
                   data-testid={`avatar-style-${o.id}`}>{tr(o.label)}</button>
               ))}
             </div>
@@ -306,7 +306,7 @@ export default function AvatarPage() {
             <div className="flex flex-wrap gap-2" role="radiogroup" aria-label={tr("長度")}>
               {AVATAR_SCRIPT_LENGTHS.map(o => (
                 <button key={o.id} type="button" role="radio" aria-checked={length === o.id} onClick={() => setLength(o.id)}
-                  className={`h-11 px-4 rounded-full border-2 text-base font-semibold ${length === o.id ? "border-indigo-500 bg-indigo-600 text-white" : "border-slate-200 bg-white text-slate-700"}`}
+                  className={`min-h-11 px-4 rounded-full border-2 text-base font-semibold ${length === o.id ? "border-indigo-500 bg-indigo-600 text-white" : "border-slate-200 bg-white text-slate-700"}`}
                   data-testid={`avatar-length-${o.id}`}>{tr(o.label)}</button>
               ))}
             </div>
@@ -392,7 +392,7 @@ export default function AvatarPage() {
                 <div className="mt-3 flex items-center justify-between gap-3 flex-wrap">
                   <p className="text-sm text-slate-600">{tr("影片 {s} 秒，共使用 {c} 積分。", { s: active.seconds ?? 0, c: active.creditsUsed ?? 0 })}</p>
                   <a href={active.videoUrl} download target="_blank" rel="noreferrer"
-                    className="inline-flex items-center gap-2 h-12 px-5 rounded-full bg-indigo-600 text-white text-base font-bold" data-testid="avatar-download">
+                    className="inline-flex items-center gap-2 min-h-12 px-5 rounded-full bg-indigo-600 text-white text-base font-bold" data-testid="avatar-download">
                     <i className="fas fa-download" aria-hidden="true" />{tr("下載")}
                   </a>
                 </div>
@@ -401,7 +401,7 @@ export default function AvatarPage() {
                   <p className="text-lg font-extrabold text-slate-900">{tr("要不要做成可以直接傳出去的成片？")}</p>
                   <p className="text-base text-slate-600 mt-1">{tr("加上大標題、字幕和穿插畫面，變成一支完整的直式影片。")}</p>
                   <Link href={`/finish?source=${active.id}`}>
-                    <span className="mt-3 inline-flex items-center justify-center gap-2 h-14 px-6 rounded-full bg-gradient-to-r from-rose-500 to-fuchsia-600 text-white text-lg font-extrabold cursor-pointer" data-testid="avatar-finish-go">
+                    <span className="mt-3 inline-flex items-center justify-center gap-2 min-h-14 px-6 rounded-full bg-gradient-to-r from-rose-500 to-fuchsia-600 text-white text-lg font-extrabold cursor-pointer" data-testid="avatar-finish-go">
                       <i className="fas fa-film" aria-hidden="true" />{tr("做成成片")}
                     </span>
                   </Link>
@@ -417,7 +417,7 @@ export default function AvatarPage() {
                 <p className="text-base text-slate-600 mt-1">{tr("積分已經退回，可以直接再試一次。")}</p>
                 {/* 照片和要說的話還在上面，不用重填。 */}
                 <button onClick={submit} disabled={!!missing || submitting}
-                  className="mt-3 inline-flex items-center justify-center gap-2 h-14 px-6 rounded-full bg-indigo-600 text-white text-lg font-extrabold disabled:opacity-40" data-testid="avatar-retry">
+                  className="mt-3 inline-flex items-center justify-center gap-2 min-h-14 px-6 rounded-full bg-indigo-600 text-white text-lg font-extrabold disabled:opacity-40" data-testid="avatar-retry">
                   <i className={`fas ${submitting ? "fa-spinner fa-spin" : "fa-rotate-right"}`} aria-hidden="true" />{tr("再試一次")}
                 </button>
                 {missing && <p className="text-sm text-slate-500 mt-2">{missing}</p>}

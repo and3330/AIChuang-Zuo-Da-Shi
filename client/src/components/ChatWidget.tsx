@@ -329,7 +329,7 @@ export default function ChatWidget() {
           <i className="fas fa-comment-dots text-white text-xl"></i>
         )}
         {!isOpen && unreadCount > 0 && (
-          <span className="absolute -top-1 -right-1 w-5 h-5 bg-red-500 rounded-full text-white text-[10px] flex items-center justify-center font-bold animate-pulse">
+          <span className="absolute -top-1 -right-1 w-5 h-5 bg-red-500 rounded-full text-white text-[0.625rem] flex items-center justify-center font-bold animate-pulse">
             {unreadCount}
           </span>
         )}

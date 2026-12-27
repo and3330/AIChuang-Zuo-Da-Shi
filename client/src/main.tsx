@@ -1,6 +1,9 @@
 import { createRoot } from "react-dom/client";
 import { loadLanguage } from "./lib/i18n";
 import "./index.css";
+import { watchTextZoom } from "./lib/textZoom";
+
+watchTextZoom();
 
 // The interface language is downloaded first; only then are the app's modules loaded, because many of
 // them translate their text once, when they are first imported.

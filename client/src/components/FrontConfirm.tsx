@@ -96,7 +96,7 @@ export function FrontConfirm({ characterId, onDone, onLater }: {
           <div className="rounded-xl overflow-hidden border border-slate-200 bg-slate-50" style={{ aspectRatio: "3 / 4" }}>
             {chosen && <img src={chosen} alt={tr("你的主照片")} className="w-full h-full object-cover" />}
           </div>
-          <figcaption className="text-[11px] text-slate-500 text-center mt-1">{tr("你的主照片")}</figcaption>
+          <figcaption className="text-[0.6875rem] text-slate-500 text-center mt-1">{tr("你的主照片")}</figcaption>
         </figure>
         <figure>
           <div className="rounded-xl overflow-hidden border border-indigo-300 bg-slate-50 flex items-center justify-center" style={{ aspectRatio: "3 / 4" }}>
@@ -106,13 +106,13 @@ export function FrontConfirm({ characterId, onDone, onLater }: {
                 ? <img src={front} alt={tr("AI 生成的正面圖")} className="w-full h-full object-cover" data-testid="img-front-confirm" />
                 : <p className="text-xs text-slate-400 px-3 text-center">{tr("還沒有正面圖")}</p>}
           </div>
-          <figcaption className="text-[11px] text-slate-500 text-center mt-1">{tr("AI 生成的正面圖")}</figcaption>
+          <figcaption className="text-[0.6875rem] text-slate-500 text-center mt-1">{tr("AI 生成的正面圖")}</figcaption>
         </figure>
       </div>
       {faceCard && !working && (
         <div className="flex items-center gap-3 mt-3 rounded-xl bg-slate-50 border border-slate-200 p-2" data-testid="front-confirm-facecard">
           <img src={faceCard} alt={tr("臉卡")} className="w-16 h-16 rounded-lg object-cover" />
-          <p className="text-[11px] text-slate-600 leading-relaxed">{tr("這是 AI 從你的臉部照片做出的臉卡（標準正臉）。角色之後的每張圖都會以它為準。")}</p>
+          <p className="text-[0.6875rem] text-slate-600 leading-relaxed">{tr("這是 AI 從你的臉部照片做出的臉卡（標準正臉）。角色之後的每張圖都會以它為準。")}</p>
         </div>
       )}
 
@@ -130,7 +130,7 @@ export function FrontConfirm({ characterId, onDone, onLater }: {
           <input ref={fileInput} type="file" accept="image/jpeg,image/png,image/webp" multiple className="hidden" onChange={e => void addFiles(e.target.files)} data-testid="input-front-new-photos" />
           <div className="mt-4">
               <p className="text-xs text-slate-600">{tr("不像的話，可以先換一張主照片（選臉最清楚的正面照）：")}</p>
-              <p className="text-[11px] text-slate-500 mt-0.5">{tr("也可以上傳新的照片（例如更清楚的正面照），重新生成時會一起用上。")}</p>
+              <p className="text-[0.6875rem] text-slate-500 mt-0.5">{tr("也可以上傳新的照片（例如更清楚的正面照），重新生成時會一起用上。")}</p>
               <div className="flex gap-2 mt-2 overflow-x-auto pb-1">
                 {photos.map((url, i) => (
                   <button key={url} onClick={() => setMainPhoto(url === photos[0] ? null : url)} aria-pressed={url === chosen}
@@ -145,7 +145,7 @@ export function FrontConfirm({ characterId, onDone, onLater }: {
                 {newPhotos.length + uploading < MAX_FACE_PHOTOS && (
                   <button onClick={() => fileInput.current?.click()} disabled={retry.isPending}
                     className="shrink-0 w-14 rounded-lg border-2 border-dashed border-slate-300 hover:border-indigo-400 text-slate-400 hover:text-indigo-500 flex flex-col items-center justify-center gap-0.5" style={{ aspectRatio: "3 / 4" }} data-testid="button-front-upload">
-                    <i className="fas fa-plus text-sm" /><span className="text-[9px] leading-tight">{tr("上傳新照片")}</span>
+                    <i className="fas fa-plus text-sm" /><span className="text-[0.5625rem] leading-tight">{tr("上傳新照片")}</span>
                   </button>
                 )}
               </div>
@@ -160,7 +160,7 @@ export function FrontConfirm({ characterId, onDone, onLater }: {
             className="mt-3 w-full h-11 rounded-xl border border-slate-300 text-slate-700 text-sm font-semibold hover:border-indigo-400 hover:text-indigo-600 disabled:opacity-40" data-testid="button-front-retry">
             {freeLeft > 0 ? tr("不像，重新生成（還可免費 {0} 次）", { 0: freeLeft }) : tr("不像，重新生成（{0} 積分）", { 0: IMAGE_COST })}
           </button>
-          <p className="text-[11px] text-slate-400 mt-2 text-center">{tr("也可以先關掉，之後在角色庫的角色卡片上再確認。")}</p>
+          <p className="text-[0.6875rem] text-slate-400 mt-2 text-center">{tr("也可以先關掉，之後在角色庫的角色卡片上再確認。")}</p>
         </>
       )}
 

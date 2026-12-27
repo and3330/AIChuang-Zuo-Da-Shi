@@ -35,7 +35,7 @@ export function ShowcaseHeader() {
   if (user) return <NavigationHeader />;
   return (
     <header className="sticky top-0 z-40 glass border-b border-indigo-100/70" data-testid="showcase-public-header">
-      <div className="max-w-7xl mx-auto h-14 px-4 md:px-6 flex items-center gap-4">
+      <div className="max-w-7xl mx-auto min-h-14 px-4 md:px-6 flex items-center gap-4">
         <Link href="/">
           <span className="flex items-center gap-2.5 cursor-pointer">
             <span className="w-8 h-8 rounded-xl bg-brand shadow-glow text-white text-sm flex items-center justify-center"><i className="fas fa-wand-magic-sparkles" /></span>
@@ -45,7 +45,7 @@ export function ShowcaseHeader() {
         <Link href="/wall"><span className="text-sm font-medium text-slate-600 hover:text-slate-900 cursor-pointer">{tr("作品牆")}</span></Link>
         <span className="flex-1" />
         <Link href="/login">
-          <span className="inline-flex items-center h-9 px-4 rounded-full bg-indigo-600 text-white text-sm font-semibold cursor-pointer" data-testid="showcase-login">{tr("免費註冊／登入")}</span>
+          <span className="inline-flex items-center min-h-9 px-4 rounded-full bg-indigo-600 text-white text-sm font-semibold cursor-pointer" data-testid="showcase-login">{tr("免費註冊／登入")}</span>
         </Link>
       </div>
     </header>
@@ -66,9 +66,9 @@ export function PostCard({ post, showStatus = false }: { post: PostCardData; sho
           {post.kind === "video"
             ? <video src={post.mediaUrl} muted playsInline preload="metadata" className="w-full block" />
             : <img src={post.mediaUrl} alt={post.title || tr("作品")} loading="lazy" className="w-full block" />}
-          {post.kind === "video" && <span className="absolute top-2 right-2 w-7 h-7 rounded-full bg-black/60 text-white flex items-center justify-center"><i className="fas fa-play text-[10px]" /></span>}
+          {post.kind === "video" && <span className="absolute top-2 right-2 w-7 h-7 rounded-full bg-black/60 text-white flex items-center justify-center"><i className="fas fa-play text-[0.625rem]" /></span>}
           {showStatus && post.status !== "approved" && (
-            <span className={`absolute top-2 left-2 px-2 py-0.5 rounded-full text-[11px] font-semibold ${post.status === "pending" ? "bg-amber-400 text-amber-950" : "bg-red-500 text-white"}`}>
+            <span className={`absolute top-2 left-2 px-2 py-0.5 rounded-full text-[0.6875rem] font-semibold ${post.status === "pending" ? "bg-amber-400 text-amber-950" : "bg-red-500 text-white"}`}>
               {post.status === "pending" ? tr("審核中") : tr("未通過")}
             </span>
           )}
@@ -76,7 +76,7 @@ export function PostCard({ post, showStatus = false }: { post: PostCardData; sho
         <span className="block p-2.5">
           {post.title && <span className="block text-sm font-semibold text-slate-900 truncate">{post.title}</span>}
           <span className="flex items-center gap-2 mt-1 text-xs text-slate-500">
-            <Avatar author={post.author} size="w-5 h-5 text-[10px]" />
+            <Avatar author={post.author} size="w-5 h-5 text-[0.625rem]" />
             <span className="flex-1 min-w-0 truncate">{post.author.username}</span>
             <span className={post.liked ? "text-rose-500" : ""}><i className={`${post.liked ? "fas" : "far"} fa-heart mr-1`} />{post.likeCount}</span>
             <span><i className="far fa-comment mr-1" />{post.commentCount}</span>

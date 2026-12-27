@@ -58,7 +58,7 @@ export function StepBar({ current, reached, onPick }: { current: number; reached
               className={`w-full min-h-[52px] rounded-2xl px-1 py-1.5 flex flex-col items-center justify-center gap-0.5 border ${on ? "bg-indigo-600 border-indigo-600 text-white" : n < current || open ? "bg-indigo-50 border-indigo-200 text-indigo-700" : "bg-white border-slate-200 text-slate-500"}`}
               data-testid={`drama-step-${n}`}>
               <span className="text-sm font-bold leading-none">{n < current ? <i className="fas fa-check" aria-hidden /> : n}</span>
-              <span className="text-[15px] font-bold leading-tight">{label}</span>
+              <span className="text-[0.9375rem] font-bold leading-tight">{label}</span>
             </button>
           </li>
         );

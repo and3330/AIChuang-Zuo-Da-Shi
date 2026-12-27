@@ -80,7 +80,7 @@ export default function CreatorPage() {
   const minePosts: PostCardData[] = (mine?.items ?? []).map(m => ({ ...m, createdAt: m.createdAt ? String(m.createdAt) : null, author, liked: false }));
   const waiting = minePosts.filter(m => m.status !== "approved").length;
   const stat = (n: number, label: string) => (
-    <span className="text-center"><span className="block text-lg font-bold text-slate-900 tabular-nums">{n.toLocaleString()}</span><span className="block text-[11px] text-slate-500">{label}</span></span>
+    <span className="text-center"><span className="block text-lg font-bold text-slate-900 tabular-nums">{n.toLocaleString()}</span><span className="block text-[0.6875rem] text-slate-500">{label}</span></span>
   );
   const items = posts?.items ?? [];
   const pages = posts ? Math.max(1, Math.ceil(posts.total / posts.pageSize)) : 1;
@@ -99,8 +99,8 @@ export default function CreatorPage() {
                   <textarea value={bioDraft} onChange={e => setBioDraft(e.target.value)} maxLength={160} rows={3} placeholder={tr("介紹一下你自己和你的創作風格（最多 160 字）")}
                     className="w-full px-3 py-2 border border-slate-200 rounded-xl text-sm" data-testid="input-bio" />
                   <div className="flex gap-2 mt-2">
-                    <button onClick={saveBio} disabled={busy} className="h-9 px-4 rounded-lg bg-indigo-600 text-white text-sm font-semibold disabled:opacity-40" data-testid="button-save-bio">{tr("儲存")}</button>
-                    <button onClick={() => setEditing(false)} className="h-9 px-4 rounded-lg border border-slate-200 text-sm text-slate-600">{tr("取消")}</button>
+                    <button onClick={saveBio} disabled={busy} className="min-h-9 px-4 rounded-lg bg-indigo-600 text-white text-sm font-semibold disabled:opacity-40" data-testid="button-save-bio">{tr("儲存")}</button>
+                    <button onClick={() => setEditing(false)} className="min-h-9 px-4 rounded-lg border border-slate-200 text-sm text-slate-600">{tr("取消")}</button>
                   </div>
                 </div>
               ) : (
@@ -109,9 +109,9 @@ export default function CreatorPage() {
             </div>
             <div className="flex items-center gap-2">
               {profile.isSelf ? (
-                !editing && <button onClick={() => { setBioDraft(profile.bio); setEditing(true); }} className="h-10 px-4 rounded-full border border-slate-200 text-sm text-slate-700 hover:border-indigo-300" data-testid="button-edit-bio">{tr("編輯自我介紹")}</button>
+                !editing && <button onClick={() => { setBioDraft(profile.bio); setEditing(true); }} className="min-h-10 px-4 rounded-full border border-slate-200 text-sm text-slate-700 hover:border-indigo-300" data-testid="button-edit-bio">{tr("編輯自我介紹")}</button>
               ) : (
-                <button onClick={toggleFollow} disabled={busy} className={`h-10 px-6 rounded-full text-sm font-semibold ${profile.isFollowing ? "border border-slate-200 text-slate-600" : "bg-slate-900 text-white"}`} data-testid="button-follow">
+                <button onClick={toggleFollow} disabled={busy} className={`min-h-10 px-6 rounded-full text-sm font-semibold ${profile.isFollowing ? "border border-slate-200 text-slate-600" : "bg-slate-900 text-white"}`} data-testid="button-follow">
                   {profile.isFollowing ? tr("追蹤中") : tr("追蹤")}
                 </button>
               )}

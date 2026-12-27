@@ -507,12 +507,12 @@ export default function UgcPage() {
           <div className="flex items-center justify-between gap-3">
             <h1 className="text-xl md:text-2xl font-bold text-slate-900">{tr("UGC 實拍短片")}</h1>
             <button type="button" onClick={toggleSimple} aria-pressed={!simple}
-              className="shrink-0 h-10 px-3.5 rounded-full border border-slate-200 bg-white text-sm font-medium text-slate-700 flex items-center gap-1.5" data-testid="toggle-ugc-simple">
+              className="shrink-0 min-h-10 px-3.5 rounded-full border border-slate-200 bg-white text-sm font-medium text-slate-700 flex items-center gap-1.5" data-testid="toggle-ugc-simple">
               <i className={`fas ${simple ? "fa-sliders" : "fa-wand-magic-sparkles"} text-xs`} aria-hidden="true" />{simple ? tr("專家版") : tr("簡單版")}
             </button>
           </div>
           <p className="text-sm text-slate-500 mt-1">{tr("給一件商品，AI 幫你寫一支直式帶貨短片的商品腳本與分鏡，再用你的角色一次拍完整支，不用自己剪接。寫腳本免費，每一步都會先顯示要花多少積分。")}</p>
-          <p className="text-[11px] text-slate-400 mt-1">{tr("進度會自動存在這台裝置的瀏覽器裡。")}<button onClick={newProject} className="ml-1 underline text-indigo-600" data-testid="button-ugc-new">{tr("開新專案")}</button></p>
+          <p className="text-[0.6875rem] text-slate-400 mt-1">{tr("進度會自動存在這台裝置的瀏覽器裡。")}<button onClick={newProject} className="ml-1 underline text-indigo-600" data-testid="button-ugc-new">{tr("開新專案")}</button></p>
         </header>
 
         <Section n={1} title={tr("商品")}>
@@ -529,15 +529,15 @@ export default function UgcPage() {
               <button onClick={() => fileRef.current?.click()} disabled={busy}
                 className="w-24 h-24 rounded-xl border-2 border-dashed border-slate-300 hover:border-indigo-400 text-slate-400 hover:text-indigo-500 flex flex-col items-center justify-center gap-1 disabled:opacity-50" data-testid="button-ugc-add">
                 <i className={`fas ${uploading ? "fa-spinner fa-spin" : "fa-plus"} text-lg`} />
-                <span className="text-[11px] font-medium">{productImages.length === 0 ? tr("上傳商品照") : tr("再加一張")}</span>
+                <span className="text-[0.6875rem] font-medium">{productImages.length === 0 ? tr("上傳商品照") : tr("再加一張")}</span>
               </button>
             )}
           </div>
-          <p className="text-[11px] text-slate-500 mt-2">{tr("最多 {0} 張。背景乾淨、商品完整清楚的照片效果最好。", { 0: MAX_PRODUCT_IMAGES })}</p>
+          <p className="text-[0.6875rem] text-slate-500 mt-2">{tr("最多 {0} 張。背景乾淨、商品完整清楚的照片效果最好。", { 0: MAX_PRODUCT_IMAGES })}</p>
           <label className="block mt-3">
             <span className="text-xs text-slate-600">{tr("商品名稱（選填）")}</span>
             <input value={productName} onChange={e => setProductName(e.target.value.slice(0, 80))} placeholder={tr("例如：玫瑰保濕精華 30ml")}
-              className="mt-1 w-full h-11 px-3 border border-slate-200 rounded-xl text-sm" data-testid="input-ugc-name" />
+              className="mt-1 w-full min-h-11 px-3 border border-slate-200 rounded-xl text-sm" data-testid="input-ugc-name" />
           </label>
           <div className="mt-3">
             <div className="flex items-center justify-between gap-2">
@@ -552,7 +552,7 @@ export default function UgcPage() {
             {([["product_sales", tr("帶貨成交"), tr("痛點→放大→商品登場→示範→價格→下單")], ["lead_gen", tr("名單收集"), tr("痛點→放大→轉折→價值→留言／私訊領取")]] as const).map(([k, label, desc]) => (
               <button key={k} onClick={() => { setGoal(k); resetPlan(); }} disabled={busy} className={`p-3 ${chip(goal === k)}`} data-testid={`ugc-goal-${k}`}>
                 <span className="block text-sm font-bold text-slate-900">{label}</span>
-                <span className="block text-[11px] text-slate-500">{desc}</span>
+                <span className="block text-[0.6875rem] text-slate-500">{desc}</span>
               </button>
             ))}
           </div>
@@ -560,18 +560,18 @@ export default function UgcPage() {
             <label className="block">
               <span className="text-xs text-slate-600">{tr("目標受眾（選填）")}</span>
               <input value={audience} onChange={e => setAudience(e.target.value.slice(0, 200))} placeholder={tr("例如：25–35 歲、混合肌的上班族")}
-                className="mt-1 w-full h-11 px-3 border border-slate-200 rounded-xl text-sm" data-testid="input-ugc-audience" />
+                className="mt-1 w-full min-h-11 px-3 border border-slate-200 rounded-xl text-sm" data-testid="input-ugc-audience" />
             </label>
             <label className="block">
               <span className="text-xs text-slate-600">{tr("價格或優惠（選填，只會照抄）")}</span>
               <input value={price} onChange={e => setPrice(e.target.value.slice(0, 120))} placeholder={tr("例如：首購 590 元，買二送一")}
-                className="mt-1 w-full h-11 px-3 border border-slate-200 rounded-xl text-sm" data-testid="input-ugc-price" />
+                className="mt-1 w-full min-h-11 px-3 border border-slate-200 rounded-xl text-sm" data-testid="input-ugc-price" />
             </label>
           </div>
           <label className="block mt-3">
             <span className="text-xs text-slate-600">{tr("結尾要觀眾做什麼（選填）")}</span>
             <input value={cta} onChange={e => setCta(e.target.value.slice(0, 120))} placeholder={goal === "lead_gen" ? tr("例如：留言「想要」我私訊你試用包") : tr("例如：點下方連結，今天下單免運")}
-              className="mt-1 w-full h-11 px-3 border border-slate-200 rounded-xl text-sm" data-testid="input-ugc-cta" />
+              className="mt-1 w-full min-h-11 px-3 border border-slate-200 rounded-xl text-sm" data-testid="input-ugc-cta" />
           </label>
           <label className="block mt-3">
             <span className="text-xs text-slate-600">{tr("參考資料（選填：同類爆款腳本、顧客評價、品牌禁用詞）")}</span>
@@ -601,7 +601,7 @@ export default function UgcPage() {
                 );
               })}
               <button onClick={() => setShowWizard(true)} disabled={busy} className="shrink-0 w-24 rounded-xl border-2 border-dashed border-slate-300 text-slate-400 hover:text-indigo-500 hover:border-indigo-400 flex flex-col items-center justify-center gap-1">
-                <i className="fas fa-plus" /><span className="text-[11px]">{tr("新角色")}</span>
+                <i className="fas fa-plus" /><span className="text-[0.6875rem]">{tr("新角色")}</span>
               </button>
             </div>
           )}
@@ -616,8 +616,8 @@ export default function UgcPage() {
               return (
                 <button key={k} onClick={() => { setModel(k); resetPlan(); }} disabled={busy} className={`p-3 ${chip(model === k)}`} data-testid={`ugc-model-${k}`}>
                   <span className="block text-sm font-bold text-slate-900">{m.label}</span>
-                  <span className="block text-[11px] text-slate-500">{tr("{0} 積分／秒・一次最長 {1} 秒", { 0: m.perSecond[quality], 1: m.maxSeconds })}</span>
-                  <span className="block text-[11px] text-slate-500">{m.keyframes > 1 ? tr("每個鏡頭都有關鍵幀，最穩定") : tr("只有首幀，其餘鏡頭靠提示詞")}{m.audio ? tr("・有現場音") : tr("・無聲")}</span>
+                  <span className="block text-[0.6875rem] text-slate-500">{tr("{0} 積分／秒・一次最長 {1} 秒", { 0: m.perSecond[quality], 1: m.maxSeconds })}</span>
+                  <span className="block text-[0.6875rem] text-slate-500">{m.keyframes > 1 ? tr("每個鏡頭都有關鍵幀，最穩定") : tr("只有首幀，其餘鏡頭靠提示詞")}{m.audio ? tr("・有現場音") : tr("・無聲")}</span>
                 </button>
               );
             })}
@@ -627,7 +627,7 @@ export default function UgcPage() {
             {(["720p", "1080p"] as const).map(q => (
               <button key={q} onClick={() => setQuality(q)} disabled={busy} className={`p-2.5 text-center ${chip(quality === q)}`} data-testid={`ugc-quality-${q}`}>
                 <span className="block text-sm font-bold text-slate-900">{q}</span>
-                <span className="block text-[11px] text-slate-500">{q === "720p" ? tr("先試拍，便宜") : tr("正式投放用")}</span>
+                <span className="block text-[0.6875rem] text-slate-500">{q === "720p" ? tr("先試拍，便宜") : tr("正式投放用")}</span>
               </button>
             ))}
           </div>
@@ -646,11 +646,11 @@ export default function UgcPage() {
             {SHOT_COUNTS.map(n => (
               <button key={n} onClick={() => { setCount(n); resetPlan(); }} disabled={busy || n * 1.5 > seconds} className={`p-2.5 text-center disabled:opacity-40 ${chip(count === n)}`} data-testid={`ugc-count-${n}`}>
                 <span className="block text-sm font-bold text-slate-900">{tr("{0} 個鏡頭", { 0: n })}</span>
-                <span className="block text-[11px] text-slate-500">{tr("每鏡約 {0} 秒", { 0: Math.round((seconds / n) * 2) / 2 })}</span>
+                <span className="block text-[0.6875rem] text-slate-500">{tr("每鏡約 {0} 秒", { 0: Math.round((seconds / n) * 2) / 2 })}</span>
               </button>
             ))}
           </div>
-          <p className="text-[11px] text-indigo-700 mt-2">
+          <p className="text-[0.6875rem] text-indigo-700 mt-2">
             {clipCount === 1
               ? tr("{0} 一次可以做 {1} 秒，這支 {2} 秒的片會一次生成完，鏡頭切換寫在提示詞裡，不用剪接。", { 0: spec.label, 1: spec.maxSeconds, 2: seconds })
               : tr("{0} 一次最長 {1} 秒，這支片會分成 {2} 段生成。", { 0: spec.label, 1: spec.maxSeconds, 2: clipCount })}
@@ -662,7 +662,7 @@ export default function UgcPage() {
               <EnhancePromptButton value={extra} onChange={v => setExtra(v.slice(0, 300))} kind="copy" context={facts} disabled={busy} testId="enhance-ugc-extra" />
             </div>
             <input value={extra} onChange={e => setExtra(e.target.value.slice(0, 300))} placeholder={tr("例如：在房間的梳妝台前、穿居家服")}
-              className="mt-1 w-full h-11 px-3 border border-slate-200 rounded-xl text-sm" data-testid="input-ugc-extra" aria-label={tr("其他要求")} />
+              className="mt-1 w-full min-h-11 px-3 border border-slate-200 rounded-xl text-sm" data-testid="input-ugc-extra" aria-label={tr("其他要求")} />
           </div>
           <label className="flex items-start gap-2 mt-3 text-xs text-slate-700">
             <input type="checkbox" checked={voiceover} onChange={e => { setVoiceover(e.target.checked); resetPlan(); }} disabled={busy} className="mt-0.5" data-testid="check-ugc-voiceover" />
@@ -675,14 +675,14 @@ export default function UgcPage() {
             className="mt-3 w-full h-12 rounded-xl bg-indigo-600 text-white text-sm font-semibold disabled:opacity-40" data-testid="button-ugc-plan">
             {planMutation.isPending ? tr("AI 寫商品腳本中…") : plan ? tr("重新寫腳本") : tr("寫商品腳本（免費）")}
           </button>
-          {!inputsReady && <p className="text-[11px] text-slate-400 mt-2 text-center">{productImages.length === 0 ? tr("先上傳商品照。") : tr("再選一個角色。")}</p>}
+          {!inputsReady && <p className="text-[0.6875rem] text-slate-400 mt-2 text-center">{productImages.length === 0 ? tr("先上傳商品照。") : tr("再選一個角色。")}</p>}
         </Section>
 
         {plan && (
           <section className="bg-white border border-indigo-300 rounded-3xl p-4 md:p-5 shadow-glow" data-testid="ugc-plan">
             <div className="flex items-center justify-between gap-2">
               <h2 className="text-sm font-bold text-slate-900">{tr("商品腳本")}<span className="ml-2 text-xs font-normal text-slate-500">{tr("{0} 秒・{1} 個鏡頭・{2}", { 0: seconds, 1: shots.length, 2: spec.label })}</span></h2>
-              <button onClick={() => copy(fullScript, tr("完整腳本"))} className="h-8 px-3 rounded-lg border border-slate-200 text-xs font-semibold text-slate-700" data-testid="button-ugc-copy-script">{tr("複製完整腳本")}</button>
+              <button onClick={() => copy(fullScript, tr("完整腳本"))} className="min-h-8 px-3 rounded-lg border border-slate-200 text-xs font-semibold text-slate-700" data-testid="button-ugc-copy-script">{tr("複製完整腳本")}</button>
             </div>
             {plan.analysis && <p className="text-xs text-slate-500 mt-1 leading-relaxed">{plan.analysis}</p>}
             {plan.intent && (
@@ -702,7 +702,7 @@ export default function UgcPage() {
                       <button key={k} onClick={() => { updateShot(0, { subtitle: h.text.slice(0, 60) }); setCoverTitle(h.text.slice(0, 30)); }} disabled={busy}
                         className={`p-2.5 ${chip(on)}`} data-testid={`ugc-hook-${k}`}>
                         <span className="block text-sm font-semibold text-slate-900">{h.text}</span>
-                        <span className="block text-[11px] text-slate-500">{h.formula}{k === 0 ? tr("・AI 推薦") : ""}</span>
+                        <span className="block text-[0.6875rem] text-slate-500">{h.formula}{k === 0 ? tr("・AI 推薦") : ""}</span>
                       </button>
                     );
                   })}
@@ -720,42 +720,42 @@ export default function UgcPage() {
                   <li key={i} className="rounded-2xl border border-slate-200 p-3" data-testid={`ugc-shot-${i}`}>
                     <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
                       <span className="text-xs font-bold text-slate-900">{tr("鏡 {0}・{1}", { 0: i + 1, 1: s.title })}</span>
-                      <span className="text-[11px] font-mono text-slate-500">{tc(s.start ?? 0)}–{tc((s.start ?? 0) + (s.seconds ?? 0))}・{tr("{0} 秒", { 0: s.seconds ?? 0 })}</span>
+                      <span className="text-[0.6875rem] font-mono text-slate-500">{tc(s.start ?? 0)}–{tc((s.start ?? 0) + (s.seconds ?? 0))}・{tr("{0} 秒", { 0: s.seconds ?? 0 })}</span>
                     </div>
                     {!simple && (<>
                     <div className="flex flex-wrap gap-1.5 mt-1.5">
-                      {[s.framing, s.angle, s.camera].filter(Boolean).map((t, k) => <span key={k} className="text-[11px] px-2 py-0.5 rounded-full bg-slate-100 text-slate-600">{t}</span>)}
-                      {s.purpose && <span className="text-[11px] px-2 py-0.5 rounded-full bg-amber-100 text-amber-800">{s.purpose}</span>}
+                      {[s.framing, s.angle, s.camera].filter(Boolean).map((t, k) => <span key={k} className="text-[0.6875rem] px-2 py-0.5 rounded-full bg-slate-100 text-slate-600">{t}</span>)}
+                      {s.purpose && <span className="text-[0.6875rem] px-2 py-0.5 rounded-full bg-amber-100 text-amber-800">{s.purpose}</span>}
                     </div>
                     <div className="grid grid-cols-3 gap-1.5 mt-2">
                       {(["framing", "angle", "camera"] as const).map(k => (
                         <input key={k} value={s[k] ?? ""} onChange={e => updateShot(i, { [k]: e.target.value.slice(0, 80) })} disabled={busy}
                           aria-label={k === "framing" ? tr("景別") : k === "angle" ? tr("角度") : tr("運鏡")} placeholder={k === "framing" ? tr("景別") : k === "angle" ? tr("角度") : tr("運鏡")}
-                          className="h-9 px-2 border border-slate-200 rounded-lg text-xs disabled:bg-slate-50" />
+                          className="min-h-9 px-2 border border-slate-200 rounded-lg text-xs disabled:bg-slate-50" />
                       ))}
                     </div>
                     </>)}
                     <label className="block mt-1.5">
-                      <span className="text-[11px] text-slate-500">{tr("畫面")}</span>
+                      <span className="text-[0.6875rem] text-slate-500">{tr("畫面")}</span>
                       <textarea value={s.action ?? ""} onChange={e => updateShot(i, { action: e.target.value.slice(0, 200) })} rows={2} disabled={busy}
                         className="mt-0.5 w-full px-2.5 py-1.5 border border-slate-200 rounded-lg text-xs resize-none disabled:bg-slate-50" />
                     </label>
                     {s.sound && <p className="text-xs text-slate-600 mt-1"><b className="text-slate-500 font-medium">{tr("聲音")}：</b>{s.sound}</p>}
                     {voiceover && (
                       <label className="block mt-1.5">
-                        <span className="text-[11px] text-slate-500">{tr("旁白（畫外音，每秒約 4 個字）")}</span>
+                        <span className="text-[0.6875rem] text-slate-500">{tr("旁白（畫外音，每秒約 4 個字）")}</span>
                         <input value={s.narration ?? ""} onChange={e => updateShot(i, { narration: e.target.value.slice(0, 80) })}
-                          className={`mt-0.5 w-full h-10 px-2.5 border rounded-lg text-sm ${(s.narration ?? "").replace(/\s/g, "").length > (s.seconds ?? 0) * 4.5 ? "border-red-300 bg-red-50" : "border-sky-200 bg-sky-50"}`}
+                          className={`mt-0.5 w-full min-h-10 px-2.5 border rounded-lg text-sm ${(s.narration ?? "").replace(/\s/g, "").length > (s.seconds ?? 0) * 4.5 ? "border-red-300 bg-red-50" : "border-sky-200 bg-sky-50"}`}
                           aria-label={tr("鏡 {0} 的旁白", { 0: i + 1 })} data-testid={`input-ugc-narration-${i}`} />
                       </label>
                     )}
                     <div className="mt-2">
                       <div className="flex items-center justify-between gap-2">
-                        <span className="text-[11px] text-slate-500">{tr("字幕")}</span>
+                        <span className="text-[0.6875rem] text-slate-500">{tr("字幕")}</span>
                         <EnhancePromptButton value={s.subtitle ?? ""} onChange={v => updateShot(i, { subtitle: v.slice(0, 60) })} kind="subtitle" context={facts} disabled={busy} />
                       </div>
                       <input value={s.subtitle ?? ""} onChange={e => updateShot(i, { subtitle: e.target.value.slice(0, 60) })} aria-label={tr("鏡 {0} 的字幕", { 0: i + 1 })}
-                        className="mt-0.5 w-full h-10 px-2.5 border border-amber-200 bg-amber-50 rounded-lg text-sm font-semibold text-slate-900" />
+                        className="mt-0.5 w-full min-h-10 px-2.5 border border-amber-200 bg-amber-50 rounded-lg text-sm font-semibold text-slate-900" />
                     </div>
                     {s.keyframe ? (
                       <div className={`mt-2 grid gap-3 ${fs !== "none" ? "sm:grid-cols-[120px_1fr]" : ""}`}>
@@ -769,21 +769,21 @@ export default function UgcPage() {
                         )}
                         <div className="min-w-0">
                           <div className="flex items-center justify-between gap-2">
-                            <span className="text-[11px] text-slate-500">{tr("關鍵幀畫面")}{i === anchor && keyIdx.length > 1 && <span className="ml-1.5 text-indigo-600">{tr("基準：其他鏡頭照這張的服裝與場景")}</span>}</span>
+                            <span className="text-[0.6875rem] text-slate-500">{tr("關鍵幀畫面")}{i === anchor && keyIdx.length > 1 && <span className="ml-1.5 text-indigo-600">{tr("基準：其他鏡頭照這張的服裝與場景")}</span>}</span>
                             <EnhancePromptButton value={s.prompt} onChange={v => updateShot(i, { prompt: v })} kind="image" context={facts} disabled={busy} />
                           </div>
                           <textarea value={s.prompt} onChange={e => updateShot(i, { prompt: e.target.value })} rows={3} disabled={busy} aria-label={tr("鏡 {0} 的關鍵幀畫面", { 0: i + 1 })}
                             className="mt-0.5 w-full px-2.5 py-2 border border-slate-200 rounded-lg text-xs leading-relaxed resize-none disabled:bg-slate-50" />
                           {canRedo && (
                             <button onClick={() => redoFrame(i)} disabled={busy || credits < FRAME_COST || !s.prompt.trim()}
-                              className="mt-1 h-9 px-3 rounded-lg border border-slate-200 text-xs text-slate-600 disabled:opacity-40" data-testid={`button-ugc-redo-frame-${i}`}>
+                              className="mt-1 min-h-9 px-3 rounded-lg border border-slate-200 text-xs text-slate-600 disabled:opacity-40" data-testid={`button-ugc-redo-frame-${i}`}>
                               <i className="fas fa-rotate mr-1.5" />{fs === "done" ? tr("重生這張（{0} 積分）", { 0: FRAME_COST }) : tr("生成這張（{0} 積分）", { 0: FRAME_COST })}
                             </button>
                           )}
                         </div>
                       </div>
                     ) : (
-                      <p className="text-[11px] text-slate-400 mt-2">{tr("這個鏡頭由影片模型接著拍，畫面寫在下方的影片提示詞裡。")}</p>
+                      <p className="text-[0.6875rem] text-slate-400 mt-2">{tr("這個鏡頭由影片模型接著拍，畫面寫在下方的影片提示詞裡。")}</p>
                     )}
                     <label className="flex items-center gap-2 mt-2 text-xs text-slate-700">
                       <input type="checkbox" checked={!!s.approved} onChange={e => updateShot(i, { approved: e.target.checked })} data-testid={`check-ugc-approve-${i}`} />
@@ -804,7 +804,7 @@ export default function UgcPage() {
                   className="mt-2 w-full h-11 rounded-xl border border-indigo-200 text-indigo-700 text-sm font-semibold disabled:opacity-40" data-testid="button-ugc-frames">
                   {tr("先只生成 {0} 張關鍵幀，看過再決定（{1} 積分）", { 0: keyIdx.length, 1: framePrice })}
                 </button>
-                <p className="text-[11px] text-slate-500 mt-2 text-center">{keyIdx.length > 1 ? tr("會先生成第一張當基準，其餘幾張照它的服裝與場景，人物才不會每個鏡頭都不一樣。關鍵幀不含浮水印。") : tr("關鍵幀不含浮水印。")}</p>
+                <p className="text-[0.6875rem] text-slate-500 mt-2 text-center">{keyIdx.length > 1 ? tr("會先生成第一張當基準，其餘幾張照它的服裝與場景，人物才不會每個鏡頭都不一樣。關鍵幀不含浮水印。") : tr("關鍵幀不含浮水印。")}</p>
                 {credits < framePrice && (
                   <p className="text-xs text-red-600 mt-2 text-center">{tr("需要 {0} 積分，目前剩 {1}。", { 0: framePrice, 1: credits })}<Link href="/store"><span className="underline cursor-pointer font-semibold">{tr("前往會員商城")}</span></Link></p>
                 )}
@@ -832,7 +832,7 @@ export default function UgcPage() {
                     {!simple && <EnhancePromptButton value={c.motion} onChange={v => updateClip(k, v)} kind="video" context={facts} disabled={busy} />}
                   </div>
                   {!simple && (<>
-                  <span className="block text-[11px] text-slate-500 mt-1">{tr("影片提示詞（英文，給影片模型；鏡頭切換與時間都寫在裡面）")}</span>
+                  <span className="block text-[0.6875rem] text-slate-500 mt-1">{tr("影片提示詞（英文，給影片模型；鏡頭切換與時間都寫在裡面）")}</span>
                   <textarea value={c.motion} onChange={e => updateClip(k, e.target.value)} rows={7} aria-label={tr("影片提示詞")}
                     className="mt-0.5 w-full px-2.5 py-2 border border-slate-200 rounded-lg text-xs font-mono leading-relaxed" />
                   </>)}
@@ -841,7 +841,7 @@ export default function UgcPage() {
                         savedId={clipVideos[k]?.id} unapproved={unapproved}
                         onVideo={(id, url) => setClipVideos(prev => (prev[k]?.url === url ? prev : { ...prev, [k]: { id, url } }))}
                         onAutoStarted={() => { autoStartedClips.current += 1; if (autoStartedClips.current >= clips.length) setAuto(false); }} />
-                      : <p className="text-[11px] text-slate-400 text-center">{tr("先生成關鍵幀，才能生成影片。")}</p>}
+                      : <p className="text-[0.6875rem] text-slate-400 text-center">{tr("先生成關鍵幀，才能生成影片。")}</p>}
                   </div>
                 </div>
               );
@@ -851,7 +851,7 @@ export default function UgcPage() {
               <div className="rounded-2xl bg-amber-50 border border-amber-200 p-3">
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-xs font-bold text-slate-900"><i className="fas fa-closed-captioning text-amber-500 mr-1.5" />{tr("字幕檔（SRT）")}</span>
-                  <button onClick={() => copy(srt, tr("字幕"))} className="h-8 px-3 rounded-lg bg-white border border-amber-300 text-xs font-semibold text-amber-800">{tr("複製")}</button>
+                  <button onClick={() => copy(srt, tr("字幕"))} className="min-h-8 px-3 rounded-lg bg-white border border-amber-300 text-xs font-semibold text-amber-800">{tr("複製")}</button>
                 </div>
                 <p className="text-xs text-slate-700 mt-2 whitespace-pre-wrap leading-relaxed font-mono max-h-48 overflow-y-auto">{srt}</p>
               </div>
@@ -859,13 +859,13 @@ export default function UgcPage() {
                 <div className="rounded-2xl bg-amber-50 border border-amber-200 p-3" data-testid="ugc-caption">
                   <div className="flex items-center justify-between gap-2">
                     <span className="text-xs font-bold text-slate-900"><i className="fas fa-pen-nib text-amber-500 mr-1.5" />{tr("貼文文案")}</span>
-                    <button onClick={() => copy(postText, tr("文案"))} className="h-8 px-3 rounded-lg bg-white border border-amber-300 text-xs font-semibold text-amber-800">{tr("複製")}</button>
+                    <button onClick={() => copy(postText, tr("文案"))} className="min-h-8 px-3 rounded-lg bg-white border border-amber-300 text-xs font-semibold text-amber-800">{tr("複製")}</button>
                   </div>
                   <p className="text-xs text-slate-700 mt-2 whitespace-pre-wrap leading-relaxed">{postText}</p>
                 </div>
               )}
             </div>
-            <p className="text-[11px] text-slate-500 mt-3">{tr("字幕可以在下方「完片後製」燒進影片，也可以複製 SRT 匯入剪映、CapCut。字幕與文案由 AI 撰寫，發布前請確認內容符合商品實際情況與平台的廣告規範。")}</p>
+            <p className="text-[0.6875rem] text-slate-500 mt-3">{tr("字幕可以在下方「完片後製」燒進影片，也可以複製 SRT 匯入剪映、CapCut。字幕與文案由 AI 撰寫，發布前請確認內容符合商品實際情況與平台的廣告規範。")}</p>
           </section>
         )}
 
@@ -876,7 +876,7 @@ export default function UgcPage() {
             {voiceover && shots.some(s => s.narration?.trim()) && (
               <label className="block mt-3">
                 <span className="text-xs text-slate-600">{tr("旁白聲線")}</span>
-                <select value={voice} onChange={e => setVoice(e.target.value)} disabled={finishing} className="mt-1 w-full h-11 px-2 border border-slate-200 rounded-xl text-sm bg-white" data-testid="select-ugc-voice">
+                <select value={voice} onChange={e => setVoice(e.target.value)} disabled={finishing} className="mt-1 w-full min-h-11 px-2 border border-slate-200 rounded-xl text-sm bg-white" data-testid="select-ugc-voice">
                   {PICKABLE_VOICES.map(v => <option key={v.id} value={v.id}>{tr(v.label)}</option>)}
                 </select>
               </label>
@@ -893,12 +893,12 @@ export default function UgcPage() {
             )}
             {music && !simple && (
               <input value={musicPrompt} onChange={e => setMusicPrompt(e.target.value.slice(0, 300))} disabled={finishing} aria-label={tr("配樂風格")}
-                className="mt-1.5 w-full h-10 px-2.5 border border-slate-200 rounded-lg text-xs" data-testid="input-ugc-music" />
+                className="mt-1.5 w-full min-h-10 px-2.5 border border-slate-200 rounded-lg text-xs" data-testid="input-ugc-music" />
             )}
             <label className="block mt-3">
               <span className="text-xs text-slate-600">{tr("封面標題")}</span>
               <input value={coverTitle} onChange={e => setCoverTitle(e.target.value.slice(0, 30))} disabled={finishing}
-                className="mt-1 w-full h-11 px-3 border border-slate-200 rounded-xl text-sm" data-testid="input-ugc-cover" />
+                className="mt-1 w-full min-h-11 px-3 border border-slate-200 rounded-xl text-sm" data-testid="input-ugc-cover" />
             </label>
             <button onClick={startFinish} disabled={finishing || credits < finishCost}
               className="mt-3 w-full h-12 rounded-xl bg-emerald-600 text-white text-sm font-semibold disabled:opacity-40" data-testid="button-ugc-finish">
@@ -914,9 +914,9 @@ export default function UgcPage() {
                   {finished.coverUrl && <img src={finished.coverUrl} alt={tr("封面")} className="w-full max-w-[280px] mx-auto rounded-xl border border-slate-200" style={{ aspectRatio: "9 / 16", objectFit: "cover" }} />}
                 </div>
                 <div className="flex flex-wrap gap-2 mt-3">
-                  <a href={finished.videoUrl} download target="_blank" rel="noreferrer" className="h-10 px-3 rounded-xl bg-emerald-600 text-white text-xs font-semibold flex items-center"><i className="fas fa-download mr-1.5" />{tr("下載成片")}</a>
-                  {finished.coverUrl && <a href={finished.coverUrl} download target="_blank" rel="noreferrer" className="h-10 px-3 rounded-xl border border-slate-200 text-xs font-semibold text-slate-700 flex items-center">{tr("下載封面")}</a>}
-                  <button onClick={() => downloadText(finished.qaMarkdown, "ugc-qa-report.md")} className="h-10 px-3 rounded-xl border border-slate-200 text-xs font-semibold text-slate-700">{tr("下載品管報告")}</button>
+                  <a href={finished.videoUrl} download target="_blank" rel="noreferrer" className="min-h-10 px-3 rounded-xl bg-emerald-600 text-white text-xs font-semibold flex items-center"><i className="fas fa-download mr-1.5" />{tr("下載成片")}</a>
+                  {finished.coverUrl && <a href={finished.coverUrl} download target="_blank" rel="noreferrer" className="min-h-10 px-3 rounded-xl border border-slate-200 text-xs font-semibold text-slate-700 flex items-center">{tr("下載封面")}</a>}
+                  <button onClick={() => downloadText(finished.qaMarkdown, "ugc-qa-report.md")} className="min-h-10 px-3 rounded-xl border border-slate-200 text-xs font-semibold text-slate-700">{tr("下載品管報告")}</button>
                 </div>
                 <table className="w-full mt-3 text-xs" data-testid="ugc-qa">
                   <tbody>
@@ -929,9 +929,9 @@ export default function UgcPage() {
                     ))}
                   </tbody>
                 </table>
-                <p className="text-[11px] text-slate-500 mt-2">{tr("後製花費 {0} 積分。本站不會自動發布到任何社群平台，也不會建立廣告；確認沒問題再自己上架。", { 0: finished.creditCost })}</p>
+                <p className="text-[0.6875rem] text-slate-500 mt-2">{tr("後製花費 {0} 積分。本站不會自動發布到任何社群平台，也不會建立廣告；確認沒問題再自己上架。", { 0: finished.creditCost })}</p>
                 <Link href="/product?template=listing&count=6">
-                  <span className="mt-3 inline-flex h-10 px-3 rounded-xl border border-indigo-200 text-indigo-700 text-xs font-semibold items-center cursor-pointer" data-testid="link-ugc-listing">
+                  <span className="mt-3 inline-flex min-h-10 px-3 rounded-xl border border-indigo-200 text-indigo-700 text-xs font-semibold items-center cursor-pointer" data-testid="link-ugc-listing">
                     <i className="fas fa-table-cells mr-1.5" />{tr("用同一件商品做電商詳情頁套圖")}
                   </span>
                 </Link>

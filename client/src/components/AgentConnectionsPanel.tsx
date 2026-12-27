@@ -150,7 +150,7 @@ export function AgentConnectionsPanel() {
             className="w-full py-2.5 rounded-xl bg-indigo-600 text-white text-sm font-medium disabled:opacity-50" data-testid="token-create">
             {busy ? tr("建立中...") : tr("建立權杖")}
           </button>
-          <p className="text-[11px] text-slate-400">{tr("最多 {0} 組。需要先完成 Email 認證或用 Google 登入。", { 0: data.maxPersonalTokens })}</p>
+          <p className="text-[0.6875rem] text-slate-400">{tr("最多 {0} 組。需要先完成 Email 認證或用 Google 登入。", { 0: data.maxPersonalTokens })}</p>
         </div>
       </details>
     </div>

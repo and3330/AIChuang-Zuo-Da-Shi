@@ -137,7 +137,7 @@ export function PartnerTokensPanel({ users }: { users: UserRow[] }) {
           <div>
             <label className="text-xs text-gray-600 block mb-1">{tr("每分鐘可建立的任務數")}</label>
             <input value={rate} onChange={e => setRate(e.target.value)} inputMode="numeric" className={inputCls} />
-            <p className="text-[11px] text-gray-400 mt-1">{tr("查詢任務、餘額等讀取請求的額度是這個數字的 10 倍。")}</p>
+            <p className="text-[0.6875rem] text-gray-400 mt-1">{tr("查詢任務、餘額等讀取請求的額度是這個數字的 10 倍。")}</p>
           </div>
           <div className="grid grid-cols-2 gap-3">
             <div>
@@ -220,7 +220,7 @@ export function PartnerTokensPanel({ users }: { users: UserRow[] }) {
                       <td className="px-4 py-3">
                         <div className="font-medium text-gray-900">{t.name}</div>
                         <div className="text-xs font-mono text-gray-400">{t.tokenPrefix}…</div>
-                        <div className="text-[11px] text-gray-400">{tr("建立於 {0}", { 0: fmt(t.createdAt) })}</div>
+                        <div className="text-[0.6875rem] text-gray-400">{tr("建立於 {0}", { 0: fmt(t.createdAt) })}</div>
                       </td>
                       <td className="px-4 py-3 text-xs">{userLabel(t.userId)}</td>
                       <td className="px-4 py-3 text-xs space-y-0.5">
@@ -260,7 +260,7 @@ export function PartnerTokensPanel({ users }: { users: UserRow[] }) {
             </table>
           </div>
         )}
-        <p className="px-5 py-3 border-t border-gray-100 text-[11px] text-gray-400">{tr("點擊限制數字可以修改。伺服器只保存權杖的 SHA-256，這裡看到的是開頭幾個字，僅供辨識。")}</p>
+        <p className="px-5 py-3 border-t border-gray-100 text-[0.6875rem] text-gray-400">{tr("點擊限制數字可以修改。伺服器只保存權杖的 SHA-256，這裡看到的是開頭幾個字，僅供辨識。")}</p>
       </div>
       <PartnerCharactersPanel />
     </div>

@@ -74,7 +74,7 @@ export function PaymentPicker({ provider, choose, airwallexOn, newebpayOn = fals
           </button>
         ))}
       </div>
-      <p className={`${newebpayOn ? "text-sm leading-relaxed" : "text-[11px]"} text-slate-500 mt-2`} data-testid="payment-hint">{hint}</p>
+      <p className={`${newebpayOn ? "text-sm leading-relaxed" : "text-[0.6875rem]"} text-slate-500 mt-2`} data-testid="payment-hint">{hint}</p>
     </div>
   );
 }

@@ -74,10 +74,10 @@ function FourViewGrid({ urls, status }: { urls: FourViewUrls | null | undefined;
               ) : status === "generating" ? (
                 <>
                   <div className="w-6 h-6 rounded-full border-2 border-t-transparent border-[#ca8a04] animate-spin" />
-                  <span className="text-[10px] text-[#ca8a04] mt-1">{label}</span>
+                  <span className="text-[0.625rem] text-[#ca8a04] mt-1">{label}</span>
                 </>
               ) : (
-                <span className="text-[10px] text-[#94a3b8]">{label}</span>
+                <span className="text-[0.625rem] text-[#94a3b8]">{label}</span>
               )}
             </div>
           );
@@ -163,35 +163,35 @@ function CharacterCard({ character }: { character: CharacterLibraryItem }) {
           )}
           <div className="flex items-center gap-2 mt-2 flex-wrap">
             {character.styleHint && (
-              <span className="text-[10px] bg-indigo-600/10 text-indigo-600 px-2 py-0.5 rounded-full">
+              <span className="text-[0.625rem] bg-indigo-600/10 text-indigo-600 px-2 py-0.5 rounded-full">
                 {STYLE_HINTS.find(s => s.value === character.styleHint)?.label ?? character.styleHint}
               </span>
             )}
-            <span className="text-[10px] text-[#94a3b8]">{tr("圖庫 {0} 張", { 0: refCount })}</span>
+            <span className="text-[0.625rem] text-[#94a3b8]">{tr("圖庫 {0} 張", { 0: refCount })}</span>
             {fourViewStatus === "completed" && (
-              <span className="text-[10px] bg-[#22c55e]/10 text-[#16a34a] px-2 py-0.5 rounded-full">{tr("✓ 四視圖 {0}/4", { 0: completedCount })}</span>
+              <span className="text-[0.625rem] bg-[#22c55e]/10 text-[#16a34a] px-2 py-0.5 rounded-full">{tr("✓ 四視圖 {0}/4", { 0: completedCount })}</span>
             )}
             {fourViewStatus === "generating" && (
-              <span className="text-[10px] bg-[#ca8a04]/10 text-[#a16207] px-2 py-0.5 rounded-full animate-pulse">{tr("⏳ 生成中")}</span>
+              <span className="text-[0.625rem] bg-[#ca8a04]/10 text-[#a16207] px-2 py-0.5 rounded-full animate-pulse">{tr("⏳ 生成中")}</span>
             )}
             {fourViewStatus === "failed" && (
-              <span className="text-[10px] bg-[#ef4444]/10 text-[#dc2626] px-2 py-0.5 rounded-full">{tr("✗ 失敗")}</span>
+              <span className="text-[0.625rem] bg-[#ef4444]/10 text-[#dc2626] px-2 py-0.5 rounded-full">{tr("✗ 失敗")}</span>
             )}
             {(fourViewStatus === "failed" || frontOnly) && character.fourViewError && (
-              <p className="basis-full text-[11px] leading-snug text-[#dc2626]" data-testid={`four-view-error-${character.id}`}>{trServer(character.fourViewError)}</p>
+              <p className="basis-full text-[0.6875rem] leading-snug text-[#dc2626]" data-testid={`four-view-error-${character.id}`}>{trServer(character.fourViewError)}</p>
             )}
             {frontOnly && (
-              <span className="text-[10px] bg-[#22c55e]/10 text-[#16a34a] px-2 py-0.5 rounded-full">{tr("✓ 正面圖")}</span>
+              <span className="text-[0.625rem] bg-[#22c55e]/10 text-[#16a34a] px-2 py-0.5 rounded-full">{tr("✓ 正面圖")}</span>
             )}
             {needsConfirm && (
-              <span className="text-[10px] bg-[#ca8a04]/10 text-[#a16207] px-2 py-0.5 rounded-full">{tr("待確認正面圖")}</span>
+              <span className="text-[0.625rem] bg-[#ca8a04]/10 text-[#a16207] px-2 py-0.5 rounded-full">{tr("待確認正面圖")}</span>
             )}
           </div>
         </div>
         <div className="flex flex-col gap-1.5 shrink-0">
-          <button onClick={() => setShowEdit(true)} className="text-[10px] text-[#475569] hover:text-[#0f172a]" data-testid={`button-edit-${character.id}`}>{tr("編輯")}</button>
+          <button onClick={() => setShowEdit(true)} className="text-[0.625rem] text-[#475569] hover:text-[#0f172a]" data-testid={`button-edit-${character.id}`}>{tr("編輯")}</button>
           <button onClick={() => { if (confirm(tr("確定刪除「{0}」？", { 0: character.name }))) deleteMutation.mutate(); }}
-            className="text-[10px] text-[#94a3b8] hover:text-[#ef4444]" data-testid={`button-delete-${character.id}`}>{tr("刪除")}</button>
+            className="text-[0.625rem] text-[#94a3b8] hover:text-[#ef4444]" data-testid={`button-delete-${character.id}`}>{tr("刪除")}</button>
         </div>
       </div>
 
@@ -330,7 +330,7 @@ function CharacterFormModal({ character, onClose }: { character?: CharacterLibra
                 <button onClick={() => fileRef.current?.click()} disabled={uploading}
                   className="w-16 h-16 rounded-lg border-2 border-dashed border-[#cbd5e1] flex flex-col items-center justify-center text-[#94a3b8] hover:border-indigo-500 hover:text-indigo-500 transition-all"
                   data-testid="button-upload-ref">
-                  {uploading ? <span className="text-xs">…</span> : <><span className="text-xl leading-none">+</span><span className="text-[9px]">{tr("上傳")}</span></>}
+                  {uploading ? <span className="text-xs">…</span> : <><span className="text-xl leading-none">+</span><span className="text-[0.5625rem]">{tr("上傳")}</span></>}
                 </button>
               )}
             </div>
@@ -389,13 +389,13 @@ export default function CharacterLibraryPage() {
           </div>
           <div className="flex gap-2 w-full sm:w-auto">
             <button onClick={() => setShowWizard(true)}
-              className="flex-1 sm:flex-none h-11 px-4 rounded-xl bg-indigo-600 text-white text-sm font-semibold whitespace-nowrap"
+              className="flex-1 sm:flex-none min-h-11 px-4 rounded-xl bg-indigo-600 text-white text-sm font-semibold whitespace-nowrap"
               data-testid="button-open-wizard">
               <i className="fas fa-camera mr-2 text-xs" />{tr("上傳照片建立角色")}
             </button>
             <button
               onClick={() => setShowCreate(true)}
-              className="h-11 px-4 rounded-xl border border-[#cbd5e1] bg-white text-[#334155] text-sm font-medium whitespace-nowrap hover:border-indigo-500"
+              className="min-h-11 px-4 rounded-xl border border-[#cbd5e1] bg-white text-[#334155] text-sm font-medium whitespace-nowrap hover:border-indigo-500"
               data-testid="button-create-character"
             >
               {tr("＋ 手動新增")}

@@ -103,7 +103,7 @@ export function OrderStatsPanel({ orders }: { orders: OrderRow[] }) {
                   <td className="py-2 px-3 text-right">{num(b.orders)}</td>
                   <td className="py-2 px-3 text-right">{num(b.credits)}</td>
                   <td className="py-2 px-3 text-right">{money(b.twd, "NT$")}</td>
-                  <td className="py-2 px-3 text-right">{money(b.usd, "US$")}{b.unpriced > 0 && <span className="ml-1 text-[11px] text-amber-600" title={tr("這幾筆是改版前的訂單，沒有記錄金額")}>{tr("（{0} 筆無金額）", { 0: b.unpriced })}</span>}</td>
+                  <td className="py-2 px-3 text-right">{money(b.usd, "US$")}{b.unpriced > 0 && <span className="ml-1 text-[0.6875rem] text-amber-600" title={tr("這幾筆是改版前的訂單，沒有記錄金額")}>{tr("（{0} 筆無金額）", { 0: b.unpriced })}</span>}</td>
                   <td className="py-2 pl-3 text-right text-gray-500">{num(b.manual)}</td>
                 </tr>
               ))}
@@ -121,7 +121,7 @@ export function OrderStatsPanel({ orders }: { orders: OrderRow[] }) {
           </table>
         </div>
       )}
-      <p className="text-[11px] text-gray-400 mt-3">
+      <p className="text-[0.6875rem] text-gray-400 mt-3">
         {tr("顯示最近")} {ROWS_SHOWN[period]} {tr("個")}{PERIODS.find(p => p.id === period)?.label}{tr("。實收金額是 Stripe 與 Airwallex 收到的金額（未扣手續費），這次改版之後的訂單才有記錄；手動加值是管理員加的積分，不算營收。")}
       </p>
     </div>

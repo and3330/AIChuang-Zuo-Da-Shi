@@ -126,7 +126,7 @@ function Step({ n, title, summary, open, done, locked, onOpen, children }: {
     <section className={`rounded-3xl border transition-colors ${open ? "bg-white border-indigo-300 shadow-glow" : "bg-white/80 border-indigo-100"} ${locked ? "opacity-50" : ""}`} data-testid={`step-${n}`}>
       <button onClick={onOpen} disabled={locked || open} className="w-full flex items-center gap-3 p-4 text-left">
         <span className={`w-7 h-7 rounded-full text-xs font-bold flex items-center justify-center shrink-0 ${done && !open ? "bg-emerald-500 text-white" : open ? "bg-brand text-white" : "bg-slate-200 text-slate-500"}`}>
-          {done && !open ? <i className="fas fa-check text-[10px]" /> : n}
+          {done && !open ? <i className="fas fa-check text-[0.625rem]" /> : n}
         </span>
         <span className="min-w-0 flex-1">
           <span className="block text-sm font-bold text-slate-900">{title}</span>
@@ -153,7 +153,7 @@ function LibrarySlot({ label, icon, item, onPick, onRandom, onClear, disabled, r
 }) {
   const random = (
     <button onClick={onRandom} disabled={disabled || randomizing} title={tr("隨機選一個{0}", { 0: label })}
-      className="shrink-0 h-12 px-3 rounded-xl border border-fuchsia-200 bg-fuchsia-50 text-fuchsia-700 text-xs font-semibold hover:bg-fuchsia-100 disabled:opacity-50" data-testid={`button-random-${label}`}>
+      className="shrink-0 min-h-12 px-3 rounded-xl border border-fuchsia-200 bg-fuchsia-50 text-fuchsia-700 text-xs font-semibold hover:bg-fuchsia-100 disabled:opacity-50" data-testid={`button-random-${label}`}>
       <i className={`fas ${randomizing ? "fa-spinner fa-spin" : "fa-shuffle"} mr-1.5`} />{tr("隨機")}
     </button>
   );
@@ -610,13 +610,13 @@ export default function PhotosetPage({ variant = "studio" }: { variant?: Variant
       {portrait?.imageUrl && (
         <div className="relative w-14 h-14 rounded-lg overflow-hidden border border-fuchsia-300 bg-slate-50" title={portrait.name}>
           <img src={portrait.thumbUrl || portrait.imageUrl} alt={portrait.name} className="w-full h-full object-cover" />
-          <span className="absolute bottom-0 inset-x-0 bg-fuchsia-500/85 text-white text-[9px] text-center">{tr("圖庫人像")}</span>
+          <span className="absolute bottom-0 inset-x-0 bg-fuchsia-500/85 text-white text-[0.5625rem] text-center">{tr("圖庫人像")}</span>
         </div>
       )}
       {characterShown.slice(0, Math.max(0, refCap - (portrait?.imageUrl ? 1 : 0))).map((url, i) => (
         <div key={`c-${i}`} className="relative w-14 h-14 rounded-lg overflow-hidden border border-indigo-200 bg-slate-50" title={character?.name}>
           <img src={url} alt={tr("角色圖 {0}", { 0: i + 1 })} className="w-full h-full object-cover" />
-          <span className="absolute bottom-0 inset-x-0 bg-indigo-600/80 text-white text-[9px] text-center">{tr("角色")}</span>
+          <span className="absolute bottom-0 inset-x-0 bg-indigo-600/80 text-white text-[0.5625rem] text-center">{tr("角色")}</span>
         </div>
       ))}
       {extraRefs.map((url, i) => (
@@ -639,14 +639,14 @@ export default function PhotosetPage({ variant = "studio" }: { variant?: Variant
   const characterSelect = (
     <div className="flex gap-2">
       <select value={characterId} onChange={(e) => { setCharacterId(e.target.value); if (e.target.value) setPortrait(undefined); }} disabled={busy}
-        className="flex-1 min-w-0 h-11 px-3 border border-slate-200 rounded-xl text-sm bg-white" data-testid="select-photoset-character">
+        className="flex-1 min-w-0 min-h-11 px-3 border border-slate-200 rounded-xl text-sm bg-white" data-testid="select-photoset-character">
         <option value="">{mode === "scene" ? tr("不指定角色") : tr("從角色庫選擇…")}</option>
         {characters.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
       </select>
       {!isSheet && (
         <button onClick={() => setShowWizard(true)} disabled={busy}
-          className="shrink-0 h-11 px-3 flex items-center gap-1.5 border border-indigo-300 bg-indigo-50 rounded-xl text-xs font-semibold text-indigo-700 hover:bg-indigo-100 whitespace-nowrap disabled:opacity-50" data-testid="button-new-character">
-          <i className="fas fa-plus text-[10px]" />{tr("新角色")}
+          className="shrink-0 min-h-11 px-3 flex items-center gap-1.5 border border-indigo-300 bg-indigo-50 rounded-xl text-xs font-semibold text-indigo-700 hover:bg-indigo-100 whitespace-nowrap disabled:opacity-50" data-testid="button-new-character">
+          <i className="fas fa-plus text-[0.625rem]" />{tr("新角色")}
         </button>
       )}
     </div>
@@ -671,7 +671,7 @@ export default function PhotosetPage({ variant = "studio" }: { variant?: Variant
             <div className="flex items-center justify-between gap-2">
               <p className="text-xs font-semibold text-slate-800"><i className="fas fa-wand-magic-sparkles text-indigo-500 mr-1" />{tr("AI 判讀照片內容")}</p>
               {readingState !== "reading" && (
-                <button onClick={() => { setReadingTry(n => n + 1); resetPlan(); }} disabled={busy} className="text-[11px] text-indigo-600 hover:underline">{tr("重新判讀")}</button>
+                <button onClick={() => { setReadingTry(n => n + 1); resetPlan(); }} disabled={busy} className="text-[0.6875rem] text-indigo-600 hover:underline">{tr("重新判讀")}</button>
               )}
             </div>
             {readingState === "reading" ? (
@@ -680,7 +680,7 @@ export default function PhotosetPage({ variant = "studio" }: { variant?: Variant
               <p className="text-xs text-red-600 mt-2">{tr("判讀失敗。可以按「重新判讀」，或直接往下規劃（只看照片）。")}</p>
             ) : (
               <>
-                <p className="text-[11px] text-slate-500 mt-1 leading-relaxed">{tr("第一張會照這份內容重拍成你的角色，其餘鏡頭沿用同樣的場景與光線。哪裡判讀錯了可以直接改。")}</p>
+                <p className="text-[0.6875rem] text-slate-500 mt-1 leading-relaxed">{tr("第一張會照這份內容重拍成你的角色，其餘鏡頭沿用同樣的場景與光線。哪裡判讀錯了可以直接改。")}</p>
                 <textarea value={reading} onChange={e => { setReading(e.target.value.slice(0, 3000)); if (plan) resetPlan(); }} rows={8} disabled={busy}
                   className="w-full mt-2 px-3 py-2 border border-slate-200 rounded-lg text-xs leading-relaxed bg-white focus:ring-2 focus:ring-indigo-500 focus:border-transparent" data-testid="input-photo-reading" />
               </>
@@ -691,7 +691,7 @@ export default function PhotosetPage({ variant = "studio" }: { variant?: Variant
         {savedScenes.some(sc => (sc.refImageUrls?.length ?? 0) > 0) && (
           <select value="" disabled={busy}
             onChange={(e) => { const first = savedScenes.find(x => x.id === e.target.value)?.refImageUrls?.[0]; if (first) { setSituationPath(first); resetPlan(); } }}
-            className="w-full mt-2 h-11 px-3 border border-slate-200 rounded-xl text-sm bg-white" data-testid="select-photoset-scene">
+            className="w-full mt-2 min-h-11 px-3 border border-slate-200 rounded-xl text-sm bg-white" data-testid="select-photoset-scene">
             <option value="">{tr("從場景庫選一個已儲存的場景…")}</option>
             {savedScenes.filter(sc => (sc.refImageUrls?.length ?? 0) > 0).map(sc => <option key={sc.id} value={sc.id}>{sc.name}</option>)}
           </select>
@@ -731,7 +731,7 @@ export default function PhotosetPage({ variant = "studio" }: { variant?: Variant
         </p>
       )}
       {refUploader}
-      <p className="text-[11px] text-slate-400">
+      <p className="text-[0.6875rem] text-slate-400">
         {tr("人物參考圖 {0}／{1} 張。{2}臉部清楚的正面照效果最好。", { 0: personRefs.length, 1: refCap, 2: isSheet ? "" : tr("選角色會帶入它的照片（最多 {0} 張，本人照片優先）。", { 0: refCap }) })}
       </p>
     </>
@@ -745,7 +745,7 @@ export default function PhotosetPage({ variant = "studio" }: { variant?: Variant
     <>
       <LibrarySlot label={tr("姿勢")} icon="fa-person-walking" item={pose} disabled={busy} randomizing={randomizing === "pose" || randomizing === "all"}
         onPick={() => setPicker({ library: "pose", purpose: "pose" })} onRandom={() => pickRandom(["pose"])} onClear={() => { setPose(undefined); resetPlan(); }} />
-      <p className="text-[11px] text-slate-400">{pose ? tr("這個姿勢用在第一張，其餘由 AI 依情境安排；規劃後每張都能再換。") : tr("不選就全部由 AI 依情境安排姿勢。")}</p>
+      <p className="text-[0.6875rem] text-slate-400">{pose ? tr("這個姿勢用在第一張，其餘由 AI 依情境安排；規劃後每張都能再換。") : tr("不選就全部由 AI 依情境安排姿勢。")}</p>
     </>
   );
   const outfitSource = hasSituation && personRefs.length > 0 && !costume && (
@@ -798,13 +798,13 @@ export default function PhotosetPage({ variant = "studio" }: { variant?: Variant
           <div className="grid grid-cols-2 gap-2">
             <label className="block">
               <span className="text-xs font-semibold text-slate-600">{tr("比例")}</span>
-              <select value={ratioId} onChange={e => setRatioId(e.target.value as ImageRatioId)} disabled={busy} className="mt-1 w-full h-11 px-2 border border-slate-200 rounded-xl text-sm bg-white" data-testid="select-photoset-ratio">
+              <select value={ratioId} onChange={e => setRatioId(e.target.value as ImageRatioId)} disabled={busy} className="mt-1 w-full min-h-11 px-2 border border-slate-200 rounded-xl text-sm bg-white" data-testid="select-photoset-ratio">
                 {IMAGE_RATIOS.map(r => <option key={r.id} value={r.id}>{r.label}・{r.hint}</option>)}
               </select>
             </label>
             <label className="block">
               <span className="text-xs font-semibold text-slate-600">{tr("畫質")}</span>
-              <select value={tierId} onChange={e => setTierId(e.target.value as ImageTierId)} disabled={busy} className="mt-1 w-full h-11 px-2 border border-slate-200 rounded-xl text-sm bg-white" data-testid="select-photoset-tier">
+              <select value={tierId} onChange={e => setTierId(e.target.value as ImageTierId)} disabled={busy} className="mt-1 w-full min-h-11 px-2 border border-slate-200 rounded-xl text-sm bg-white" data-testid="select-photoset-tier">
                 {IMAGE_TIERS.map(t => <option key={t.id} value={t.id}>{t.label}</option>)}
               </select>
             </label>
@@ -812,11 +812,11 @@ export default function PhotosetPage({ variant = "studio" }: { variant?: Variant
           <div>
             <label className="text-xs font-semibold text-slate-600 block mb-1">{tr("畫面質感")}</label>
             <div className="grid grid-cols-2 gap-2">
-              {PHOTO_LOOKS.map(l => <button key={l.id} onClick={() => setLookId(l.id)} disabled={busy} title={l.hint} className={`h-10 px-2 text-sm ${selectBtn(lookId === l.id)}`} data-testid={`button-photoset-look-${l.id}`}>{l.label}</button>)}
+              {PHOTO_LOOKS.map(l => <button key={l.id} onClick={() => setLookId(l.id)} disabled={busy} title={l.hint} className={`min-h-10 px-2 text-sm ${selectBtn(lookId === l.id)}`} data-testid={`button-photoset-look-${l.id}`}>{l.label}</button>)}
             </div>
           </div>
           <div className="border border-slate-200 rounded-2xl" data-testid="panel-shoot-control">
-            <button onClick={() => setShowAdvanced(v => !v)} className="w-full h-11 px-3 flex items-center justify-between text-sm font-semibold text-slate-800">
+            <button onClick={() => setShowAdvanced(v => !v)} className="w-full min-h-11 px-3 flex items-center justify-between text-sm font-semibold text-slate-800">
               <span>{tr("拍攝控制")} <span className="text-xs font-normal text-slate-400">{tr("鏡頭、表情、道具・選填")}</span></span>
               <i className={`fas fa-chevron-down text-xs text-slate-400 transition-transform ${showAdvanced ? "rotate-180" : ""}`} />
             </button>
@@ -846,7 +846,7 @@ export default function PhotosetPage({ variant = "studio" }: { variant?: Variant
                   <div className="flex gap-2 mt-2">
                     <input value={propDraft} onChange={e => setPropDraft(e.target.value.slice(0, 20))} placeholder={tr("自訂道具，例如：你的產品名稱")} disabled={busy}
                       onKeyDown={e => { if (e.key === "Enter" && propDraft.trim()) { toggleProp(propDraft); setPropDraft(""); } }}
-                      className="flex-1 min-w-0 h-9 px-3 border border-slate-200 rounded-lg text-sm" data-testid="input-photoset-prop" />
+                      className="flex-1 min-w-0 min-h-9 px-3 border border-slate-200 rounded-lg text-sm" data-testid="input-photoset-prop" />
                     <button onClick={() => { toggleProp(propDraft); setPropDraft(""); }} disabled={busy || !propDraft.trim() || control.props.length >= MAX_PROPS} className="px-3 h-9 rounded-lg border border-slate-200 text-xs text-slate-600 disabled:opacity-40">{tr("加入")}</button>
                   </div>
                 </div>
@@ -858,7 +858,7 @@ export default function PhotosetPage({ variant = "studio" }: { variant?: Variant
       <label className="flex items-center justify-between gap-3 rounded-2xl border border-slate-200 p-3 cursor-pointer">
         <span className="min-w-0">
           <span className="block text-sm font-semibold text-slate-800">{tr("去除浮水印")} <span className="text-xs font-normal text-fuchsia-600">{tr("+{0} 積分／張", { 0: removalHere() })}</span></span>
-          <span className="block text-[11px] text-slate-500">{isSheet ? tr("定裝圖會當參考圖用，建議去除，否則浮水印可能被帶進之後的圖。") : tr("每張 {0} 積分；去除浮水印為 {1} 積分。", { 0: priceHere(true), 1: priceHere(false) })}</span>
+          <span className="block text-[0.6875rem] text-slate-500">{isSheet ? tr("定裝圖會當參考圖用，建議去除，否則浮水印可能被帶進之後的圖。") : tr("每張 {0} 積分；去除浮水印為 {1} 積分。", { 0: priceHere(true), 1: priceHere(false) })}</span>
         </span>
         <button role="switch" aria-checked={removeWatermark} onClick={() => setRemoveWatermark(v => !v)} disabled={busy}
           className={`shrink-0 w-12 h-7 rounded-full p-0.5 transition-colors ${removeWatermark ? "bg-indigo-600" : "bg-slate-300"}`} data-testid="switch-remove-watermark">
@@ -949,7 +949,7 @@ export default function PhotosetPage({ variant = "studio" }: { variant?: Variant
               {i < lastStep
                 ? <NextButton onClick={() => goTo(i + 1)} disabled={!s.done || !reachable(i + 1)} />
                 : <NextButton onClick={() => goTo(steps.length)} label={tr("設定完成")} />}
-              {i === 0 && mode === "scene" && !s.done && <p className="text-[11px] text-slate-400">{tr("請放一張照片；沒有照片的話，在下面用文字描述場景。")}</p>}
+              {i === 0 && mode === "scene" && !s.done && <p className="text-[0.6875rem] text-slate-400">{tr("請放一張照片；沒有照片的話，在下面用文字描述場景。")}</p>}
             </Step>
           ))}
         </div>
@@ -968,11 +968,11 @@ export default function PhotosetPage({ variant = "studio" }: { variant?: Variant
                 return <span key={i} className={`flex-1 h-1.5 rounded-full ${kind}`} />;
               })}
             </div>
-            <p className="flex flex-wrap gap-x-3 gap-y-0.5 text-[11px] text-slate-500 mt-2">
-              {mode === "scene" && <span><i className="fas fa-circle text-[6px] text-sky-400 mr-1 align-middle" />{tr("情境 {0}／1", { 0: hasSituation ? 1 : 0 })}</span>}
-              <span><i className="fas fa-circle text-[6px] text-indigo-500 mr-1 align-middle" />{tr("人物 {0}／{1}", { 0: personRefs.length, 1: refCap })}</span>
-              <span><i className="fas fa-circle text-[6px] text-fuchsia-400 mr-1 align-middle" />{tr("服裝 {0}／1", { 0: costumeImage ? 1 : 0 })}</span>
-              <span><i className="fas fa-circle text-[6px] text-amber-400 mr-1 align-middle" />{tr("姿勢 {0}／1", { 0: anyPoseRef ? 1 : 0 })}</span>
+            <p className="flex flex-wrap gap-x-3 gap-y-0.5 text-[0.6875rem] text-slate-500 mt-2">
+              {mode === "scene" && <span><i className="fas fa-circle text-[0.375rem] text-sky-400 mr-1 align-middle" />{tr("情境 {0}／1", { 0: hasSituation ? 1 : 0 })}</span>}
+              <span><i className="fas fa-circle text-[0.375rem] text-indigo-500 mr-1 align-middle" />{tr("人物 {0}／{1}", { 0: personRefs.length, 1: refCap })}</span>
+              <span><i className="fas fa-circle text-[0.375rem] text-fuchsia-400 mr-1 align-middle" />{tr("服裝 {0}／1", { 0: costumeImage ? 1 : 0 })}</span>
+              <span><i className="fas fa-circle text-[0.375rem] text-amber-400 mr-1 align-middle" />{tr("姿勢 {0}／1", { 0: anyPoseRef ? 1 : 0 })}</span>
             </p>
           </div>
         )}
@@ -990,7 +990,7 @@ export default function PhotosetPage({ variant = "studio" }: { variant?: Variant
             {planMutation.isPending ? tr("AI 規劃中…") : readingState === "reading" ? tr("AI 正在判讀照片…") : plan ? tr("重新規劃鏡頭") : isSheet ? tr("請 AI 依角色規劃（免費）") : tr("規劃 {0} 個鏡頭（免費）", { 0: count })}
           </button>
           {!inputsReady && (
-            <p className="text-[11px] text-slate-400 text-center">
+            <p className="text-[0.6875rem] text-slate-400 text-center">
               {mode === "scene" ? (sceneText.trim() ? tr("只寫文字時，請再放一張人物照或選一個角色。") : tr("請先完成第 1 步：輸入場景或放一張照片。")) : tr("請先完成第 1 步：選擇人物。")}
             </p>
           )}
@@ -1061,7 +1061,7 @@ export default function PhotosetPage({ variant = "studio" }: { variant?: Variant
               <button onClick={() => generateMutation.mutate()} disabled={!canGenerate} className="w-full h-12 rounded-xl bg-indigo-600 text-white text-sm font-semibold shadow-glow disabled:opacity-40 disabled:shadow-none" data-testid="button-photoset-generate">
                 {isGenerating ? tr("生成中… {0}", { 0: batch ? `${batch.completedCount + batch.failedCount}/${batch.totalCount}` : "" }) : batchDone ? tr("再生成一組（{0} 積分）", { 0: totalCost }) : tr("生成整組（{0} 積分）", { 0: totalCost })}
               </button>
-              <p className="text-[11px] text-slate-400">{tr("每張約需 1–3 分鐘，整組同時生成；失敗的張數會自動退還積分。每日生成不限次數，依積分餘額扣款。")}</p>
+              <p className="text-[0.6875rem] text-slate-400">{tr("每張約需 1–3 分鐘，整組同時生成；失敗的張數會自動退還積分。每日生成不限次數，依積分餘額扣款。")}</p>
             </div>
           )}
 
@@ -1079,7 +1079,7 @@ export default function PhotosetPage({ variant = "studio" }: { variant?: Variant
                   {batchDone && batch.completedCount > 0 && (
                     <a href={`/api/vault/download-zip?${batch.generations.map(g => imageOf(g)).filter((u): u is string => !!u && /^https:\/\//.test(u)).map(u => `url=${encodeURIComponent(u)}`).join("&")}`} download
                       className="px-3 h-9 flex items-center gap-1.5 rounded-lg bg-slate-900 text-white text-xs font-semibold" data-testid="button-photoset-download-all">
-                      <i className="fas fa-download text-[10px]" />{tr("整組下載（{0} 張）", { 0: batch.completedCount })}
+                      <i className="fas fa-download text-[0.625rem]" />{tr("整組下載（{0} 張）", { 0: batch.completedCount })}
                     </a>
                   )}
                   {batchDone && batch.completedCount > 0 && <Link href="/vault"><span className="px-3 h-9 flex items-center rounded-lg border border-slate-200 text-xs text-slate-600 hover:border-indigo-300 cursor-pointer">{tr("到作品庫看")}</span></Link>}
@@ -1113,11 +1113,11 @@ export default function PhotosetPage({ variant = "studio" }: { variant?: Variant
                           <div className="absolute bottom-2 right-2 flex gap-1.5">
                             {packable && (
                               <button onClick={() => saveToPackMutation.mutate([g.bunnyImageUrl as string])} disabled={saveToPackMutation.isPending || isSaved(g.bunnyImageUrl as string) || packRoom <= 0}
-                                className="h-8 px-2 rounded-full bg-black/60 text-white text-[11px] hover:bg-black/80 disabled:opacity-70" title={tr("加入角色圖庫")}>
+                                className="min-h-8 px-2 rounded-full bg-black/60 text-white text-[0.6875rem] hover:bg-black/80 disabled:opacity-70" title={tr("加入角色圖庫")}>
                                 {isSaved(g.bunnyImageUrl as string) ? tr("✓ 已加入") : tr("＋圖庫")}
                               </button>
                             )}
-                            <Link href={`/edit?image=${encodeURIComponent(url)}`}><span className="h-8 px-2 rounded-full bg-black/60 text-white text-[11px] flex items-center hover:bg-black/80 cursor-pointer" title={tr("到編輯器修改這張圖")}>{tr("編輯")}</span></Link>
+                            <Link href={`/edit?image=${encodeURIComponent(url)}`}><span className="min-h-8 px-2 rounded-full bg-black/60 text-white text-[0.6875rem] flex items-center hover:bg-black/80 cursor-pointer" title={tr("到編輯器修改這張圖")}>{tr("編輯")}</span></Link>
                             <a href={url} download={`photoset-${idx + 1}.jpg`} target="_blank" rel="noreferrer" className="w-8 h-8 rounded-full bg-black/60 text-white flex items-center justify-center hover:bg-black/80" title={tr("下載")}><i className="fas fa-download text-xs" /></a>
                           </div>
                         </SensitiveGate>
@@ -1132,7 +1132,7 @@ export default function PhotosetPage({ variant = "studio" }: { variant?: Variant
                           <p className="text-xs">{tr("生成中…")}</p>
                         </div>
                       )}
-                      <span className="absolute top-2 left-2 px-2 py-0.5 rounded-full bg-black/60 text-white text-[11px]">{idx + 1}</span>
+                      <span className="absolute top-2 left-2 px-2 py-0.5 rounded-full bg-black/60 text-white text-[0.6875rem]">{idx + 1}</span>
                     </div>
                   );
                 })}
@@ -1160,7 +1160,7 @@ export default function PhotosetPage({ variant = "studio" }: { variant?: Variant
                   </li>
                 )}
                 <li className="flex items-center justify-between gap-3 rounded-2xl border-2 border-indigo-400 bg-indigo-50 p-3 text-sm">
-                  <span><b className="text-slate-900">{tr("正式會員")}</b><span className="ml-2 px-1.5 py-0.5 rounded bg-fuchsia-500 text-white text-[10px] font-bold align-middle">{tr("最划算")}</span><span className="block text-xs text-slate-500">{tr("{0} 積分，約 {1} 張", { 0: MEMBERSHIP.credits, 1: Math.floor(MEMBERSHIP.credits / IMAGE_COST) })}</span></span>
+                  <span><b className="text-slate-900">{tr("正式會員")}</b><span className="ml-2 px-1.5 py-0.5 rounded bg-fuchsia-500 text-white text-[0.625rem] font-bold align-middle">{tr("最划算")}</span><span className="block text-xs text-slate-500">{tr("{0} 積分，約 {1} 張", { 0: MEMBERSHIP.credits, 1: Math.floor(MEMBERSHIP.credits / IMAGE_COST) })}</span></span>
                   <b className="text-slate-900">US${MEMBERSHIP.priceUsd}</b>
                 </li>
               </ul>
