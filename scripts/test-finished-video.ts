@@ -2,7 +2,7 @@
 // 跑法：npx tsx scripts/test-finished-video.ts [工作資料夾，裡面有 src.mp4 b0.jpg b1.jpg]
 import assert from "node:assert/strict";
 import path from "node:path";
-import { brollWindows, cleanFinishTitle, finishCost, splitSubtitleLines, timeSubtitleLines } from "../shared/finishedVideo";
+import { brollWindows, cleanFinishTitle, finishCost, speechSpansFromSilence, splitSubtitleLines, timeSubtitleLines, timeSubtitleLinesOnSpeech } from "../shared/finishedVideo";
 import { buildFinishAss, buildFinishFilter, composeFinishedVideo } from "../server/finishedVideoComposer";
 import { execFileAsync, probeDuration } from "../server/dramaCompiler";
 
@@ -16,6 +16,25 @@ async function main() {
   assert.ok(timed[0].start >= 0.1 && timed.at(-1)!.end <= 9);
   for (let i = 1; i < timed.length; i++) assert.ok(timed[i].start >= timed[i - 1].end);
   assert.deepEqual(timeSubtitleLines([], 9), []);
+
+  // 字幕對著說話的時間走：開頭 1 秒空白、中間 2 秒停頓都要跳過。
+  {
+    const log = "[silencedetect @ 0x1] silence_start: 0\n[silencedetect @ 0x1] silence_end: 1.0 | silence_duration: 1.0\n[silencedetect @ 0x1] silence_start: 4.0\n[silencedetect @ 0x1] silence_end: 6.0 | silence_duration: 2.0\n[silencedetect @ 0x1] silence_start: 9.5\n";
+    const spans = speechSpansFromSilence(log, 10);
+    assert.deepEqual(spans, [{ start: 1, end: 4 }, { start: 6, end: 9.5 }]);
+    const two = timeSubtitleLinesOnSpeech(["一二三四五六", "七八九十一二三"], 10, spans);
+    assert.ok(Math.abs(two[0].start - 1) < 0.01, `第一句從開口的地方開始，不是 0 秒：${two[0].start}`);
+    assert.ok(two[0].end <= 4.01, `第一句在停頓前結束：${two[0].end}`);
+    assert.ok(two[1].start >= 5.99, `第二句等停頓過了才出現：${two[1].start}`);
+    assert.ok(two[1].end <= 9.5 && two[1].end > 9, `第二句在說完時結束：${two[1].end}`);
+    assert.ok(two.every((l, i) => l.end > l.start && (i === 0 || l.start >= two[i - 1].end - 0.01)), "字幕不重疊");
+    // 偵測不到、或幾乎整支都被當成安靜：退回整支平均攤。
+    assert.deepEqual(timeSubtitleLinesOnSpeech(["一二三", "四五六"], 9, []), timeSubtitleLines(["一二三", "四五六"], 9));
+    assert.deepEqual(timeSubtitleLinesOnSpeech(["一二三", "四五六"], 9, [{ start: 0, end: 1 }]), timeSubtitleLines(["一二三", "四五六"], 9));
+    assert.deepEqual(speechSpansFromSilence("", 9), [{ start: 0, end: 9 }], "沒有任何安靜：整支都在說話");
+    assert.deepEqual(speechSpansFromSilence("silence_start: 0\n", 9), [], "整支都安靜");
+    assert.deepEqual(timeSubtitleLinesOnSpeech([], 9, spans), []);
+  }
   const w = brollWindows(2, 9);
   assert.equal(w.length, 2); assert.ok(w[0].start >= 1.2 && w[1].end < 9 && w[1].start > w[0].end);
   assert.equal(brollWindows(3, 3).length, 0); assert.equal(brollWindows(3, 5).length, 1);

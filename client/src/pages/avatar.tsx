@@ -412,7 +412,16 @@ export default function AvatarPage() {
               </div>
             )}
             {active.status === "failed" && (
-              <p className="text-base font-semibold text-red-600" role="alert" data-testid="avatar-failed">{trServer(active.error)}</p>
+              <div data-testid="avatar-failed-box">
+                <p className="text-base font-semibold text-red-600" role="alert" data-testid="avatar-failed">{trServer(active.error) || tr("這次沒有做成功。")}</p>
+                <p className="text-base text-slate-600 mt-1">{tr("積分已經退回，可以直接再試一次。")}</p>
+                {/* 照片和要說的話還在上面，不用重填。 */}
+                <button onClick={submit} disabled={!!missing || submitting}
+                  className="mt-3 inline-flex items-center justify-center gap-2 h-14 px-6 rounded-full bg-indigo-600 text-white text-lg font-extrabold disabled:opacity-40" data-testid="avatar-retry">
+                  <i className={`fas ${submitting ? "fa-spinner fa-spin" : "fa-rotate-right"}`} aria-hidden="true" />{tr("再試一次")}
+                </button>
+                {missing && <p className="text-sm text-slate-500 mt-2">{missing}</p>}
+              </div>
             )}
           </section>
         )}

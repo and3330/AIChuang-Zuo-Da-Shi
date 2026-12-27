@@ -13,7 +13,7 @@ import os from "os";
 import path from "path";
 import {
   FINISH_BASE_COST, FINISH_BROLL_COST, FINISH_MAX_BROLL, FINISH_MAX_SOURCE_SECONDS, FINISH_TEXT_MAX, FINISH_VIDEO_TYPE,
-  brollWindows, cleanFinishTitle, finishCost, isFinishStyle, splitSubtitleLines, timeSubtitleLines, type FinishStyle,
+  brollWindows, cleanFinishTitle, finishCost, isFinishStyle, splitSubtitleLines, timeSubtitleLinesOnSpeech, type FinishStyle, type SpeechSpan,
 } from "@shared/finishedVideo";
 import { composeFinishedVideo } from "./finishedVideoComposer";
 import { isStuck, STUCK_SOLO_VIDEO_MS } from "./stuckJobs";
@@ -48,6 +48,8 @@ export type FinishDeps = {
   /** 下載來源影片到本機（只允許我們自己的 CDN）。 */
   downloadSource(url: string, dest: string): Promise<void>;
   probe(file: string): Promise<{ seconds: number | null; hasAudio: boolean }>;
+  /** 影片裡有人在說話的時段，用來對字幕時間。偵測不到就回空陣列（字幕退回平均攤）。 */
+  detectSpeech?(file: string, duration: number): Promise<SpeechSpan[]>;
   /** 依講稿想 n 個配圖畫面的描述。失敗或數量不對時回空陣列。 */
   planBroll(text: string, n: number): Promise<string[]>;
   /** 生成一張直式配圖並存到 dest。 */
@@ -93,7 +95,11 @@ export async function processFinishedVideo(id: string, deps: FinishDeps): Promis
     if (duration < 1) throw new Error("source has no duration (empty file, or ffprobe could not run)");
     if (duration > FINISH_MAX_SOURCE_SECONDS + 1) throw new Error(FINISH_TOO_LONG);
 
-    const lines = o.subtitles ? timeSubtitleLines(splitSubtitleLines(row.prompt), duration) : [];
+    // 字幕對著「有人在說話」的時間走，開頭的空白和句子間的停頓都跳過；偵測失敗就照舊平均攤。
+    const speech = o.subtitles && info.hasAudio && deps.detectSpeech
+      ? await deps.detectSpeech(path.join(dir, "src.mp4"), duration).catch(() => [] as SpeechSpan[])
+      : [];
+    const lines = o.subtitles ? timeSubtitleLinesOnSpeech(splitSubtitleLines(row.prompt), duration, speech) : [];
 
     // 配圖：規劃不出來就用講稿的句子當描述；個別失敗就少一張，不讓整支失敗。
     const windows = brollWindows(o.broll, duration);

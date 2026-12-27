@@ -2018,6 +2018,12 @@ Sitemap: ${CANONICAL_URL}/sitemap.xml`;
       const { hasAudioStream } = await import("./dramaCompiler");
       return { seconds: await probeDuration(file), hasAudio: await hasAudioStream(file) };
     },
+    // 用 ffmpeg 找出安靜的時段，剩下的就是有人在說話的時間。只讀聲音、不轉檔，幾秒內做完。
+    async detectSpeech(file, duration) {
+      const { speechSpansFromSilence } = await import("@shared/finishedVideo");
+      const { stderr } = await execFileAsync("ffmpeg", ["-hide_banner", "-nostats", "-i", file, "-vn", "-af", "silencedetect=noise=-35dB:d=0.25", "-f", "null", "-"], { timeout: 60_000, maxBuffer: 8 * 1024 * 1024 });
+      return speechSpansFromSilence(String(stderr), duration);
+    },
     async planBroll(text, n) {
       const message = await createAtlasSeedClient().messages.create({
         model: ATLAS_SEED_MODEL, max_tokens: 900,

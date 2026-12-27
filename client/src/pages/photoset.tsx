@@ -5,6 +5,7 @@ import { Link, useLocation } from "wouter";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { apiRequest } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
+import { useBatchRetry } from "@/hooks/use-batch-retry";
 import { useUser } from "@/hooks/use-user";
 import { NavigationHeader } from "@/components/AppNav";
 import { EnhancePromptButton } from "@/components/EnhancePromptButton";
@@ -526,7 +527,7 @@ export default function PhotosetPage({ variant = "studio" }: { variant?: Variant
     onError: (e) => toast({ title: tr("生成失敗"), description: errorText(e), variant: "destructive" }),
   });
 
-  const { data: batch } = useQuery<BatchStatus>({
+  const { data: firstBatch } = useQuery<BatchStatus>({
     queryKey: ["/api/batch-generations", batchId],
     queryFn: async () => (await apiRequest("GET", `/api/batch-generations/${batchId}`)).json(),
     enabled: !!batchId,
@@ -535,6 +536,29 @@ export default function PhotosetPage({ variant = "studio" }: { variant?: Variant
       if (!d) return 3000;
       return d.completedCount + d.failedCount >= d.totalCount ? false : 3000;
     },
+  });
+
+  // 失敗的那幾張可以單獨重做，做好的補回原本的位置，不用整組重做重扣。
+  const { batch, failed, started: retryStarted } = useBatchRetry<ImageGeneration>(batchId ? firstBatch : undefined);
+  const retryCost = failed.length * perImage;
+  const retryMutation = useMutation({
+    mutationFn: async () => {
+      const [first, ...rest] = sharedImages;
+      // 每一張的提示詞照原本那一張存下來的；姿勢參考圖照原本的位置對回去。
+      const poses = failed.map(f => validShots[f.index]?.poseRef ?? null);
+      const res = await apiRequest("POST", "/api/image-generations", {
+        type: "image-to-image",
+        originalImageUrl: first,
+        additionalImageUrls: rest.length > 0 ? rest : undefined,
+        prompts: failed.map(f => f.row.prompt),
+        promptImageUrls: poses.some(Boolean) ? poses : undefined,
+        watermark,
+        size: outputSize,
+      });
+      return { created: await res.json() as { batchId: string; generations?: ImageGeneration[] }, slots: failed.map(f => f.slot) };
+    },
+    onSuccess: ({ created, slots }) => { retryStarted(created, slots); queryClient.invalidateQueries({ queryKey: ["/api/auth/me"] }); },
+    onError: (e) => toast({ title: tr("生成失敗"), description: errorText(e), variant: "destructive" }),
   });
 
   const batchDone = !!batch && batch.completedCount + batch.failedCount >= batch.totalCount;
@@ -550,7 +574,7 @@ export default function PhotosetPage({ variant = "studio" }: { variant?: Variant
     if (inGoldZone()) return;
     if (!isMember || credits < totalCost) setShowStoreNudge(true);
   }, [isSheet, batchDone, batch, nudgedBatch, isMember, credits, totalCost]);
-  const isGenerating = generateMutation.isPending || (!!batchId && !batchDone);
+  const isGenerating = generateMutation.isPending || retryMutation.isPending || (!!batchId && !batchDone);
   const busy = isGenerating || planMutation.isPending;
 
   // Only images already re-hosted on our CDN are permanent enough to keep in a character pack.
@@ -1067,6 +1091,16 @@ export default function PhotosetPage({ variant = "studio" }: { variant?: Variant
                   )}
                 </div>
               </div>
+              {batchDone && failed.length > 0 && (
+                <div className="mb-3 rounded-2xl border border-amber-200 bg-amber-50 p-3" data-testid="photoset-retry">
+                  <p className="text-sm text-slate-700">{tr("有 {0} 張沒有做成功，積分已退回。可以只重做這幾張，做好的不會動。", { 0: failed.length })}</p>
+                  <button onClick={() => retryMutation.mutate()} disabled={isGenerating || credits < retryCost || sharedImages.length === 0}
+                    className="mt-2 w-full h-12 rounded-xl bg-amber-500 text-white text-base font-bold disabled:opacity-40" data-testid="button-photoset-retry">
+                    <i className="fas fa-rotate-right mr-2 text-sm" />{tr("重做失敗的 {0} 張（{1} 積分）", { 0: failed.length, 1: retryCost })}
+                  </button>
+                  {credits < retryCost && <p className="text-xs text-red-600 mt-1.5">{tr("需要 {0} 積分，目前剩 {1}。", { 0: retryCost, 1: credits })}</p>}
+                </div>
+              )}
               <div className="grid grid-cols-2 md:grid-cols-3 gap-2 sm:gap-3">
                 {batch.generations.map((g, idx) => {
                   const url = imageOf(g);

@@ -62,6 +62,61 @@ export function timeSubtitleLines(lines: string[], duration: number): TimedLine[
   });
 }
 
+export type SpeechSpan = { start: number; end: number };
+
+/** 從 ffmpeg silencedetect 的輸出找出「有人在說話」的時段（安靜時段以外的部分）。太短的碎片併掉。 */
+export function speechSpansFromSilence(log: string, duration: number): SpeechSpan[] {
+  if (!(duration > 0)) return [];
+  const silences: SpeechSpan[] = [];
+  let open: number | null = null;
+  for (const m of Array.from(log.matchAll(/silence_(start|end):\s*(-?[\d.]+)/g))) {
+    const t = Math.max(0, Math.min(duration, Number(m[2])));
+    if (!Number.isFinite(t)) continue;
+    if (m[1] === "start") open = t;
+    else { silences.push({ start: open ?? 0, end: t }); open = null; }
+  }
+  if (open !== null) silences.push({ start: open, end: duration }); // 一路安靜到結尾
+  const spans: SpeechSpan[] = [];
+  let cursor = 0;
+  for (const s of silences.sort((a, b) => a.start - b.start)) {
+    if (s.start - cursor >= 0.12) spans.push({ start: cursor, end: s.start });
+    cursor = Math.max(cursor, s.end);
+  }
+  if (duration - cursor >= 0.12) spans.push({ start: cursor, end: duration });
+  return spans;
+}
+
+/**
+ * 字幕只攤在「有人在說話」的時間上：開頭的空白、句子之間的停頓都跳過，字幕才不會越走越偏。
+ * 每一行還是照字數比例分時間（沒有逐字時間），但比例是對說話時間算，不是對整支影片算。
+ * 偵測不到、或說話時間少得不合理（例如整支都有配樂，偵測不出停頓）時，退回整支平均攤。
+ */
+export function timeSubtitleLinesOnSpeech(lines: string[], duration: number, spans: SpeechSpan[]): TimedLine[] {
+  const speech = spans.filter(s => s.end - s.start > 0.05 && s.start < duration).map(s => ({ start: Math.max(0, s.start), end: Math.min(duration, s.end) }));
+  const spoken = speech.reduce((n, s) => n + (s.end - s.start), 0);
+  const total = lines.reduce((n, l) => n + Array.from(l).length, 0);
+  if (!total || duration <= 0.5) return [];
+  if (!speech.length || spoken < duration * 0.3 || spoken < 0.6) return timeSubtitleLines(lines, duration);
+  // 說話時間軸上的位置 → 影片上的時間
+  const at = (offset: number): number => {
+    let left = offset;
+    for (const s of speech) {
+      const len = s.end - s.start;
+      if (left <= len + 1e-6) return s.start + Math.max(0, left);
+      left -= len;
+    }
+    return speech[speech.length - 1].end;
+  };
+  let cursor = 0;
+  return lines.map((text, i) => {
+    const len = (Array.from(text).length / total) * spoken;
+    const start = at(cursor + (i === 0 ? 0 : 1e-3)); // 剛好落在停頓邊界時，從下一段說話開始
+    const end = Math.max(start + 0.25, at(cursor + len) - 0.04);
+    cursor += len;
+    return { text, start, end: Math.min(duration, end) };
+  });
+}
+
 /** 穿插畫面出現的時段：開頭先看到人，之後人和畫面交替。太短的影片自動少放幾張。 */
 export function brollWindows(count: number, duration: number): { start: number; end: number }[] {
   let n = Math.max(0, Math.min(FINISH_MAX_BROLL, Math.floor(count) || 0));

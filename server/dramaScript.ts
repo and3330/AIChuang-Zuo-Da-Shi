@@ -102,6 +102,7 @@ lock 是用逗號分隔的關鍵詞堆疊，不寫句子，只寫鏡頭看得到
 4. framing（景別）從「${FRAMINGS.join("、")}」選一個；angle（角度）從「${ANGLES.join("、")}」選一個；相鄰兩幕的景別要有變化。
 5. cameraMovement 從以下選一個：${DRAMA_CAMERAS.join(" / ")}
 6. assetIds：這一幕畫面裡會出現的資產 id（角色、道具、場景都要列）；有台詞時，說話的角色放第一個。
+6.1 speaker：有台詞時，填說這句話的角色 id（例如 "S2"），配音和漫畫上的名字都照這個；沒有台詞就空字串。
 7. dialogue：${input.comic
     ? `這一集也會當漫畫看，讀者靠對白看懂故事：${count} 幕裡至少 ${comicMinLines(count)} 幕要有台詞，兩個角色都要開口，看完台詞就知道他們是誰、發生什麼事、結局是什麼。台詞口語、簡短、像真人說話，不要旁白；劇情概念裡有給的台詞優先照用。其餘的幕填空字串。`
     : "台詞要少而精，最多一半的幕有台詞，能用動作表達的就不要說出口；劇情概念裡有給的台詞優先照用。沒有就空字串。"}一幕只有一個人說話，兩人對話就拆成兩幕輪流拍（正反打），中間可以插一幕聽的人的反應。
@@ -147,6 +148,7 @@ ${input.longTakes ? `
       "cameraMovement": "push_in",
       "description": "畫面描述…",
       "assetIds": ["S1", "L1"],
+      "speaker": "S1",
       "dialogue": "一句台詞或空字串",
       "emotion": "台詞的語氣或空字串",
       "sound": "雨聲、遠處車聲",
@@ -172,6 +174,16 @@ export type DramaScript = { intent: string; assets: DramaLock[]; scenes: DramaSc
 const str = (v: unknown, max: number) => String(v ?? "").trim().slice(0, max);
 
 /** Tidy the model's JSON: clamp every field, keep only known assets, copy each scene's locks word for word. */
+/**
+ * 把說話的角色排到資產清單最前面。配音聲線與漫畫對白框上的名字都取「第一個角色」，
+ * 模型有時會忘記照順序列，所以另外讓它寫明 speaker，再由這裡排好。
+ * speaker 不是已知的角色（S…）就照原本的順序；說話的人沒被列進畫面時補進去（這一幕要拍他開口）。
+ */
+export function speakerFirst(ids: string[], speaker: string, known: (id: string) => boolean): string[] {
+  if (!/^S\d{1,2}$/.test(speaker) || !known(speaker)) return ids;
+  return [speaker, ...ids.filter(id => id !== speaker)];
+}
+
 export function parseDramaScript(raw: any, count: number, seriesAssets: DramaLock[] = [], opts: { castMapped?: boolean; longTakes?: boolean } = {}): DramaScript {
   const assets: DramaLock[] = [];
   const seen = new Set<string>();
@@ -208,7 +220,9 @@ export function parseDramaScript(raw: any, count: number, seriesAssets: DramaLoc
     const [lo, hi] = opts.longTakes ? [DRAMA_SECONDS.longPlanMin, DRAMA_SECONDS.longPlanMax] : [DRAMA_SECONDS.planMin, DRAMA_SECONDS.planMax];
     const plannedSeconds = sec > 0 ? Math.max(lo, Math.min(hi, sec)) : undefined;
     const videoPrompt = finishMotionPrompt(str(s?.videoPrompt, opts.longTakes ? 900 : 400));
-    const ids: string[] = Array.isArray(s?.assetIds) ? s.assetIds.map((x: unknown) => str(x, 4).toUpperCase()) : [];
+    const listed: string[] = Array.isArray(s?.assetIds) ? s.assetIds.map((x: unknown) => str(x, 4).toUpperCase()) : [];
+    // 模型另外寫明誰在說話時，把那個角色排到最前面：配音的聲線和漫畫上的名字都看第一個角色。
+    const ids = speakerFirst(listed, dialogue ? str(s?.speaker, 4).toUpperCase() : "", id => byId.has(id));
     // 角色 → 道具 → 場景，各只出現一次；同類保留原本順序，說話的角色才會排第一
     const order = (id: string) => "SPGL".indexOf(id[0]);
     if (style && !ids.includes("G1")) ids.push("G1");
