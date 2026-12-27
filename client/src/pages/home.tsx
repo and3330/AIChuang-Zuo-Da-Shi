@@ -97,6 +97,8 @@ function StepTitle({ n, text }: { n: number; text: string }) {
   );
 }
 
+const AUTO_ENHANCE_MAX_CHARS = 20;
+
 export default function Home({ section = "image" }: { section?: "image" | "video" }) {
   const { user } = useUser();
   useSeo({
@@ -114,9 +116,18 @@ export default function Home({ section = "image" }: { section?: "image" | "video
   const [simple, setSimple] = useState(() => { try { return localStorage.getItem("create-simple") !== "0"; } catch { return true; } });
   const toggleSimple = () => setSimple(v => { try { localStorage.setItem("create-simple", v ? "0" : "1"); } catch { /* 存不了就算了 */ } return !v; });
   const hideAdvanced = simple && mode === "text-to-image";
-  const [uploadedImageUrl, setUploadedImageUrl] = useState<string>("");
+  // 描述很短時自動補完整（可以關掉；選擇留在這台裝置上）。
+  const [autoEnhance, setAutoEnhanceState] = useState(() => { try { return localStorage.getItem("create-auto-enhance") !== "0"; } catch { return true; } });
+  const setAutoEnhance = (on: boolean) => { setAutoEnhanceState(on); try { localStorage.setItem("create-auto-enhance", on ? "1" : "0"); } catch { /* 存不了就算了 */ } };
+  const autoEnhancing = useRef(false);
+  // 影片也有「簡單版」：只留寫一句話（或一張照片）和按鈕，模型、長度、畫質、比例收進「更多設定」。
+  const [videoSimple, setVideoSimple] = useState(() => { try { return localStorage.getItem("create-video-simple") !== "0"; } catch { return true; } });
+  const toggleVideoSimple = () => setVideoSimple(v => { try { localStorage.setItem("create-video-simple", v ? "0" : "1"); } catch { /* 存不了就算了 */ } return !v; });
+  // 從作品庫按「讓它動起來」帶 ?image= 進來：直接用那張圖（只收 https 網址）
+  const incomingImage = (() => { try { const u = new URLSearchParams(window.location.search).get("image") ?? ""; return /^https:\/\//.test(u) ? u : ""; } catch { return ""; } })();
+  const [uploadedImageUrl, setUploadedImageUrl] = useState<string>(incomingImage);
   const [vaultPickerOpen, setVaultPickerOpen] = useState(false);
-  const [uploadedImagePath, setUploadedImagePath] = useState<string>("");
+  const [uploadedImagePath, setUploadedImagePath] = useState<string>(incomingImage);
   const [prompt, setPrompt] = useState("");
   // 「做同款」from the 作品牆 leaves its prompt in sessionStorage (REMIX_KEY in components/Showcase.tsx).
   // 打到一半的字留在這台裝置上（lib/stored.ts），頁面跳掉再回來還在。
@@ -176,7 +187,8 @@ export default function Home({ section = "image" }: { section?: "image" | "video
   const [videoElapsedSec, setVideoElapsedSec] = useState(0);
   // "我的影片" history sheet open state.
   const [myVideosOpen, setMyVideosOpen] = useState(false);
-  const [videoResolution, setVideoResolution] = useState<"720p" | "1080p">("1080p");
+  // 預設 720P：比較便宜，手機上看不出差別；要 1080P 的人到「更多設定」改。
+  const [videoResolution, setVideoResolution] = useState<"720p" | "1080p">("720p");
   const [currentVideoGenerationId, setCurrentVideoGenerationId] = useStoredString("job-video");
   // Video model, shared by 文字生影片 and 圖生影片 (VIDEO_MODELS in shared/pricing.ts): WAN 3.0,
   // Kling 4.0 or Seedance 2.5. Prices and the options shown follow the chosen model. Both take one first frame only —
@@ -859,14 +871,31 @@ export default function Home({ section = "image" }: { section?: "image" | "video
         toast({ title: tr("缺少描述"), description: tr("請輸入文字描述來生成圖片。"), variant: "destructive" });
         return;
       }
-      generateMutation.mutate({
+      const original = textPrompt.trim();
+      const send = (finalPrompt: string) => generateMutation.mutate({
         type: "text-to-image",
-        prompt: textPrompt.trim(),
+        prompt: finalPrompt,
         guidanceScale, seed, watermark, size,
         imageModel: t2iModel,
         sequentialGeneration: isSequentialMode,
         maxImages: isSequentialMode ? sequentialCount : undefined,
       });
+      // 描述很短（20 字以內）時先請 AI 補完整再生成；輸入框裡的原文不動，補不成就照原文做。
+      if (autoEnhance && original.length <= AUTO_ENHANCE_MAX_CHARS && !isSequentialMode) {
+        if (autoEnhancing.current) return;
+        autoEnhancing.current = true;
+        apiRequest("POST", "/api/prompts/enhance", { text: original, kind: "image" })
+          .then(r => r.json())
+          .then((d: { text?: string }) => {
+            const better = typeof d?.text === "string" ? d.text.trim() : "";
+            if (better) toast({ title: tr("已幫你把描述補完整"), description: better.slice(0, 120) });
+            send(better || original);
+          })
+          .catch(() => send(original))
+          .finally(() => { autoEnhancing.current = false; });
+      } else {
+        send(original);
+      }
     } else if (mode === "text-to-video") {
       if (!videoPrompt.trim()) {
         toast({ title: tr("缺少描述"), description: tr("請輸入影片內容描述。"), variant: "destructive" });
@@ -1301,6 +1330,12 @@ export default function Home({ section = "image" }: { section?: "image" | "video
                     onChange={(e) => setTextPrompt(e.target.value)}
                   />
                   <div className="flex justify-end mt-1.5"><EnhancePromptButton value={textPrompt} onChange={setTextPrompt} kind="image" testId="enhance-text-prompt" /></div>
+                  {!isSequentialMode && (
+                    <label className="mt-2 flex items-start gap-2.5 text-sm text-slate-600 cursor-pointer">
+                      <input type="checkbox" checked={autoEnhance} onChange={e => setAutoEnhance(e.target.checked)} className="mt-0.5 w-5 h-5 shrink-0 accent-indigo-600" data-testid="check-auto-enhance" />
+                      <span>{tr("只寫幾個字也可以，AI 會自動幫我把描述補完整")}</span>
+                    </label>
+                  )}
                   <p className="text-xs text-gray-400 mt-1.5">
                     {isSequentialMode 
                       ? tr("描述系列圖片主題，AI 自動生成連貫的多張圖片") 
@@ -1594,6 +1629,7 @@ export default function Home({ section = "image" }: { section?: "image" | "video
                   <p className="text-xs text-gray-400 mt-1">{tr("詳細描述您想要的影片畫面和動態效果 ・先①AI優化讓描述更豐富，再②Seed優化轉為英文專業格式")}</p>
                 </div>
 
+                {!videoSimple && (<>
                 <div className="border border-purple-200 bg-purple-50/40 rounded-xl p-4 space-y-2" data-testid="t2v-model-picker">
                   <Label className="text-sm font-medium text-gray-700 flex items-center gap-1.5">
                     <i className="fas fa-robot text-purple-500"></i>
@@ -1718,12 +1754,19 @@ export default function Home({ section = "image" }: { section?: "image" | "video
                     ))}
                   </div>
                 )}
+                </>)}
 
                 <div className="p-3 bg-purple-50 border border-purple-100 rounded-lg text-sm text-purple-700 flex items-center gap-2">
                   <i className="fas fa-info-circle"></i>
                   {tr("影片通常 1 到 5 分鐘做好，費用：{0} 積分", { 0: Math.round(videoDuration * videoPerSec) })}
                 </div>
 
+                <button type="button" onClick={toggleVideoSimple} aria-expanded={!videoSimple}
+                  className="w-full h-12 rounded-xl border border-slate-200 bg-white text-base font-medium text-slate-700 flex items-center justify-center gap-2 hover:border-indigo-300" data-testid="toggle-video-simple">
+                  <i className={`fas ${videoSimple ? "fa-sliders" : "fa-chevron-up"}`} aria-hidden="true" />
+                  {videoSimple ? tr("更多設定（模型、長度、畫質、比例）") : tr("收起設定")}
+                </button>
+                {!videoSimple && (<>
                 <div className="p-4 bg-gradient-to-r from-blue-50 to-purple-50 border border-blue-200 rounded-xl">
                   <h4 className="text-sm font-semibold text-gray-800 mb-2 flex items-center gap-2">
                     <i className="fas fa-coins text-yellow-500"></i>
@@ -1746,6 +1789,7 @@ export default function Home({ section = "image" }: { section?: "image" | "video
                     {tr("計算方式：影片秒數 × 每秒積分 = 總費用（支援 4-12 秒）")}
                   </div>
                 </div>
+                </>)}
               </CardContent>
             </Card>
           )}
@@ -1789,6 +1833,7 @@ export default function Home({ section = "image" }: { section?: "image" | "video
                     </div>
 
                     {/* ── AI 影片模型選擇 ─────────────────────────────── */}
+                    {!videoSimple && (<>
                     <div className="border border-purple-200 bg-purple-50/40 rounded-xl p-4 space-y-2">
                       <Label className="text-sm font-medium text-gray-700 flex items-center gap-1.5">
                         <i className="fas fa-robot text-purple-500"></i>
@@ -1813,6 +1858,7 @@ export default function Home({ section = "image" }: { section?: "image" | "video
                         </p>
                       )}
                     </div>
+                    </>)}
 
                     <div>
                       <div className="flex items-center justify-between mb-1.5">
@@ -1853,6 +1899,7 @@ export default function Home({ section = "image" }: { section?: "image" | "video
                       <p className="text-xs text-gray-400 mt-1">{tr("描述您希望圖片如何變成動態影片 ・先①AI優化讓描述更豐富，再②Seed優化轉為英文專業格式")}</p>
                     </div>
 
+                    {!videoSimple && (<>
                     <div className="grid grid-cols-2 gap-4">
                       <div>
                         <Label className="text-sm font-medium text-gray-700">{tr("影片長度")}</Label>
@@ -1947,12 +1994,19 @@ export default function Home({ section = "image" }: { section?: "image" | "video
                         </button>
                       </div>
                     </div>
+                    </>)}
 
                     <div className="p-3 bg-purple-50 border border-purple-100 rounded-lg text-sm text-purple-700 flex items-center gap-2">
                       <i className="fas fa-info-circle"></i>
                       {tr("影片通常 1 到 5 分鐘做好，費用：{0} 積分", { 0: Math.round(videoDuration * (videoResolution === "720p" ? selectedI2VMeta.per720 : selectedI2VMeta.per1080)) })}
                     </div>
 
+                    <button type="button" onClick={toggleVideoSimple} aria-expanded={!videoSimple}
+                      className="w-full h-12 rounded-xl border border-slate-200 bg-white text-base font-medium text-slate-700 flex items-center justify-center gap-2 hover:border-indigo-300" data-testid="toggle-video-simple-photo">
+                      <i className={`fas ${videoSimple ? "fa-sliders" : "fa-chevron-up"}`} aria-hidden="true" />
+                      {videoSimple ? tr("更多設定（模型、長度、畫質、比例）") : tr("收起設定")}
+                    </button>
+                    {!videoSimple && (<>
                     <div className="p-4 bg-gradient-to-r from-blue-50 to-purple-50 border border-blue-200 rounded-xl">
                       <h4 className="text-sm font-semibold text-gray-800 mb-2 flex items-center gap-2">
                         <i className="fas fa-coins text-yellow-500"></i>
@@ -1975,6 +2029,7 @@ export default function Home({ section = "image" }: { section?: "image" | "video
                         {tr("計算方式：影片秒數 × 每秒積分 = 總費用（支援 4-12 秒）")}
                       </div>
                     </div>
+                    </>)}
                   </div>
                 )}
               </CardContent>

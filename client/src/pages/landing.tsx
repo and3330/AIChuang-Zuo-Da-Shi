@@ -101,7 +101,7 @@ function useReveal() {
 
 function Cta({ children, big = false, testid }: { children: React.ReactNode; big?: boolean; testid: string }) {
   return (
-    <Link href="/login">
+    <Link href="/login?tab=register">
       <span className={`lp-cta inline-flex items-center justify-center gap-2 rounded-full font-bold text-white cursor-pointer whitespace-nowrap ${big ? "h-14 px-9 text-base sm:text-lg" : "h-11 px-6 text-sm"}`} data-testid={testid}>
         {children}<i className="fas fa-arrow-right text-xs" aria-hidden="true" />
       </span>
@@ -244,7 +244,7 @@ export default function LandingPage() {
 
           <div className="mt-12 grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-5">
             {SHOWCASE_MODULES.map((m, i) => (
-              <Link key={m.title} href="/login">
+              <Link key={m.title} href="/login?tab=register">
                 <span className="lp-reveal hp-card group relative block aspect-[3/4] overflow-hidden rounded-3xl border border-white/10 bg-white/5 cursor-pointer" style={{ transitionDelay: `${i * 70}ms` }} data-testid={`landing-module-${m.icon}`}>
                   <Media image={m.image!} video={m.video} />
                   <span className="absolute inset-0 bg-gradient-to-t from-black/90 via-black/20 to-transparent" aria-hidden="true" />
@@ -260,7 +260,7 @@ export default function LandingPage() {
 
           <div className="mt-3 sm:mt-5 grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-5">
             {TOOL_MODULES.map((m, i) => (
-              <Link key={m.title} href="/login">
+              <Link key={m.title} href="/login?tab=register">
                 <span className="lp-reveal hp-card relative block h-full rounded-3xl border border-white/10 bg-white/[0.04] p-5 sm:p-7 cursor-pointer" style={{ transitionDelay: `${i * 70}ms` }} data-testid={`landing-module-${m.icon}`}>
                   {m.isNew && <span className="absolute top-4 right-4 px-2.5 py-0.5 rounded-full lp-cta text-white text-[11px] font-bold tracking-wider">NEW</span>}
                   <span className="w-12 h-12 rounded-2xl bg-white/10 text-violet-200 flex items-center justify-center text-lg"><i className={`fas ${m.icon}`} aria-hidden="true" /></span>
@@ -479,7 +479,7 @@ export default function LandingPage() {
 
       {/* ── 手機：固定在底部的開始按鈕 ── */}
       <div className="sm:hidden fixed bottom-0 inset-x-0 z-40 p-3 pb-[calc(12px+env(safe-area-inset-bottom))] bg-[#07070c]/90 backdrop-blur-md border-t border-white/10">
-        <Link href="/login">
+        <Link href="/login?tab=register">
           <span className="lp-cta flex items-center justify-center gap-2 h-12 rounded-full text-base font-bold text-white cursor-pointer" data-testid="landing-sticky-cta">
             {tr("免費開始・送 {n} 積分", { n: SIGNUP_CREDITS })}<i className="fas fa-arrow-right text-xs" aria-hidden="true" />
           </span>

@@ -398,9 +398,13 @@ export default function ProductPage() {
                 );
               })}
             </div>
-            {batchDone && batch.completedCount > 0 && (
+            {batchDone && batch.completedCount > 0 && (<>
+              <a href={`/api/vault/download-zip?${batch.generations.map(g => g.status === "completed" ? (g.bunnyImageUrl || g.generatedImageUrl || "") : "").filter(u => /^https:\/\//.test(u)).map(u => `url=${encodeURIComponent(u)}`).join("&")}`} download
+                className="mt-3 flex items-center justify-center gap-2 h-12 rounded-xl bg-slate-900 text-white text-sm font-semibold" data-testid="button-product-download-all">
+                <i className="fas fa-download text-xs" />{tr("整組下載（{0} 張）", { 0: batch.completedCount })}
+              </a>
               <p className="text-xs text-slate-500 mt-3">{tr("作品已存到")}<Link href="/vault"><span className="text-indigo-600 underline cursor-pointer mx-0.5">{tr("作品庫")}</span></Link>{tr("，可以在那裡下載或公開到作品牆。")}</p>
-            )}
+            </>)}
           </section>
         )}
       </div>

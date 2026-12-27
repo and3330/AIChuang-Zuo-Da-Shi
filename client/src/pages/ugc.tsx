@@ -46,7 +46,7 @@ type Shot = {
 };
 type Clip = { shots: number[]; seconds: number; motion: string };
 type Hook = { text: string; formula: string };
-type Plan = { analysis: string; intent?: string; shots: Shot[]; clips?: Clip[]; caption?: string; hashtags?: string[]; hooks?: Hook[] };
+type Plan = { analysis: string; intent?: string; shots: Shot[]; clips?: Clip[]; caption?: string; hashtags?: string[]; hooks?: Hook[]; music?: string };
 type Goal = "product_sales" | "lead_gen";
 type Quality = "720p" | "1080p";
 type FinishResult = { videoUrl: string; coverUrl: string | null; duration: number; qa: UgcQaItem[]; qaMarkdown: string; creditCost: number };
@@ -227,6 +227,9 @@ export default function UgcPage() {
   const [quality, setQuality] = useState<Quality>("720p");
   /** clip index → 生成好的影片（id 用來重新整理後接回進度，url 給後製）。 */
   const [clipVideos, setClipVideos] = useState<Record<number, { id: string; url?: string }>>({});
+  // 簡單版（預設）：只留商品、角色、片長和按鈕；模型、畫質、鏡頭數、每個鏡頭的細項與英文提示詞收起來，照 AI 寫的做。
+  const [simple, setSimple] = useState(() => { try { return localStorage.getItem("ugc-simple") !== "0"; } catch { return true; } });
+  const toggleSimple = () => setSimple(v => { try { localStorage.setItem("ugc-simple", v ? "0" : "1"); } catch { /* 存不了就算了 */ } return !v; });
   const [music, setMusic] = useState(true);
   const [musicPrompt, setMusicPrompt] = useState(DEFAULT_MUSIC);
   const [coverTitle, setCoverTitle] = useState("");
@@ -345,7 +348,7 @@ export default function UgcPage() {
       });
       return res.json() as Promise<Plan>;
     },
-    onSuccess: (p) => { setPlan(p); resetFrames(); setCoverTitle(p.hooks?.[0]?.text ?? p.shots[0]?.subtitle ?? ""); },
+    onSuccess: (p) => { setPlan(p); resetFrames(); setCoverTitle(p.hooks?.[0]?.text ?? p.shots[0]?.subtitle ?? ""); setMusicPrompt(p.music?.trim() || DEFAULT_MUSIC); },
     onError: (e) => toast({ title: tr("腳本沒有寫成"), description: errorText(e), variant: "destructive" }),
   });
 
@@ -501,7 +504,13 @@ export default function UgcPage() {
       <NavigationHeader />
       <div className="max-w-3xl mx-auto px-4 py-5 md:py-8 space-y-4">
         <header>
-          <h1 className="text-xl md:text-2xl font-bold text-slate-900">{tr("UGC 實拍短片")}</h1>
+          <div className="flex items-center justify-between gap-3">
+            <h1 className="text-xl md:text-2xl font-bold text-slate-900">{tr("UGC 實拍短片")}</h1>
+            <button type="button" onClick={toggleSimple} aria-pressed={!simple}
+              className="shrink-0 h-10 px-3.5 rounded-full border border-slate-200 bg-white text-sm font-medium text-slate-700 flex items-center gap-1.5" data-testid="toggle-ugc-simple">
+              <i className={`fas ${simple ? "fa-sliders" : "fa-wand-magic-sparkles"} text-xs`} aria-hidden="true" />{simple ? tr("專家版") : tr("簡單版")}
+            </button>
+          </div>
           <p className="text-sm text-slate-500 mt-1">{tr("給一件商品，AI 幫你寫一支直式帶貨短片的商品腳本與分鏡，再用你的角色一次拍完整支，不用自己剪接。寫腳本免費，每一步都會先顯示要花多少積分。")}</p>
           <p className="text-[11px] text-slate-400 mt-1">{tr("進度會自動存在這台裝置的瀏覽器裡。")}<button onClick={newProject} className="ml-1 underline text-indigo-600" data-testid="button-ugc-new">{tr("開新專案")}</button></p>
         </header>
@@ -599,6 +608,7 @@ export default function UgcPage() {
         </Section>
 
         <Section n={3} title={tr("影片模型、片長與鏡頭數")}>
+          {!simple && (<>
           <span className="block text-xs text-slate-600 mb-1.5">{tr("影片模型（整支片用同一個）")}</span>
           <div className="grid gap-2 sm:grid-cols-3">
             {VIDEO_MODEL_KEYS.map(k => {
@@ -621,6 +631,7 @@ export default function UgcPage() {
               </button>
             ))}
           </div>
+          </>)}
           <span className="block text-xs text-slate-600 mt-3 mb-1.5">{tr("片長")}</span>
           <div className="grid grid-cols-4 gap-2">
             {LENGTHS.map(s => (
@@ -629,6 +640,7 @@ export default function UgcPage() {
               </button>
             ))}
           </div>
+          {!simple && (<>
           <span className="block text-xs text-slate-600 mt-3 mb-1.5">{tr("鏡頭數（在同一支影片裡切換）")}</span>
           <div className="grid grid-cols-4 gap-2">
             {SHOT_COUNTS.map(n => (
@@ -643,6 +655,7 @@ export default function UgcPage() {
               ? tr("{0} 一次可以做 {1} 秒，這支 {2} 秒的片會一次生成完，鏡頭切換寫在提示詞裡，不用剪接。", { 0: spec.label, 1: spec.maxSeconds, 2: seconds })
               : tr("{0} 一次最長 {1} 秒，這支片會分成 {2} 段生成。", { 0: spec.label, 1: spec.maxSeconds, 2: clipCount })}
           </p>
+          </>)}
           <div className="mt-3">
             <div className="flex items-center justify-between gap-2">
               <span className="text-xs text-slate-600">{tr("其他要求（選填）")}</span>
@@ -709,6 +722,7 @@ export default function UgcPage() {
                       <span className="text-xs font-bold text-slate-900">{tr("鏡 {0}・{1}", { 0: i + 1, 1: s.title })}</span>
                       <span className="text-[11px] font-mono text-slate-500">{tc(s.start ?? 0)}–{tc((s.start ?? 0) + (s.seconds ?? 0))}・{tr("{0} 秒", { 0: s.seconds ?? 0 })}</span>
                     </div>
+                    {!simple && (<>
                     <div className="flex flex-wrap gap-1.5 mt-1.5">
                       {[s.framing, s.angle, s.camera].filter(Boolean).map((t, k) => <span key={k} className="text-[11px] px-2 py-0.5 rounded-full bg-slate-100 text-slate-600">{t}</span>)}
                       {s.purpose && <span className="text-[11px] px-2 py-0.5 rounded-full bg-amber-100 text-amber-800">{s.purpose}</span>}
@@ -720,6 +734,7 @@ export default function UgcPage() {
                           className="h-9 px-2 border border-slate-200 rounded-lg text-xs disabled:bg-slate-50" />
                       ))}
                     </div>
+                    </>)}
                     <label className="block mt-1.5">
                       <span className="text-[11px] text-slate-500">{tr("畫面")}</span>
                       <textarea value={s.action ?? ""} onChange={e => updateShot(i, { action: e.target.value.slice(0, 200) })} rows={2} disabled={busy}
@@ -814,11 +829,13 @@ export default function UgcPage() {
                       <i className="fas fa-film text-indigo-500 mr-1.5" />
                       {clips.length > 1 ? tr("第 {0} 段影片（鏡 {1}–{2}・{3} 秒）", { 0: k + 1, 1: c.shots[0] + 1, 2: c.shots[c.shots.length - 1] + 1, 3: c.seconds }) : tr("整支影片（{0} 秒・一次生成）", { 0: c.seconds })}
                     </span>
-                    <EnhancePromptButton value={c.motion} onChange={v => updateClip(k, v)} kind="video" context={facts} disabled={busy} />
+                    {!simple && <EnhancePromptButton value={c.motion} onChange={v => updateClip(k, v)} kind="video" context={facts} disabled={busy} />}
                   </div>
+                  {!simple && (<>
                   <span className="block text-[11px] text-slate-500 mt-1">{tr("影片提示詞（英文，給影片模型；鏡頭切換與時間都寫在裡面）")}</span>
                   <textarea value={c.motion} onChange={e => updateClip(k, e.target.value)} rows={7} aria-label={tr("影片提示詞")}
                     className="mt-0.5 w-full px-2.5 py-2 border border-slate-200 rounded-lg text-xs font-mono leading-relaxed" />
+                  </>)}
                   <div className="mt-2">
                     {ready ? <ClipVideo key={`${k}-${clipVideos[k]?.id ?? "new"}`} frames={frames} clip={c} model={model} resolution={quality} disabled={busy} autoStart={auto && framesDone}
                         savedId={clipVideos[k]?.id} unapproved={unapproved}
@@ -874,7 +891,7 @@ export default function UgcPage() {
                 <span>{tr("補環境音效（Kling 影片本身沒有聲音，AI 看畫面補上現場音與動作聲；最多 {0} 積分，有聲音的段落會退回）", { 0: soundFxCost(Math.max(1, filmSeconds)) })}</span>
               </label>
             )}
-            {music && (
+            {music && !simple && (
               <input value={musicPrompt} onChange={e => setMusicPrompt(e.target.value.slice(0, 300))} disabled={finishing} aria-label={tr("配樂風格")}
                 className="mt-1.5 w-full h-10 px-2.5 border border-slate-200 rounded-lg text-xs" data-testid="input-ugc-music" />
             )}

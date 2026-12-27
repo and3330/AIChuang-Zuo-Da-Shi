@@ -17,12 +17,14 @@ import {
 import { storage } from "./storage";
 import { outputLanguageNote } from "./lang";
 import type { BunnyStorageService } from "./bunnyStorage";
-import { atlasGenerateImage, atlasIsConfigured } from "./atlasProvider";
+import { atlasGenerateImage, atlasGenerateMusic, atlasIsConfigured } from "./atlasProvider";
 import { assertPublicHttpsUrl } from "./ssrfGuard";
 import { plainImagePrompt } from "./promptEnhancer";
 import { extractJson, parseStoryOutline, storyOutlinePrompt } from "./dramaScript";
 import { askSeed, scriptToScenes, writeDramaScript, type ImageLoader } from "./dramaWriter";
-import { lookFromPhotoPrompt, parseLook, parseRevision, revisePrompt } from "./dramaSimplePrompts";
+import { mediaToolsReady, MEDIA_TOOLS_MISSING } from "./mediaTools";
+import { DRAMA_MUSIC_COST, DRAMA_MUSIC_SECONDS } from "@shared/pricing";
+import { castIdeasPrompt, dramaMusicPrompt, lookFromPhotoPrompt, parseCastIdeas, parseLook, parseRevision, revisePrompt } from "./dramaSimplePrompts";
 
 type Refusal = { status: number; body: unknown } | null;
 
@@ -87,8 +89,10 @@ export function registerDramaSimpleRoutes(app: Express, deps: {
   loadImage: ImageLoader;
   /** 一般區的內容檢查，跟文字生圖同一套。 */
   refuse: (promptText: string) => Refusal;
+  /** 重新接片（字幕、配音、配樂），在背景做。 */
+  compile: (episode: DramaEpisode, scenes: DramaScene[]) => Promise<void>;
 }) {
-  const { requireAuth, bunnyStorage, loadImage, refuse } = deps;
+  const { requireAuth, bunnyStorage, loadImage, refuse, compile } = deps;
 
   const ownProject = async (req: Request) => {
     const p = await storage.getDramaProject(req.params.projectId);
@@ -243,6 +247,29 @@ export function registerDramaSimpleRoutes(app: Express, deps: {
     }
   });
 
+  // ─── 幫一位演員想三個不一樣的版本（名字、長相與衣服）。只給建議，不存檔、不扣積分 ───
+  app.post("/api/drama/episodes/:episodeId/cast-ideas", requireAuth, async (req, res) => {
+    try {
+      const episode = await ownEpisode(req);
+      if (!episode) return res.status(404).json({ error: "找不到集數" });
+      const cast = dramaCast(scenesOf(episode));
+      const member = cast.find(c => c.id === text(req.body?.id, 4));
+      if (!member) return res.status(400).json({ error: "找不到這位演員" });
+      const project = await storage.getDramaProject(episode.projectId);
+      const prompt = castIdeasPrompt({
+        pitch: text(project?.description, 600), name: member.name, look: member.look,
+        others: cast.filter(c => c.id !== member.id).slice(0, 4).map(c => ({ name: c.name, look: c.look })),
+      });
+      const ideas = parseCastIdeas(extractJson(await askSeed(prompt + outputLanguageNote(req, ["name", "look", "note"]), [], 1500), "ideas"))
+        .filter(i => !refuse(`${i.name}\n${i.look}`));
+      if (ideas.length === 0) return res.status(502).json({ error: "AI 這次沒有想出來，請再試一次。" });
+      res.json({ ideas });
+    } catch (e: any) {
+      console.error("[DramaSimple] cast ideas failed:", e?.message);
+      res.status(500).json({ error: "AI 這次沒有想出來，請再試一次。" });
+    }
+  });
+
   // ─── 請 AI 畫演員：畫好就是這位演員的參考圖，之後每一格都照這張臉畫 ───
   app.post("/api/drama/projects/:projectId/portrait", requireAuth, async (req, res) => {
     const userId = req.session.userId!;
@@ -295,6 +322,61 @@ export function registerDramaSimpleRoutes(app: Express, deps: {
       console.error("[DramaSimple] portrait failed:", String(e?.message ?? e).slice(0, 200));
       if (charged) await storage.atomicAddCredits(userId, PORTRAIT_COST, `漫劇畫演員失敗退還 ${PORTRAIT_COST} 積分`).catch(console.error);
       res.status(500).json({ error: charged ? "演員沒有畫成功，積分已退回，請再試一次。" : "演員沒有畫成功，請再試一次。" });
+    }
+  });
+
+  // ─── 整集配樂：做好的影片加一段背景音樂。一集收一次，之後重新接片都會帶著；做不出來就退積分 ───
+  app.post("/api/drama/episodes/:episodeId/music", requireAuth, async (req, res) => {
+    const userId = req.session.userId!;
+    try {
+      const episode = await ownEpisode(req);
+      if (!episode) return res.status(404).json({ error: "找不到集數" });
+      const scenes = scenesOf(episode);
+      // 先把所有條件檢查完，才扣積分
+      if (episode.compiledStatus !== "completed" || !episode.compiledVideoUrl || scenes.length === 0) return res.status(400).json({ error: "影片做好之後才能加配樂。" });
+      if (busyDrawing(scenes) || episode.animateAllInProgress || scenes[0].bgmStatus === "generating") return res.status(409).json({ error: "正在製作中，等它做完再加。" });
+      if (scenes[0].bgmUrl) return res.status(400).json({ error: "這一集已經有配樂了。" });
+      if (!mediaToolsReady()) return res.status(503).json({ error: MEDIA_TOOLS_MISSING });
+      if (!atlasIsConfigured() || !bunnyStorage.isConfigured()) return res.status(500).json({ error: "配樂服務未設定" });
+      const project = await storage.getDramaProject(episode.projectId);
+      const prompt = dramaMusicPrompt(project?.genre, project?.description);
+
+      try {
+        await storage.atomicDeductCredits(userId, DRAMA_MUSIC_COST, `漫劇「${project?.title ?? ""}」第 ${episode.episodeNumber} 集配樂`);
+      } catch {
+        return res.status(400).json({ error: `積分不足，需要 ${DRAMA_MUSIC_COST} 積分` });
+      }
+      const mark = (list: DramaScene[], patch: Partial<DramaScene>) => list.map((s, i) => (i === 0 ? { ...s, ...patch } : s));
+      await storage.updateDramaEpisode(episode.id, { scenes: JSON.stringify(mark(scenes, { bgmStatus: "generating" })), compiledStatus: "compiling", compiledError: null });
+      res.json({ ok: true, cost: DRAMA_MUSIC_COST });
+
+      (async () => {
+        try {
+          const total = scenes.reduce((n, s) => n + (Number(s.videoDuration) || 5), 0);
+          const providerUrl = await atlasGenerateMusic({ prompt, seconds: Math.min(DRAMA_MUSIC_SECONDS, total + 1) });
+          const r = await fetch(assertPublicHttpsUrl(providerUrl).toString(), { redirect: "error", signal: AbortSignal.timeout(120_000) });
+          if (!r.ok) throw new Error(`下載配樂失敗 (${r.status})`);
+          const buf = Buffer.from(await r.arrayBuffer());
+          if (buf.length < 1000 || buf.length > 40 * 1024 * 1024) throw new Error("配樂檔案大小不對");
+          const user = await storage.getUser(userId);
+          const bgmUrl = await bunnyStorage.uploadBuffer(buf, `users/${user?.username || userId}/audio/drama_bgm_${episode.id}_${Date.now()}.mp3`);
+          const latest = (await storage.getDramaEpisode(episode.id)) ?? episode;
+          const withMusic = mark(scenesOf(latest), { bgmUrl, bgmStatus: "completed" });
+          const saved = await storage.updateDramaEpisode(episode.id, { scenes: JSON.stringify(withMusic) });
+          await compile(saved ?? latest, withMusic);
+        } catch (e: any) {
+          console.error("[DramaSimple] music failed:", e?.message?.slice(0, 200));
+          const latest = await storage.getDramaEpisode(episode.id).catch(() => undefined);
+          // 中途被「卡住的工作」清掉的話，那邊已經退過了，這裡不再退
+          if (latest && scenesOf(latest)[0]?.bgmStatus === "generating") {
+            await storage.updateDramaEpisode(episode.id, { scenes: JSON.stringify(mark(scenesOf(latest), { bgmStatus: "failed" })), compiledStatus: "completed" });
+            await storage.atomicAddCredits(userId, DRAMA_MUSIC_COST, `漫劇第 ${episode.episodeNumber} 集配樂失敗退還 ${DRAMA_MUSIC_COST} 積分`).catch(console.error);
+          }
+        }
+      })().catch(console.error);
+    } catch (e: any) {
+      console.error("[DramaSimple] music request failed:", e?.message);
+      if (!res.headersSent) res.status(500).json({ error: "配樂沒有做成功，請再試一次。" });
     }
   });
 
