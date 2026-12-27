@@ -129,7 +129,10 @@ async function main() {
     const withCast = await post({ messages: [{ role: "user", text: "我的角色" }] });
     assert.match(lastSystem, /c1：安安，咖啡師/);
     assert.doesNotMatch(lastSystem, /沒照片/);
-    assert.match(lastSystem, /他只有一個角色，直接用它/);
+    assert.match(lastSystem, /只有他自己提到要放人物時才用角色/);
+    assert.match(lastSystem, /沒提到自己或角色時.*不要放 character/);
+    assert.match(lastSystem, /他只有這一個，不用再問是哪一個/);
+    assert.match(lastSystem, /服裝配合新場景/);
     assert.deepEqual(withCast.body.image, { url: "https://cdn.example/an.jpg", name: "安安" });
     assert.equal(withCast.body.action.useImage, true); // 沒有上傳圖也能用角色的照片
     replies = ['{"reply":"說話","action":{"type":"avatar","text":"大家好","character":"c1"}}'];
