@@ -77,6 +77,7 @@ import { atlasGenerateImage, atlasIsConfigured } from "./atlasProvider";
 
 
 const FOUR_VIEW_CREDIT_COST = FOUR_VIEW_COST; // 4 images
+const FOUR_VIEW_SOME_MISSING = "有些角度沒有做出來，請再按一次「生成其餘三張」，不會再扣積分。";
 
 export function registerDramaLibraryRoutes(
   app: Express,
@@ -399,10 +400,7 @@ export function registerDramaLibraryRoutes(
   }
 
   async function refundCredits(userId: string, amount: number, description: string): Promise<void> {
-    const u = await storage.getUser(userId);
-    const balance = (u?.credits ?? 0) + amount;
-    await storage.updateUserCredits(userId, balance);
-    await storage.createCreditTransaction({ userId, type: "refund", amount, balance, description });
+    if (amount > 0) await storage.atomicAddCredits(userId, amount, description);
   }
 
   /**
@@ -761,10 +759,19 @@ ${menu}
             } as any);
           } else {
             const done = !frontFirst;
+            // Paid for four, got fewer. With a front view the missing ones can be made later
+            // at no charge (same as "生成其餘三張"); without one, the missing share is refunded.
+            const missing = done ? FOUR_VIEW_PRESETS.length - succeeded : 0;
+            const retryFree = missing > 0 && !!results.front;
+            if (missing > 0 && !retryFree && !free) {
+              const back = Math.floor(FOUR_VIEW_CREDIT_COST * missing / FOUR_VIEW_PRESETS.length);
+              await refundCredits(userId, back, `角色「${character.name}」四視圖少做 ${missing} 張，退還 ${back} 積分`);
+            }
             await storage.updateCharacter(character.id, {
               // Front view only: wait for the person to confirm the likeness before the other three.
-              fourViewStatus: frontFirst ? frontConfirmStatus(0) : "completed",
+              fourViewStatus: frontFirst ? frontConfirmStatus(0) : retryFree ? FRONT_ACCEPTED : "completed",
               fourViewUrls: results,
+              ...(retryFree ? { fourViewError: FOUR_VIEW_SOME_MISSING } : {}),
               ...(done && profile ? { refImageUrls: await withFaceCardFirst(character.id, character.refImageUrls ?? []) } : {}),
             } as any);
           }
@@ -824,6 +831,16 @@ ${menu}
         await storage.updateCharacter(character.id, { fourViewStatus: "idle" } as any);
         return res.status(400).json({ error: "找不到正面圖，請重新生成四視圖。" });
       }
+      // Views made by an earlier, partly failed run are kept; only the missing ones are made.
+      const have = (character.fourViewUrls ?? {}) as FourViewUrls;
+      const REST: FourViewKey[] = ["threeQuarter", "side", "back"];
+      const kept: FourViewUrls = {};
+      for (const k of REST) if (have[k]) kept[k] = have[k];
+      const restKeys = REST.filter(k => !have[k]);
+      if (restKeys.length === 0) {
+        await storage.updateCharacter(character.id, { fourViewStatus: "completed", fourViewError: null } as any);
+        return res.json({ ok: true });
+      }
       const user = await storage.getUser(userId);
       res.json({ ok: true });
 
@@ -839,22 +856,28 @@ ${menu}
           const builder = profile ? await prepareBuilder(character.id, userId, profile, userFolder) : undefined;
           const { results, succeeded, errors } = await generateViews({
             character, description, refUrls, userFolder, builder,
-            keys: ["threeQuarter", "side", "back"], frontUrl: front,
-            onView: soFar => storage.updateCharacter(character.id, { fourViewUrls: { front, ...soFar } } as any).then(() => undefined),
+            keys: restKeys, frontUrl: front,
+            onView: soFar => storage.updateCharacter(character.id, { fourViewUrls: { front, ...kept, ...soFar } } as any).then(() => undefined),
           });
           if (succeeded === 0) {
             // Nothing new was made: stay on the confirmation step so it can be pressed again for free.
             const retry = waiting === FRONT_ACCEPTED ? "其餘三張生成失敗，請再按一次「生成其餘三張」。" : "其餘三張生成失敗，請再按一次確認。";
-            await storage.updateCharacter(character.id, { fourViewStatus: waiting, fourViewUrls: { front }, fourViewError: fourViewFailureMessage(worstFailure(errors), retry, false) } as any);
+            await storage.updateCharacter(character.id, { fourViewStatus: waiting, fourViewUrls: { front, ...kept }, fourViewError: fourViewFailureMessage(worstFailure(errors), retry, false) } as any);
+          } else if (succeeded < restKeys.length) {
+            // Some are still missing: keep what was made and leave the button there, at no charge.
+            await storage.updateCharacter(character.id, {
+              fourViewStatus: FRONT_ACCEPTED, fourViewUrls: { front, ...kept, ...results }, fourViewError: FOUR_VIEW_SOME_MISSING,
+              ...(profile ? { refImageUrls: await withFaceCardFirst(character.id, character.refImageUrls ?? []) } : {}),
+            } as any);
           } else {
             await storage.updateCharacter(character.id, {
-              fourViewStatus: "completed", fourViewUrls: { front, ...results },
+              fourViewStatus: "completed", fourViewUrls: { front, ...kept, ...results },
               ...(profile ? { refImageUrls: await withFaceCardFirst(character.id, character.refImageUrls ?? []) } : {}),
             } as any);
           }
         } catch (e: any) {
           console.error("[CharLib] remaining views failed:", e);
-          await storage.updateCharacter(character.id, { fourViewStatus: waiting, fourViewUrls: { front }, fourViewError: waiting === FRONT_ACCEPTED ? "其餘三張生成失敗，請再按一次「生成其餘三張」。" : "其餘三張生成失敗，請再按一次確認。" } as any);
+          await storage.updateCharacter(character.id, { fourViewStatus: waiting, fourViewUrls: { front, ...kept }, fourViewError: waiting === FRONT_ACCEPTED ? "其餘三張生成失敗，請再按一次「生成其餘三張」。" : "其餘三張生成失敗，請再按一次確認。" } as any);
         }
       })().catch(console.error);
     } catch (e: any) {
@@ -1354,13 +1377,7 @@ ${menu}
 
           if (!firstUrl && !lastUrl) {
             // refund
-            const u2 = await storage.getUser(userId);
-            const refundBal = (u2?.credits ?? 0) + FRAME_COST;
-            await storage.updateUserCredits(userId, refundBal);
-            await storage.createCreditTransaction({
-              userId, type: "refund", amount: FRAME_COST, balance: refundBal,
-              description: `漫劇第 ${sceneIdx + 1} 幕首尾關鍵幀生成失敗退款`,
-            });
+            await storage.atomicAddCredits(userId, FRAME_COST, `漫劇第 ${sceneIdx + 1} 幕首尾關鍵幀生成失敗退款`);
           }
         } catch (e: any) {
           console.error("[Frames] background failed:", e);

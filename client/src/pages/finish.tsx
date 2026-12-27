@@ -10,8 +10,8 @@ import {
   FINISH_BASE_COST, FINISH_BROLL_CHOICES, FINISH_BROLL_COST, FINISH_STYLES, FINISH_TEXT_MAX, FINISH_TITLE_MAX, finishCost, type FinishStyle,
 } from "@shared/finishedVideo";
 
-// 成片：把一支做好的影片（多半是數字人）變成可以直接傳給別人的直式影片。
-//   1 選影片（從數字人頁帶 ?source=<id> 進來時已選好）
+// 成片：把一支做好的影片（多半是數位人）變成可以直接傳給別人的直式影片。
+//   1 選影片（從數位人頁帶 ?source=<id> 進來時已選好）
 //   2 選風格、填標題、確認字幕、選要穿插幾張 AI 配圖
 //   3 按下去，每 4 秒問一次進度（GET /api/finished-videos/:id），做好就在頁面上播放
 // 使用者多是小朋友與長輩：一步一個大區塊、字大、按鈕大。
@@ -69,7 +69,7 @@ export default function FinishPage() {
   const firstPage = videos.slice(0, 9);
   const shown = more ? videos : source && !firstPage.includes(source) ? [source, ...firstPage.slice(0, 8)] : firstPage;
 
-  // 選了數字人影片：字幕先帶入當時說的話（使用者改過就不再覆蓋）。
+  // 選了數位人影片：字幕先帶入當時說的話（使用者改過就不再覆蓋）。
   useEffect(() => {
     if (source && !touched) setText(source.source === "avatar" ? source.prompt.slice(0, FINISH_TEXT_MAX) : "");
   }, [source, touched]);
@@ -124,7 +124,7 @@ export default function FinishPage() {
               <div className="text-center py-6">
                 <i className="fas fa-spinner fa-spin text-4xl text-fuchsia-500" aria-hidden="true" />
                 <p className="text-lg font-bold text-slate-900 mt-3">{tr("成片正在製作中")}</p>
-                <p className="text-sm text-slate-500 mt-1">{tr("大約需要 1 到 3 分鐘，做好會出現在這裡，也會收進「我的作品」。")}</p>
+                <p className="text-sm text-slate-500 mt-1">{tr("大約需要 1 到 3 分鐘，做好會出現在這裡，也會收進「作品庫」。")}</p>
               </div>
             )}
             {active?.status === "completed" && active.videoUrl && (
@@ -153,8 +153,8 @@ export default function FinishPage() {
           {isLoading ? <p className="text-base text-slate-500">{tr("載入中…")}</p>
             : videos.length === 0 ? (
               <div className="text-center py-6">
-                <p className="text-base text-slate-600">{tr("你還沒有做好的影片。先去做一支數字人吧。")}</p>
-                <Link href="/avatar"><span className="inline-flex items-center gap-2 mt-4 h-12 px-6 rounded-full bg-amber-500 text-white text-base font-bold cursor-pointer">{tr("去數字人區")}</span></Link>
+                <p className="text-base text-slate-600">{tr("你還沒有做好的影片。先去做一支數位人吧。")}</p>
+                <Link href="/avatar"><span className="inline-flex items-center gap-2 mt-4 h-12 px-6 rounded-full bg-amber-500 text-white text-base font-bold cursor-pointer">{tr("去數位人區")}</span></Link>
               </div>
             ) : (
               <div className="grid grid-cols-3 sm:grid-cols-4 gap-2" data-testid="finish-sources">
@@ -168,7 +168,7 @@ export default function FinishPage() {
                         ? <img src={v.poster} alt="" loading="lazy" className="w-full h-full object-cover" />
                         : <video src={`${v.url}#t=0.1`} muted playsInline preload="metadata" className="w-full h-full object-cover" />}
                       {!v.poster && v.prompt && <span className="absolute inset-x-0 top-0 p-1.5 text-[11px] leading-tight text-white bg-gradient-to-b from-black/70 to-transparent line-clamp-2 text-left">{v.prompt}</span>}
-                      {v.source === "avatar" && <span className="absolute left-1.5 bottom-1.5 px-2 py-0.5 rounded-full bg-black/60 text-white text-xs font-semibold">{tr("數字人")}</span>}
+                      {v.source === "avatar" && <span className="absolute left-1.5 bottom-1.5 px-2 py-0.5 rounded-full bg-black/60 text-white text-xs font-semibold">{tr("數位人")}</span>}
                       {on && <i className="fas fa-circle-check absolute top-1.5 right-1.5 text-2xl text-fuchsia-500 bg-white rounded-full" aria-hidden="true" />}
                     </button>
                   );

@@ -5,7 +5,7 @@
 //   POST /api/drama/episodes/:episodeId/scenes/:sceneIdx/revise  用白話改一格（免費；重畫走原本的 regenerate-scene）
 // 出圖、動畫、配音、合成都沿用原本的路由與計價。文字只用 AtlasCloud 的 Seed 模型。
 import type { Express, Request, Response, NextFunction } from "express";
-import { and, desc, eq, lt } from "drizzle-orm";
+import { and, desc, eq, lt, or, sql } from "drizzle-orm";
 import { dramaEpisodes, dramaProjects, type DramaEpisode, type DramaScene } from "@shared/schema";
 import { db } from "./db";
 import { IMAGE_COST } from "@shared/pricing";
@@ -36,9 +36,9 @@ const busyDrawing = (scenes: DramaScene[]) => scenes.some(s => s.imageStatus ===
  * 伺服器在製作途中重啟，作品會永遠停在「製作中」。太久沒進度就放開，並退回沒做出來的積分。
  * 用 updatedAt 當條件更新，兩個請求同時進來也只會退一次。太舊的作品（超過 7 天）只放開、不自動退款。
  */
-export async function releaseStalledEpisode(ep: DramaEpisode): Promise<DramaEpisode | null> {
+export async function releaseStalledEpisode(ep: DramaEpisode, limitMs = STALL_MS): Promise<DramaEpisode | null> {
   const idleMs = Date.now() - new Date(ep.updatedAt ?? 0).getTime();
-  if (idleMs < STALL_MS) return null;
+  if (idleMs < limitMs) return null;
   const released = releaseStalled(ep, scenesOf(ep));
   if (!released) return null;
   const [row] = await db.update(dramaEpisodes).set({
@@ -49,12 +49,36 @@ export async function releaseStalledEpisode(ep: DramaEpisode): Promise<DramaEpis
     ...(ep.status === "scripting" ? { errorMessage: "AI 這次沒有寫好，請再試一次。" } : {}),
     ...(ep.compiledStatus === "compiling" ? { compiledStatus: "failed", compiledError: "製作中斷了，請再試一次。" } : {}),
     updatedAt: new Date(),
-  }).where(and(eq(dramaEpisodes.id, ep.id), lt(dramaEpisodes.updatedAt, new Date(Date.now() - STALL_MS)))).returning();
+  }).where(and(eq(dramaEpisodes.id, ep.id), lt(dramaEpisodes.updatedAt, new Date(Date.now() - limitMs)))).returning();
   if (!row) return null;
   if (released.credits > 0 && idleMs < 7 * 24 * 3600 * 1000) {
     await storage.atomicAddCredits(ep.userId, released.credits, `漫劇第 ${ep.episodeNumber} 集製作中斷退還 ${released.credits} 積分`).catch(console.error);
   }
   return row;
+}
+
+/**
+ * 定時檢查用：客人沒有打開那一集，卡住的也要放開並退款。
+ * 只撈 before 之前就沒有動靜、而且還標著製作中的集數；一次最多 200 集，其餘下一輪再做。
+ */
+export async function releaseStalledEpisodes(before: Date): Promise<number> {
+  const rows = await db.select().from(dramaEpisodes).where(and(
+    lt(dramaEpisodes.updatedAt, before),
+    or(
+      eq(dramaEpisodes.status, "scripting"),
+      eq(dramaEpisodes.compiledStatus, "compiling"),
+      eq(dramaEpisodes.animateAllInProgress, true),
+      sql`${dramaEpisodes.scenes} LIKE '%"imageStatus":"generating"%'`,
+      sql`${dramaEpisodes.scenes} LIKE '%"videoStatus":"generating"%'`,
+    ),
+  )).limit(200);
+  const limitMs = Math.max(STALL_MS, Date.now() - before.getTime());
+  let released = 0;
+  for (const ep of rows) {
+    try { if (await releaseStalledEpisode(ep, limitMs)) released += 1; }
+    catch (e: any) { console.error(`[DramaSimple] release stalled episode ${ep.id} failed:`, e?.message); }
+  }
+  return released;
 }
 
 export function registerDramaSimpleRoutes(app: Express, deps: {

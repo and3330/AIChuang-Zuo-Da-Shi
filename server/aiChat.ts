@@ -16,6 +16,7 @@ import { IMAGE_RATIOS } from "@shared/imageSizes";
 import { IMAGE_COST, IMAGE_MODELS, type ImageModelKey, MIN_TOPUP, SUBSCRIPTION_PLANS, TEXT_IMAGE_COST, VIDEO_MODELS, VIDEO_SECONDS } from "@shared/pricing";
 import { ATLAS_SEED_MODEL, createAtlasSeedClient } from "./atlasSeed";
 import { languageNote, requestLang, type RequestLang } from "./lang";
+import { DE_AI_NOTE } from "./deAi";
 
 export class AiChatError extends Error {
   constructor(public status: number, message: string) { super(message); }
@@ -71,6 +72,9 @@ export function chatSystemPrompt(hasImage: boolean, lang: RequestLang = "zh"): s
 4. 帶到別的頁面（需要很多步驟、對話裡做不完的）：{"type":"open","page":"…","brief":"…"}
    brief 是你整理好的需求，讓他過去可以直接用，500 字以內。page 可用：
 ${pages}
+
+${DE_AI_NOTE}
+（上面這段規則用在你的 reply，以及你替使用者寫的講稿 text。）
 
 【挑模型】你要替使用者挑模型，他不用懂。使用者指名哪一個就用哪一個。
 圖片：

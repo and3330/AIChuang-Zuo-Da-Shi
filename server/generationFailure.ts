@@ -45,6 +45,30 @@ export function imageFailureMessage(raw: string | null | undefined): string {
   return kind === "copyright" ? IMAGE_COPYRIGHT_REFUNDED : kind === "content" ? IMAGE_CONTENT_REFUNDED : kind === "timeout" ? IMAGE_TIMEOUT_REFUNDED : IMAGE_FAILED_REFUNDED;
 }
 
+// 影片生成（圖生影片、文字生影片、故事動畫）的失敗說明。走到這裡時積分都已經退回。
+export const VIDEO_COPYRIGHT_REFUNDED = "這支影片的內容被生成服務判定可能和版權或名人有關而擋下，積分已退回。請換個說法或換一張圖再試。";
+export const VIDEO_CONTENT_REFUNDED = "描述或圖片沒有通過生成服務的安全審查，積分已退回。請修改內容再試。";
+export const VIDEO_TIMEOUT_REFUNDED = "影片生成逾時，積分已退回，請稍後再試。";
+export const VIDEO_FAILED_REFUNDED = "影片生成失敗，積分已退回，請稍後再試。";
+
+/** 把供應商的原始錯誤換成給用戶看的說明（原文只留在伺服器日誌）。 */
+export function videoFailureMessage(raw: string | null | undefined): string {
+  const kind = failureKind(raw);
+  return kind === "copyright" ? VIDEO_COPYRIGHT_REFUNDED : kind === "content" ? VIDEO_CONTENT_REFUNDED : kind === "timeout" ? VIDEO_TIMEOUT_REFUNDED : VIDEO_FAILED_REFUNDED;
+}
+
+/**
+ * 漫劇一段影片失敗後，值不值得自動再試一次。
+ * 版權、內容審查、圖片或參數有問題的，再送一次結果也一樣，不重試；其他（逾時、供應商一時出錯）才重試。
+ * 傳入的是存在那一幕上的說明（已經是給客人看的中文），也接受供應商原文。
+ */
+export function clipWorthRetry(message: string | null | undefined): boolean {
+  const text = String(message ?? "");
+  const kind = failureKind(text);
+  if (kind === "copyright" || kind === "content") return false;
+  return !/版權|名人|敏感|審查|攔截|參數|格式|過大|積分不足/.test(text);
+}
+
 /**
  * 版權誤擋自動再試。供應商的版權檢查會誤判，同一段文字再送一次常常就過
  * （2026-12-22 正式站：同一句「泰迪熊坐在咖啡廳」10 次被擋，同一批人重試多數成功）。

@@ -1,4 +1,4 @@
-// 數字人（一張人像照 + 一段話 → 會開口說話的影片），前後端共用的規則與計價。
+// 數位人（一張人像照 + 一段話 → 會開口說話的影片），前後端共用的規則與計價。
 //
 // 模型：AtlasCloud 上的 HeyGen Avatar 6 Turbo（image-to-video），輸入一張照片與一段語音，
 // 影片長度跟語音一樣長。語音用網站現有的 ElevenLabs v4 配音（shared/dramaVoices.ts）。

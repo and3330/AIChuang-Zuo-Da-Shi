@@ -85,7 +85,7 @@ export type RelayExclusion =
   | "three_d"       // 3D 模型：成品不是圖片或影片
   | "speech_to_text"
   | "voice_clone"   // 聲音複製、自訂聲音
-  | "likeness"      // 換臉、對嘴、數字人、照著別人的圖或影片仿做：需要肖像同意流程
+  | "likeness"      // 換臉、對嘴、數位人、照著別人的圖或影片仿做：需要肖像同意流程
   | "custom_weights"// LoRA 等可掛自訂權重的模型：內容無法把關
   | "adult"
   | "training";
@@ -95,7 +95,7 @@ export const RELAY_EXCLUSION_LABEL: Record<RelayExclusion, string> = {
   three_d: "3D 模型（第一版不開放）",
   speech_to_text: "語音轉文字（第一版不開放）",
   voice_clone: "聲音複製",
-  likeness: "換臉、對嘴、數字人、仿做他人作品（需肖像同意）",
+  likeness: "換臉、對嘴、數位人、仿做他人作品（需肖像同意）",
   custom_weights: "可掛自訂權重（LoRA）",
   adult: "成人內容",
   training: "模型訓練",

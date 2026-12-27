@@ -12,7 +12,7 @@ import {
   avatarHoldCost, cleanAvatarText, estimateAvatarSeconds, type AvatarScriptCardId, type AvatarScriptLength, type AvatarScriptStyle, type AvatarScriptTab,
 } from "@shared/avatarVideo";
 
-// 數字人區：三步做出一支會說話的影片。
+// 數位人區：三步做出一支會說話的影片。
 //   1 選一張人像（上傳照片，或直接用角色庫裡建立好的角色）
 //   2 打要說的話：先點一張模板卡片（精選／行業專屬），照提示寫幾個字，按「AI 幫我寫」（免費，POST /api/avatar-videos/script）；
 //     也可以填入卡片的範例，或完全自己打
@@ -116,7 +116,7 @@ export default function AvatarPage() {
   const credits = user?.credits ?? 0;
   const working = !!active && IN_FLIGHT.includes(active.status);
   const faces = (characters ?? []).map(c => ({ c, face: characterFace(c) })).filter((x): x is { c: Character; face: string } => !!x.face);
-  const missing = !image ? tr("請先選一張人像照片。") : !clean ? tr("請輸入要讓數字人說的話。") : /[【】]/.test(clean) ? tr("請把【】裡的字換成你自己的內容。") : !consent ? tr("請先勾選下面的確認。") : null;
+  const missing = !image ? tr("請先選一張人像照片。") : !clean ? tr("請輸入要讓數位人說的話。") : /[【】]/.test(clean) ? tr("請把【】裡的字換成你自己的內容。") : !consent ? tr("請先勾選下面的確認。") : null;
 
   async function onFile(file: File | undefined) {
     if (!file) return;
@@ -190,7 +190,7 @@ export default function AvatarPage() {
         <div>
           <h1 className="text-2xl sm:text-3xl font-extrabold text-slate-900 flex items-center gap-3">
             <span className="w-12 h-12 rounded-2xl bg-gradient-to-br from-amber-400 to-orange-500 text-white text-2xl flex items-center justify-center"><i className="fas fa-user-tie" aria-hidden="true" /></span>
-            {tr("數字人區")}
+            {tr("數位人區")}
           </h1>
           <p className="text-base text-slate-600 mt-2">{tr("選一張人像、打一段話、選一個聲音，就能做出一支會開口說話的影片。")}</p>
         </div>
@@ -265,7 +265,7 @@ export default function AvatarPage() {
           {justWrote && <p className="mb-2 text-base font-bold text-emerald-700" role="status" data-testid="avatar-script-done"><i className="fas fa-circle-check mr-2" aria-hidden="true" />{tr("AI 寫好了，可以直接用，也可以再改。")}</p>}
           <textarea ref={textRef} value={text} onChange={e => { setText(e.target.value.slice(0, AVATAR_MAX_CHARS)); setJustWrote(false); }} rows={4}
             placeholder={card ? tr(card.placeholder) : tr("例如：大家好，我是小美，今天要跟大家分享一件開心的事。")}
-            aria-label={tr("要讓數字人說的話")}
+            aria-label={tr("要讓數位人說的話")}
             className="w-full text-lg leading-relaxed border-2 border-slate-200 rounded-2xl px-4 py-3 focus:border-orange-400 focus:outline-none resize-none" data-testid="avatar-text" />
           <div className="flex items-center justify-between mt-1">
             {before !== null
@@ -346,7 +346,7 @@ export default function AvatarPage() {
             {working && (
               <div className="text-center py-6">
                 <i className="fas fa-spinner fa-spin text-4xl text-orange-500" aria-hidden="true" />
-                <p className="text-lg font-bold text-slate-900 mt-3">{tr("數字人正在製作中")}</p>
+                <p className="text-lg font-bold text-slate-900 mt-3">{tr("數位人正在製作中")}</p>
                 <p className="text-sm text-slate-500 mt-1">{tr("大約需要 1 到 3 分鐘，可以先離開這一頁，回來還看得到。")}</p>
               </div>
             )}
@@ -372,7 +372,7 @@ export default function AvatarPage() {
                   </Link>
                 </div>
                 <a href="/vault" className="mt-3 inline-flex items-center gap-2 text-base font-semibold text-indigo-700 underline" data-testid="avatar-to-vault">
-                  <i className="fas fa-photo-film" aria-hidden="true" />{tr("這支影片也收在「我的作品」")}
+                  <i className="fas fa-photo-film" aria-hidden="true" />{tr("這支影片也收在「作品庫」")}
                 </a>
               </div>
             )}
@@ -384,7 +384,7 @@ export default function AvatarPage() {
 
         {past.length > 0 && (
           <section data-testid="avatar-history">
-            <h2 className="text-xl font-bold text-slate-900 mb-3">{tr("我做過的數字人影片")}</h2>
+            <h2 className="text-xl font-bold text-slate-900 mb-3">{tr("我做過的數位人影片")}</h2>
             <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
               {past.map(v => (
                 <div key={v.id} className="bg-white border border-slate-200 rounded-2xl overflow-hidden">

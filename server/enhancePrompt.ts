@@ -4,6 +4,7 @@
  *   POST /api/prompts/enhance  { text, kind, context? }  →  { text }
  *
  * kind 決定用哪一個強化模組：
+ *   edit      改圖的說明：寫出改完之後整張圖的樣子，並寫清楚哪些地方不能動。
  *   image     圖片／關鍵幀提示詞：補齊景別、角度、姿勢、表情、光線、鏡頭感。
  *   video     影片動態提示詞（英文、可含分鏡時間碼與 @image_N）：補齊動作、運鏡、光線變化，鎖定字串不動。
  *   copy      賣點、要求這類給 AI 看的說明：整理得具體、好用，不捏造。
@@ -15,11 +16,12 @@
 import type { Express, Request, Response, NextFunction } from "express";
 import { z } from "zod";
 import { ATLAS_SEED_MODEL, createAtlasSeedClient } from "./atlasSeed";
+import { DE_AI_NOTE, scrubAiTells } from "./deAi";
 
-export const ENHANCE_KINDS = ["image", "video", "copy", "subtitle"] as const;
+export const ENHANCE_KINDS = ["image", "edit", "video", "copy", "subtitle"] as const;
 export type EnhanceKind = typeof ENHANCE_KINDS[number];
 
-const MAX_INPUT: Record<EnhanceKind, number> = { image: 3000, video: 6000, copy: 2000, subtitle: 120 };
+const MAX_INPUT: Record<EnhanceKind, number> = { image: 3000, edit: 1500, video: 6000, copy: 2000, subtitle: 120 };
 
 const SAFETY = "不要加入色情、裸露、暴力血腥或未成年相關的內容；不要加入真實名人或品牌以外的名字。";
 
@@ -31,6 +33,14 @@ const MODULES: Record<EnhanceKind, string> = {
 3. 用具體、平實的攝影語言描述真實的瞬間；不要用「完美」「無瑕」「精緻」「夢幻」「唯美」「絕美」這類會讓畫面過度修飾的形容詞，也不要描述膚質、修圖或畫質。
 4. 不要加入文字、浮水印、邊框。不要用「第幾張圖」來指稱圖片。
 5. 使用和原文相同的語言，長度 80–200 字（英文 50–130 個單字），一整段，不要條列、引號或說明。`,
+  edit: `你是一位圖片編輯提示詞工程師。使用者上傳了照片，下面是他想怎麼改的一句話。請改寫成改圖模型能準確執行的說明。
+規則：
+1. 寫「改完之後整張圖看起來的樣子」，不要只寫一句指令。先講要改的地方改成什麼（顏色、材質、形狀、位置、光線都寫具體），再講整體畫面。
+2. 寫清楚哪些不能動：沒有被要求改的人物長相與髮型、表情、姿勢、服裝、背景、構圖與景別，都要明講「保持不變」。
+3. 只描述照片畫面裡會出現的東西。使用者沒有要求時，不要拉遠、拉近或換角度，也不要描述畫面外的身體部位、服裝或物品。
+4. 不要加入使用者沒提到的新物件、文字、浮水印或邊框；不要用「完美」「無瑕」「精緻」這類形容詞，也不要寫膚質、毛孔、修圖或畫質。
+5. 你看不到照片，不知道的細節不要猜；用「原本的」來指稱（例如「原本的背景」「原本的衣服」）。可以用「圖片 1」「圖片 2」指稱使用者自己提到的多張圖。
+6. 使用和原文相同的語言，60–160 字（英文 40–110 個單字），一整段，不要條列、引號或說明。`,
   video: `You are a senior AI video prompt engineer. Strengthen the video prompt below so an image-to-video model renders it precisely.
 Rules:
 1. Keep its structure: every "Style lock" / "Subject lock" line word for word, every shot and its time code, every @image_N reference, and the closing sentence. Do not add, remove, merge or reorder shots, and do not change any shot's timing.
@@ -44,13 +54,15 @@ Rules:
 1. 保留原文所有事實與要求，不要刪掉。
 2. 只能整理與補充「怎麼呈現」：使用情境、適合的人、看得見的特徵、拍攝場景與氛圍；不要編造成分、價格、折扣、產地、數據或認證。
 3. 不要寫療效、醫療功效、「保證有效」「第一」「最」這類宣稱。
-4. 使用和原文相同的語言，用頓號或分號分隔成幾個重點，總長不超過原文的三倍、也不超過 300 字。只回覆整理後的文字。`,
+4. 使用和原文相同的語言，用頓號或分號分隔成幾個重點，總長不超過原文的三倍、也不超過 300 字。只回覆整理後的文字。
+${DE_AI_NOTE}`,
   subtitle: `你是一位短影音字幕編劇。請把下面這句字幕改得更能讓人停下來看。
 規則：
 1. 意思不變，只寫原文和補充資訊裡有的內容；不要編造價格、數據或功效，也不要用「保證有效」「第一」「最」。
 2. 第一人稱口語，像真的在分享；可以用反直覺的結論、具體數字加時間、點名某一種人、從事情中途切入這幾種寫法。
 3. 不要暖場句（大家好、今天要分享）、弱疑問句、形容詞堆疊。
-4. 使用和原文相同的語言，中文 8–18 字（英文 4–10 個單字）。只回覆改好的那一句，不要引號。`,
+4. 使用和原文相同的語言，中文 8–18 字（英文 4–10 個單字）。只回覆改好的那一句，不要引號。
+${DE_AI_NOTE}`,
 };
 
 const bodySchema = z.object({
@@ -89,7 +101,9 @@ export async function enhancePrompt(input: unknown): Promise<string> {
     .filter((b): b is Extract<typeof b, { type: "text" }> => b.type === "text")
     .map(b => b.text).join("\n"));
   if (!out) throw new EnhanceError(502, "AI 沒有回覆強化結果，請再試一次。");
-  return out.slice(0, MAX_INPUT[kind]);
+  // 給客人看的字（賣點、字幕）多收一道機械式的 AI 痕跡；提示詞不動
+  const polished = kind === "copy" || kind === "subtitle" ? scrubAiTells(out) || out : out;
+  return polished.slice(0, MAX_INPUT[kind]);
 }
 
 const hits = new Map<string, number[]>();

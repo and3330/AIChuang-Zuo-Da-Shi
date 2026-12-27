@@ -1,4 +1,4 @@
-// 數字人測試：npx tsx scripts/test-avatar-video.ts
+// 數位人測試：npx tsx scripts/test-avatar-video.ts
 // 用記憶體假資料與假的生成服務跑真的 express 路由：驗證都在扣積分之前、預扣、照實際秒數結算退差額、
 // 失敗全額退、失敗訊息不外洩供應商原文、只能看自己的影片。不會呼叫任何外部服務。
 import assert from "node:assert/strict";

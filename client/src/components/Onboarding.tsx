@@ -13,7 +13,7 @@ import { IMAGE_COST, SIGNUP_CREDITS } from "@shared/pricing";
 // 想先做別的可以按「我想先做別的」，換成選單。做完、選了別的或按「略過」都會記錄，之後不再出現。
 
 const STEPS: Array<{ icon: string; title: string; desc: string }> = [
-  { icon: "fa-user-plus", title: tr("上傳照片，建立你的角色"), desc: tr("準備 6 到 10 張自己的清楚照片。第一次會免費幫你生成角色四視圖。") },
+  { icon: "fa-user-plus", title: tr("上傳照片，建立你的角色"), desc: tr("準備 1 張自己的清楚正面照就可以開始，多放幾張會更像。第一次會免費幫你生成角色四視圖。") },
   { icon: "fa-shirt", title: tr("選一套服裝"), desc: tr("從上千套穿搭裡點一套，也可以按「隨機」。") },
   { icon: "fa-person-walking", title: tr("選一個姿勢"), desc: tr("不選也可以，AI 會幫你安排。") },
   { icon: "fa-images", title: tr("生成你的第一組寫真"), desc: tr("AI 先免費規劃鏡頭，確認後才扣積分。") },

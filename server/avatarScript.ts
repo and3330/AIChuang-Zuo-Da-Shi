@@ -1,5 +1,5 @@
 /**
- * 數字人區「AI 幫我寫」：把使用者的一句想法寫成一段可以直接唸出來的口語稿。
+ * 數位人區「AI 幫我寫」：把使用者的一句想法寫成一段可以直接唸出來的口語稿。
  *
  *   POST /api/avatar-videos/script  { topic, card?, style, length }  →  { text }
  *
@@ -81,7 +81,7 @@ export function parseAvatarScriptInput(body: any): AvatarScriptInput {
 
 export function avatarScriptPrompt({ topic, card, style, length }: AvatarScriptInput): string {
   const chars = AVATAR_SCRIPT_LENGTHS.find(l => l.id === length)!.chars;
-  return `你是一位口播稿寫手。請依照下面「使用者的想法」，寫一段給數字人唸的口語稿。
+  return `你是一位口播稿寫手。請依照下面「使用者的想法」，寫一段給數位人唸的口語稿。
 ${card ? `【這段話要做的事】${CARD_RULES[card]}\n` : ""}【語氣】${STYLE_RULES[style]}${card ? "語氣和上面「要做的事」衝突時，以「要做的事」為準。" : ""}
 【長度】中文約 ${chars} 個字（英文約 ${Math.round(chars / 2)} 個單字），最多不超過 ${Math.min(AVATAR_MAX_CHARS, Math.round(chars * 1.3))} 個字。一段只講一件事。
 ${COMMON_RULES}

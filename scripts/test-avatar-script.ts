@@ -1,4 +1,4 @@
-// 數字人區「AI 幫我寫」的檢查（不會真的呼叫 AI）。
+// 數位人區「AI 幫我寫」的檢查（不會真的呼叫 AI）。
 //   npx tsx scripts/test-avatar-script.ts
 import express from "express";
 import type { AddressInfo } from "node:net";

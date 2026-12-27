@@ -16,7 +16,7 @@ import { assertAllowedRemoteUrl, fetchImageWithLimits } from "./ssrfGuard";
 
 /**
  * 影片的封面圖：做影片時用的那張照片。只接受兩種——https 的圖片網址，或本站自己存的 /objects/… 路徑
- * （數字人的來源照片是這種，由本站的 /objects 路由送出）。其他一律不給，前端就改載影片第一格。
+ * （數位人的來源照片是這種，由本站的 /objects 路由送出）。其他一律不給，前端就改載影片第一格。
  */
 export function videoPoster(src: unknown, cdnUrl: (u: string | null | undefined) => string | null | undefined): string | undefined {
   if (typeof src !== "string" || !src || src.length > 600) return undefined;
@@ -40,6 +40,61 @@ export type VaultItem = {
   generationId: string;
   createdAt: string | null;
 };
+
+/** 作品庫最上面的「正在做的」與「最近沒做成功的」。 */
+export type VaultJob = {
+  id: string;
+  kind: "image" | "video";
+  /** 哪一種工作，前端依這個顯示名稱。 */
+  source: "image" | "edit" | "photoset" | "video" | "avatar" | "finished" | "ugc";
+  state: "running" | "failed";
+  /** 失敗時給客人看的說明；只放中文說明，供應商的英文原文不給。 */
+  message?: string;
+  prompt: string;
+  createdAt: string | null;
+};
+
+const JOB_FAILED_WINDOW_MS = 48 * 3600 * 1000;
+const iso = (d: Date | string | null | undefined) => (d ? new Date(d).toISOString() : null);
+const plainMessage = (m: string | null | undefined) => (m && /[\u4e00-\u9fff]/.test(m) ? m.slice(0, 200) : undefined);
+
+/**
+ * 從使用者的圖片、影片紀錄挑出還在做的，以及最近 48 小時沒做成功的。
+ * 還在做的排前面（新的在上），各最多 30 筆與 10 筆。
+ */
+export function vaultJobs(
+  images: Array<Pick<ImageGeneration, "id" | "status" | "type" | "batchId" | "prompt" | "errorMessage" | "createdAt" | "updatedAt" | "sensitive">>,
+  videos: Array<Pick<VideoGeneration, "id" | "status" | "type" | "prompt" | "errorMessage" | "createdAt" | "updatedAt">>,
+  now = Date.now(),
+): { running: VaultJob[]; failed: VaultJob[] } {
+  const all: VaultJob[] = [];
+  const state = (status: string, at: Date | string | null | undefined): VaultJob["state"] | null => {
+    if (status === "pending" || status === "processing") return "running";
+    if (status === "failed" && at && now - new Date(at).getTime() < JOB_FAILED_WINDOW_MS) return "failed";
+    return null;
+  };
+  for (const g of images) {
+    const s = state(g.status, g.updatedAt ?? g.createdAt);
+    if (!s) continue;
+    all.push({
+      // 成人內容的描述不列在清單上
+      id: g.id, kind: "image", state: s, prompt: g.sensitive ? "" : (g.prompt ?? "").slice(0, 80), createdAt: iso(g.createdAt),
+      source: g.batchId ? "photoset" : g.type === "text-to-image" ? "image" : "edit",
+      ...(s === "failed" ? { message: plainMessage(g.errorMessage) } : {}),
+    });
+  }
+  for (const v of videos) {
+    const s = state(v.status, v.updatedAt ?? v.createdAt);
+    if (!s) continue;
+    all.push({
+      id: v.id, kind: "video", state: s, prompt: (v.prompt ?? "").slice(0, 80), createdAt: iso(v.createdAt),
+      source: v.type === "digital-human" ? "avatar" : v.type === "finished-video" ? "finished" : v.type === "ugc-finish" ? "ugc" : "video",
+      ...(s === "failed" ? { message: plainMessage(v.errorMessage) } : {}),
+    });
+  }
+  all.sort((a, b) => (b.createdAt ?? "").localeCompare(a.createdAt ?? ""));
+  return { running: all.filter(j => j.state === "running").slice(0, 30), failed: all.filter(j => j.state === "failed").slice(0, 10) };
+}
 
 const listQuery = z.object({
   kind: z.enum(["all", "image", "video"]).default("all"),
@@ -112,6 +167,18 @@ export function registerVaultRoutes(
     } catch (e) {
       console.error("Vault listing failed:", e instanceof Error ? e.message : "unknown");
       res.status(500).json({ error: "讀取作品庫失敗。" });
+    }
+  });
+
+  // 正在做的、最近沒做成功的：離開製作頁面後，回作品庫就看得到進度與退款說明。
+  app.get("/api/vault/jobs", requireAuth, async (req, res) => {
+    const userId = req.session.userId!;
+    try {
+      const [images, videos] = await Promise.all([deps.getUserImageGenerations(userId), deps.getUserVideoGenerations(userId)]);
+      res.json(vaultJobs(images, videos));
+    } catch (e) {
+      console.error("Vault jobs failed:", e instanceof Error ? e.message : "unknown");
+      res.status(500).json({ error: "讀取製作進度失敗。" });
     }
   });
 

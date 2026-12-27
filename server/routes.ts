@@ -1,5 +1,8 @@
 import { randomUUID } from "crypto";
-import { failureKind, imageFailureMessage, retryFalseCopyrightBlock } from "./generationFailure";
+import { clipWorthRetry, failureKind, imageFailureMessage, videoFailureMessage, retryFalseCopyrightBlock } from "./generationFailure";
+import { isStuck, STUCK_SOLO_VIDEO_MS } from "./stuckJobs";
+import { videoEnhanceInstruction } from "./videoPromptRules";
+import { UGC_FINISH_FAILED, UGC_FINISH_INTERRUPTED, UGC_FINISH_TYPE, ugcJobDetails, ugcJobView } from "./ugcFinishJob";
 import { z } from "zod";
 import { fallbackMotionPrompt, dramaSceneSeconds, dramaResolution, dramaVideoCost, dramaFinishCost, DRAMA_SECONDS, sceneShotNote, sceneSpeakingNote } from "@shared/dramaMotion";
 import type { Express, Request, Response, NextFunction } from "express";
@@ -13,6 +16,7 @@ import { linePlaceholderEmail, realEmail } from "@shared/lineAccount";
 import { newebpayConfigured, buildPaymentForm, readPaidNotice, orderNoFor, userIdFromOrderNo, NEWEBPAY_LIMITS, type NewebpayMethod } from "./newebpay";
 import { ATLAS_SEED_MODEL, createAtlasSeedClient } from "./atlasSeed";
 import { storage } from "./storage";
+import { ownsRow as ownsRowFor, chargeWith, chargeEachWith, type ChargeItem } from "./charging";
 import { insertUserSchema, loginSchema, insertImageGenerationSchema, insertTextToImageSchema, insertImageToImageSchema, insertBatchImageToImageSchema, insertImageToVideoSchema, insertTextToVideoSchema, sendVerificationCodeSchema, registerWithVerificationSchema, insertStoryGenerationSchema, type StoryScene, type DramaScene, type DramaLock, type DramaEpisode } from "@shared/schema";
 import { sendVerificationEmail } from "./verificationEmail";
 import { metaPurchase, registerMetaRegistrationRoutes } from "./metaConversions";
@@ -187,6 +191,12 @@ function requireAuth(req: Request, res: Response, next: NextFunction) {
   }
   next();
 }
+
+const ownsRow = (req: Request, rowUserId: string | null | undefined) => ownsRowFor(req.session, rowUserId);
+const charge = (res: Response, userId: string, amount: number, description: string, status = 400) =>
+  chargeWith(storage, res, userId, amount, description, status);
+const chargeEach = (res: Response, userId: string, total: number, items: ChargeItem[]) =>
+  chargeEachWith(storage, res, userId, total, items);
 
 export async function registerRoutes(app: Express): Promise<Server> {
   const objectStorageService = new ObjectStorageService();
@@ -816,16 +826,8 @@ Sitemap: ${CANONICAL_URL}/sitemap.xml`;
         return res.status(404).json({ error: "用户不存在" });
       }
 
-      const newBalance = (user.credits || 0) + amount;
-      const updatedUser = await storage.updateUserCredits(user.id, newBalance);
-
-      await storage.createCreditTransaction({
-        userId: user.id,
-        type: "topup",
-        amount,
-        balance: newBalance,
-        description: `充值 ${amount} 积分`,
-      });
+      await storage.adjustCredits(user.id, amount, "topup", `加值 ${amount} 積分`);
+      const updatedUser = await storage.getUser(user.id);
 
       res.json({
         user: {
@@ -1310,6 +1312,8 @@ Sitemap: ${CANONICAL_URL}/sitemap.xml`;
   // ===== IMAGE GENERATION ROUTES =====
 
   app.post("/api/image-generations", requireAuth, async (req, res) => {
+    // What has been taken from the member, and whether the work it paid for has begun.
+    const paid = { amount: 0, started: false, rowIds: [] as string[] };
     try {
       const userId = req.session.userId!;
       const user = await storage.getUser(userId);
@@ -1391,25 +1395,20 @@ Sitemap: ${CANONICAL_URL}/sitemap.xml`;
         });
       }
 
-      const newBalance = (user.credits || 0) - creditsNeeded;
-      await storage.updateUserCredits(userId, newBalance);
       const watermarkNote = hasWatermark ? "" : "（含去浮水印）";
-      await storage.createCreditTransaction({
-        userId,
-        type: "consume",
-        amount: -creditsNeeded,
-        balance: newBalance,
-        description: `圖片生成消耗 ${creditsNeeded} 積分${watermarkNote}`,
-      });
+      if (!(await charge(res, userId, creditsNeeded, `圖片生成消耗 ${creditsNeeded} 積分${watermarkNote}`, 402))) return;
+      paid.amount = creditsNeeded;
 
       if (batchValidated) {
         const generations = await storage.createBatchImageGenerations({ ...batchValidated, userId });
+        paid.rowIds = generations.map(gen => gen.id);
         await Promise.all(generations.map(gen =>
           // creditsUsed per row, so a failed shot refunds exactly what it cost.
           storage.updateImageGeneration(gen.id, { provider: "atlas", model: ATLAS_EDIT_MODEL, creditsUsed: perImageCost, sensitive } as any)));
         generations.forEach(gen => { gen.creditsUsed = perImageCost; gen.sensitive = sensitive; });
 
         const baseUrl = `${req.protocol}://${req.get('host')}`;
+        paid.started = true; // each row now refunds itself if it fails
         generations.forEach(gen => {
           processImageGeneration(gen.id, baseUrl).catch(console.error);
         });
@@ -1438,22 +1437,30 @@ Sitemap: ${CANONICAL_URL}/sitemap.xml`;
         });
 
         const baseUrl = `${req.protocol}://${req.get('host')}`;
+        paid.started = true; // the row now refunds itself if it fails
         processImageGeneration(generation.id, baseUrl).catch(console.error);
 
         res.json(generation);
       }
     } catch (error: any) {
       console.error("Error creating image generation:", error);
-      const errorMsg = error?.issues ? `驗證失敗: ${error.issues.map((i: any) => i.message).join(', ')}` :
+      // Charged, but the work never began: give the credits back.
+      const refunded = paid.amount > 0 && !paid.started;
+      if (refunded) {
+        await Promise.all(paid.rowIds.map(id => storage.updateImageGeneration(id, { status: "failed", errorMessage: "工作沒有開始，積分已退還。" } as any))).catch(console.error);
+        await storage.atomicAddCredits(req.session.userId!, paid.amount, `圖片生成沒有開始，退還 ${paid.amount} 積分`).catch(console.error);
+      }
+      const errorMsg = refunded ? "建立工作時發生問題，積分已退還，請再試一次。" :
+                       error?.issues ? `驗證失敗: ${error.issues.map((i: any) => i.message).join(', ')}` :
                        error?.message || "圖片生成請求失敗";
-      res.status(500).json({ error: errorMsg });
+      if (!res.headersSent) res.status(500).json({ error: errorMsg });
     }
   });
 
   app.get("/api/image-generations/:id", requireAuth, async (req, res) => {
     try {
       const generation = await storage.getImageGeneration(req.params.id);
-      if (!generation) {
+      if (!generation || !ownsRow(req, generation.userId)) {
         return res.status(404).json({ error: "Generation not found" });
       }
       const result = { ...generation };
@@ -1475,7 +1482,7 @@ Sitemap: ${CANONICAL_URL}/sitemap.xml`;
   app.get("/api/batch-generations/:batchId", requireAuth, async (req, res) => {
     try {
       const rawGenerations = await storage.getImageGenerationsByBatchId(req.params.batchId);
-      if (rawGenerations.length === 0) {
+      if (rawGenerations.length === 0 || !rawGenerations.every(g => ownsRow(req, g.userId))) {
         return res.status(404).json({ error: "Batch not found" });
       }
       const generations = rawGenerations.map(g => {
@@ -1500,9 +1507,10 @@ Sitemap: ${CANONICAL_URL}/sitemap.xml`;
     }
   });
 
-  app.get("/api/image-generations", async (req, res) => {
+  // Only the caller's own rows: this list used to be open to anyone.
+  app.get("/api/image-generations", requireAuth, async (req, res) => {
     try {
-      const rawGenerations = await storage.getAllImageGenerations();
+      const rawGenerations = await storage.getUserImageGenerations(req.session.userId!);
       const generations = rawGenerations.map(g => {
         const r = { ...g };
         r.bunnyImageUrl = fixBunnyCdnUrl(r.bunnyImageUrl) as string;
@@ -1638,6 +1646,8 @@ Sitemap: ${CANONICAL_URL}/sitemap.xml`;
                 refundAmount,
                 `組圖部分失敗退還 ${failedCount} 張共 ${refundAmount} 積分`
               );
+              // The row now stands for what is still charged, so a later failure cannot refund this part twice.
+              await storage.updateImageGeneration(generationId, { creditsUsed: (generation.creditsUsed || 0) - refundAmount } as any);
               console.log(`✅ Refunded ${refundAmount} credits for ${failedCount} failed sequential images`);
             } catch (refundErr) {
               console.error("Partial refund failed:", refundErr);
@@ -1737,6 +1747,7 @@ Sitemap: ${CANONICAL_URL}/sitemap.xml`;
   // ===== VIDEO GENERATION ROUTES =====
 
   app.post("/api/video-generations", requireAuth, async (req, res) => {
+    const paid = { amount: 0, started: false };
     try {
       const userId = req.session.userId!;
       const user = await storage.getUser(userId);
@@ -1790,15 +1801,8 @@ Sitemap: ${CANONICAL_URL}/sitemap.xml`;
         });
       }
 
-      const newBalance = (user.credits || 0) - creditsNeeded;
-      await storage.updateUserCredits(userId, newBalance);
-      await storage.createCreditTransaction({
-        userId,
-        type: "consume",
-        amount: -creditsNeeded,
-        balance: newBalance,
-        description: `视频生成消耗 ${creditsNeeded} 积分`,
-      });
+      if (!(await charge(res, userId, creditsNeeded, `影片生成消耗 ${creditsNeeded} 積分`, 402))) return;
+      paid.amount = creditsNeeded;
 
       const generation = await storage.createVideoGeneration({
         ...validatedData,
@@ -1808,21 +1812,26 @@ Sitemap: ${CANONICAL_URL}/sitemap.xml`;
         model: modelId,
       } as any);
 
+      paid.started = true; // the row now refunds itself if it fails
       processVideoGeneration(generation.id, objectStorageService).catch(console.error);
 
       res.json(generation);
     } catch (error: any) {
       console.error("Error creating video generation:", error);
-      const errorMsg = error?.issues ? `驗證失敗: ${error.issues.map((i: any) => i.message).join(', ')}` :
+      // Charged, but the work never began: give the credits back.
+      const refunded = paid.amount > 0 && !paid.started;
+      if (refunded) await storage.atomicAddCredits(req.session.userId!, paid.amount, `影片生成沒有開始，退還 ${paid.amount} 積分`).catch(console.error);
+      const errorMsg = refunded ? "建立工作時發生問題，積分已退還，請再試一次。" :
+                       error?.issues ? `驗證失敗: ${error.issues.map((i: any) => i.message).join(', ')}` :
                        error?.message || "影片生成請求失敗";
-      res.status(500).json({ error: errorMsg });
+      if (!res.headersSent) res.status(500).json({ error: errorMsg });
     }
   });
 
   app.get("/api/video-generations/:id", requireAuth, async (req, res) => {
     try {
       const generation = await storage.getVideoGeneration(req.params.id);
-      if (!generation) {
+      if (!generation || !ownsRow(req, generation.userId)) {
         return res.status(404).json({ error: "Video generation not found" });
       }
       const result = { ...generation };
@@ -1837,9 +1846,10 @@ Sitemap: ${CANONICAL_URL}/sitemap.xml`;
     }
   });
 
-  app.get("/api/video-generations", async (req, res) => {
+  // Only the caller's own rows: this list used to be open to anyone.
+  app.get("/api/video-generations", requireAuth, async (req, res) => {
     try {
-      const rawGenerations = await storage.getAllVideoGenerations();
+      const rawGenerations = await storage.getUserVideoGenerations(req.session.userId!);
       const generations = rawGenerations.map(g => {
         const r = { ...g };
         r.bunnyVideoUrl = fixBunnyCdnUrl(r.bunnyVideoUrl) as string;
@@ -1876,7 +1886,7 @@ Sitemap: ${CANONICAL_URL}/sitemap.xml`;
     return fixBunnyCdnUrl(await bunnyStorage.uploadBuffer(jpeg, bunnyRemotePath)) as string;
   }
 
-  // 數字人（server/avatarVideo.ts）：照片 + 一段話 → HeyGen Avatar 6 Turbo。紀錄存在 video_generations（type = digital-human）。
+  // 數位人（server/avatarVideo.ts）：照片 + 一段話 → HeyGen Avatar 6 Turbo。紀錄存在 video_generations（type = digital-human）。
   registerAvatarVideoRoutes(app, {
     requireAuth,
     getUser: (id) => storage.getUser(id),
@@ -2082,7 +2092,8 @@ Sitemap: ${CANONICAL_URL}/sitemap.xml`;
       try {
         const refunded = await storage.failVideoGenerationAndRefund(
           generationId,
-          error instanceof Error ? error.message : "Unknown error",
+          // The provider's own wording stays in the log above; the row carries a plain explanation.
+          videoFailureMessage(error instanceof Error ? error.message : null),
           0
         );
         if (refunded) console.log(`✅ Video generation failed and credits refunded for ${generationId}`);
@@ -2131,7 +2142,7 @@ Sitemap: ${CANONICAL_URL}/sitemap.xml`;
         return res.status(400).json({ error: `積分不足，需要 ${totalCredits} 積分` });
       }
 
-      await storage.atomicAddCredits(userId, -totalCredits, `故事「${story.title}」批量動畫生成 ${completedScenes.length} 幕`);
+      if (!(await charge(res, userId, totalCredits, `故事「${story.title}」批量動畫生成 ${completedScenes.length} 幕`))) return;
 
       const storyUser = await storage.getUser(userId);
       const userFolder = storyUser?.username || userId;
@@ -2152,6 +2163,8 @@ Sitemap: ${CANONICAL_URL}/sitemap.xml`;
           cameraFixed: false,
         });
 
+        // What was really charged for this scene, so a failure gives back exactly that.
+        await storage.updateVideoGeneration(videoGen.id, { creditsUsed: sceneCredits });
         jobs.push({ sceneIdx, sceneTitle: scene.title || `第 ${sceneIdx + 1} 幕`, videoId: videoGen.id });
         processSceneAnimation(videoGen.id, imageUrl, bunnyStorage, userFolder, storyId, sceneIdx, sceneCredits).catch(console.error);
       }
@@ -2258,7 +2271,7 @@ Sitemap: ${CANONICAL_URL}/sitemap.xml`;
     } catch (error: any) {
       console.error(`❌ Story scene ${sceneIdx} animation failed:`, error.message);
       try {
-        await storage.failVideoGenerationAndRefund(videoId, error.message, creditsPerScene);
+        await storage.failVideoGenerationAndRefund(videoId, videoFailureMessage(error?.message), creditsPerScene);
       } catch (e) {
         console.error("Refund failed for scene animation:", e);
       }
@@ -2393,19 +2406,12 @@ Sitemap: ${CANONICAL_URL}/sitemap.xml`;
         return res.status(404).json({ error: "用戶不存在" });
       }
 
-      const newBalance = (user.credits || 0) + amount;
-      if (newBalance < 0) {
+      const newBalance = await storage.adjustCredits(
+        user.id, amount, amount > 0 ? "topup" : "consume",
+        description || (amount > 0 ? "管理員手動加值" : "管理員手動扣除"));
+      if (newBalance === null) {
         return res.status(400).json({ error: "扣除後積分不能為負數" });
       }
-
-      await storage.updateUserCredits(user.id, newBalance);
-      await storage.createCreditTransaction({
-        userId: user.id,
-        type: amount > 0 ? "topup" : "consume",
-        amount,
-        balance: newBalance,
-        description: description || (amount > 0 ? "管理員手動加值" : "管理員手動扣除"),
-      });
 
       res.json({ credits: newBalance });
     } catch (error) {
@@ -2616,7 +2622,7 @@ Sitemap: ${CANONICAL_URL}/sitemap.xml`;
         return res.status(400).json({ error: `積分不足，需要 ${creditsNeeded} 積分` });
       }
 
-      await storage.atomicAddCredits(userId, -creditsNeeded, `故事生成「${title}」${scenes.length} 幕`);
+      if (!(await charge(res, userId, creditsNeeded, `故事生成「${title}」${scenes.length} 幕`))) return;
 
       const storyGen = await storage.createStoryGeneration({
         userId,
@@ -2724,7 +2730,7 @@ Sitemap: ${CANONICAL_URL}/sitemap.xml`;
         return res.status(400).json({ error: `積分不足，需要 ${credits} 積分` });
       }
 
-      await storage.atomicAddCredits(userId, -credits, `故事「${story.title}」第 ${sceneIdx + 1} 幕動畫生成`);
+      if (!(await charge(res, userId, credits, `故事「${story.title}」第 ${sceneIdx + 1} 幕動畫生成`))) return;
 
       const storyUser = await storage.getUser(userId);
       const userFolder = storyUser?.username || userId;
@@ -2742,6 +2748,7 @@ Sitemap: ${CANONICAL_URL}/sitemap.xml`;
         cameraFixed: false,
       });
 
+      await storage.updateVideoGeneration(videoGen.id, { creditsUsed: credits });
       processSceneAnimation(videoGen.id, imageUrl, bunnyStorage, userFolder, storyId, sceneIdx, credits, tailImageUrl || undefined).catch(console.error);
 
       res.json({
@@ -2944,48 +2951,8 @@ ${scenes.map((s, i) => `第 ${i + 1} 幕《${s.title}》[敘事角色：${getNar
       };
       if (!prompt?.trim()) return res.status(400).json({ error: "請先填寫提示詞" });
 
-      let systemPrompt: string;
-      if (step === "ai") {
-        // Step 1: AI enrichment - enhance in Chinese, more vivid and detailed
-        systemPrompt = mode === "image-to-video"
-          ? `你是一位專業的影片動態提示詞設計師。用戶提供了一段描述圖片動態效果的中文提示詞，請幫他補充細節，讓它更生動具體。
-
-要求：
-1. 補充鏡頭運動方式（如：緩慢推進、環繞、跟拍、拉遠）
-2. 加入光影細節（如：陽光斑駁、柔和側光、黃昏暖光）
-3. 加入動態細節（如：物體緩慢移動、水波蕩漾、葉片微動）
-4. 保持中文，長度約 50-80 字
-5. 只回覆優化後的提示詞，不要其他文字`
-          : `你是一位專業的影片提示詞設計師。用戶提供了一段中文影片描述，請幫他補充細節，讓畫面更豐富生動。
-
-要求：
-1. 補充場景環境細節（光線、氣氛、天氣）
-2. 加入鏡頭運動（如：緩慢推進、旋轉升起、跟拍）
-3. 加入動態效果（人物動作、物品移動、自然元素）
-4. 保持中文，長度約 60-100 字
-5. 只回覆優化後的提示詞，不要其他文字`;
-      } else {
-        // Step 2: Claude professional English optimization for AI video generation
-        systemPrompt = mode === "image-to-video"
-          ? `You are a professional AI video prompt engineer specializing in image-to-video generation. Convert the following Chinese description into a professional English video generation prompt.
-
-Requirements:
-1. Describe the motion/animation of the image (camera movement, object movement)
-2. Include specific camera movements (slow push in, gentle pan, orbit, zoom out, etc.)
-3. Include lighting and atmosphere
-4. Add quality keywords: cinematic, smooth motion, high quality
-5. Keep it concise: 40-70 words
-6. Only return the English prompt, nothing else`
-          : `You are a professional AI video prompt engineer. Convert the following Chinese video description into a professional English prompt for AI video generation.
-
-Requirements:
-1. Describe the main subject, action, and environment clearly
-2. Include specific camera movements (slow push in, aerial shot, tracking shot, etc.)
-3. Include lighting and cinematic mood
-4. Add quality descriptors: cinematic, 4K, smooth motion, highly detailed
-5. Keep it 50-80 words
-6. Only return the English prompt, nothing else`;
-      }
+      // 寫法在 server/videoPromptRules.ts：寫具體的東西和一個動作，不加 cinematic、4K 這類空話
+      const systemPrompt = videoEnhanceInstruction(step === "claude" ? "claude" : "ai", mode === "image-to-video" ? "image-to-video" : "text-to-video");
 
       const message = await anthropic.messages.create({
         model: ATLAS_SEED_MODEL,
@@ -3024,7 +2991,7 @@ Requirements:
         return res.status(400).json({ error: `積分不足，重新生成需要 ${IMAGE_COST} 積分` });
       }
 
-      await storage.atomicAddCredits(userId, -IMAGE_COST, `故事「${story.title}」第 ${sceneIdx + 1} 幕重新生成`);
+      if (!(await charge(res, userId, IMAGE_COST, `故事「${story.title}」第 ${sceneIdx + 1} 幕重新生成`))) return;
 
       // Allow overriding description, dialogue, and scene reference image before regeneration
       const newDescription = (typeof req.body.description === "string" && req.body.description.trim()) ? req.body.description.trim() : undefined;
@@ -3845,15 +3812,7 @@ ${Array.from({ length: total }, (_, i) => `第 ${i + 1} 幕：${getNarrativeRole
       if (scenes.some(s => s.imageStatus === "generating")) return res.status(409).json({ error: "正在畫了，請稍候" });
 
       // Deduct credits
-      const newBalance = (user.credits ?? 0) - creditCost;
-      await storage.updateUserCredits(req.session.userId!, newBalance);
-      await storage.createCreditTransaction({
-        userId: req.session.userId!,
-        type: "consume",
-        amount: -creditCost,
-        balance: newBalance,
-        description: `漫劇「${project.title}」第 ${episode.episodeNumber} 集生成 ${pendingScenes.length} 幕圖片`,
-      });
+      if (!(await charge(res, req.session.userId!, creditCost, `漫劇「${project.title}」第 ${episode.episodeNumber} 集生成 ${pendingScenes.length} 幕圖片`))) return;
 
       await storage.updateDramaEpisode(req.params.episodeId, {
         status: "generating",
@@ -3885,15 +3844,7 @@ ${Array.from({ length: total }, (_, i) => `第 ${i + 1} 幕：${getNarrativeRole
       if (!user || (user.credits ?? 0) < IMAGE_COST) return res.status(400).json({ error: `積分不足，需要 ${IMAGE_COST} 積分` });
 
       const project = await storage.getDramaProject(episode.projectId);
-      const newBalance = (user.credits ?? 0) - IMAGE_COST;
-      await storage.updateUserCredits(req.session.userId!, newBalance);
-      await storage.createCreditTransaction({
-        userId: req.session.userId!,
-        type: "consume",
-        amount: -IMAGE_COST,
-        balance: newBalance,
-        description: `漫劇重生第 ${sceneIdx + 1} 幕`,
-      });
+      if (!(await charge(res, req.session.userId!, IMAGE_COST, `漫劇重生第 ${sceneIdx + 1} 幕`))) return;
 
       // Merge request overrides into scene
       const overrides = req.body || {};
@@ -3960,20 +3911,12 @@ ${Array.from({ length: total }, (_, i) => `第 ${i + 1} 幕：${getNarrativeRole
       const preStatusByIdx: Record<number, string> = {};
       for (const i of targets) preStatusByIdx[i] = scenes[i].imageStatus ?? "pending";
 
-      // Mark all targets as generating + deduct credits up-front
-      let balance = user.credits ?? 0;
+      // Deduct credits up-front, then mark all targets as generating
+      if (!(await chargeEach(res, req.session.userId!, totalCost,
+        targets.map(i => ({ amount: perSceneCost, description: `漫劇連續模式整集重生第 ${i + 1} 幕` }))))) return;
       for (const i of targets) {
         scenes[i].imageStatus = "generating";
         delete scenes[i].imageError;
-        balance -= perSceneCost;
-        await storage.updateUserCredits(req.session.userId!, balance);
-        await storage.createCreditTransaction({
-          userId: req.session.userId!,
-          type: "consume",
-          amount: -perSceneCost,
-          balance,
-          description: `漫劇連續模式整集重生第 ${i + 1} 幕`,
-        });
       }
       // Reset any stale cancel flag from a previous batch before kicking off.
       await storage.updateDramaEpisode(req.params.episodeId, {
@@ -4018,19 +3961,7 @@ ${Array.from({ length: total }, (_, i) => `第 ${i + 1} 幕：${getNarrativeRole
           // Refund credits for every scene we never started, restore their
           // pre-batch imageStatus, and clear the cancel flag.
           try {
-            const u = await storage.getUser(userId);
-            let bal = u?.credits ?? 0;
-            for (const i of skipped) {
-              bal += perSceneCost;
-              await storage.updateUserCredits(userId, bal);
-              await storage.createCreditTransaction({
-                userId,
-                type: "refund",
-                amount: perSceneCost,
-                balance: bal,
-                description: `漫劇連續模式整集重生中止退款（第 ${i + 1} 幕）`,
-              });
-            }
+            for (const i of skipped) await storage.atomicAddCredits(userId, perSceneCost, `漫劇連續模式整集重生中止退款（第 ${i + 1} 幕）`);
             const ep2 = await storage.getDramaEpisode(episodeId);
             if (ep2) {
               const sc: any[] = JSON.parse(ep2.scenes);
@@ -4197,22 +4128,17 @@ ${Array.from({ length: total }, (_, i) => `第 ${i + 1} 幕：${getNarrativeRole
       const preStatusByIdx: Record<number, string> = {};
       for (const i of targets) preStatusByIdx[i] = scenes[i].videoStatus ?? "pending";
 
-      // Mark all targets as generating + deduct credits up-front (refund per-scene on failure)
-      let balance = user.credits ?? 0;
+      // Deduct credits up-front (refund per-scene on failure), then mark all targets as generating
+      if (!(await chargeEach(res, req.session.userId!, totalCost,
+        targets.map(i => ({ amount: costOf[i], description: `漫劇動畫第 ${i + 1} 幕（${secondsOf[i]}秒 ${resolution}，批次）` }))))) {
+        if (thenFinish) finishingEpisodes.delete(episode.id);
+        return;
+      }
       for (const i of targets) {
         scenes[i].videoStatus = "generating";
         scenes[i].videoDuration = secondsOf[i];
         scenes[i].videoResolution = resolution;
         delete scenes[i].videoError;
-        balance -= costOf[i];
-        await storage.updateUserCredits(req.session.userId!, balance);
-        await storage.createCreditTransaction({
-          userId: req.session.userId!,
-          type: "consume",
-          amount: -costOf[i],
-          balance,
-          description: `漫劇動畫第 ${i + 1} 幕（${secondsOf[i]}秒 ${resolution}，批次）`,
-        });
       }
       // Reset any stale cancel flag from a previous batch before kicking off,
       // and mark the batch as in-progress (authoritative signal for the cancel
@@ -4261,23 +4187,41 @@ ${Array.from({ length: total }, (_, i) => `第 ${i + 1} 幕：${getNarrativeRole
             }
           }
 
+          // 失敗的段落自動再試一次，客人不用自己回來按。版權、內容審查擋下的再送也一樣，不試。
+          // 失敗時那一段的積分已經退了，重試前重新收一次；再失敗一樣會退。
+          for (const i of cancelled ? [] : targets) {
+            const again = await storage.getDramaEpisode(episodeId);
+            if (!again || again.animateAllCancelRequested) break;
+            const sc: any[] = JSON.parse(again.scenes || "[]");
+            const s = sc[i];
+            if (!s || s.videoStatus !== "failed" || s.videoBunnyUrl || s.videoUrl || !clipWorthRetry(s.videoError)) continue;
+            try { await storage.atomicDeductCredits(userId, costOf[i], `漫劇動畫第 ${i + 1} 幕自動重試（${secondsOf[i]}秒 ${resolution}）`); }
+            catch { break; } // 積分不夠了：停在這裡，客人補足後再按一次
+            try {
+              s.videoStatus = "generating";
+              delete s.videoError;
+              await storage.updateDramaEpisode(episodeId, { scenes: JSON.stringify(sc) });
+            } catch (e) {
+              await storage.atomicAddCredits(userId, costOf[i], `漫劇動畫第 ${i + 1} 幕沒有開始重試，退還 ${costOf[i]} 積分`).catch(console.error);
+              break;
+            }
+            console.log(`[Drama batch animate] episode ${episodeId} retrying scene ${i + 1}`);
+            try {
+              await animateDramaScene(
+                episodeId, episode.projectId, i,
+                { duration: secondsOf[i], resolution, useOmniMode, generateAudio },
+                objectStorageService, bunnyStorage
+              );
+            } catch (err) {
+              console.error(`[Drama batch animate] scene ${i} retry failed:`, err);
+            }
+          }
+
           if (skipped.length > 0) {
             // Refund credits for every scene we never started + restore their
             // pre-batch videoStatus.
             try {
-              const u = await storage.getUser(userId);
-              let bal = u?.credits ?? 0;
-              for (const i of skipped) {
-                bal += costOf[i];
-                await storage.updateUserCredits(userId, bal);
-                await storage.createCreditTransaction({
-                  userId,
-                  type: "refund",
-                  amount: costOf[i],
-                  balance: bal,
-                  description: `漫劇整集動畫批次中止退款（第 ${i + 1} 幕）`,
-                });
-              }
+              for (const i of skipped) await storage.atomicAddCredits(userId, costOf[i], `漫劇整集動畫批次中止退款（第 ${i + 1} 幕）`);
               const ep2 = await storage.getDramaEpisode(episodeId);
               if (ep2) {
                 const sc: any[] = JSON.parse(ep2.scenes);
@@ -4474,15 +4418,7 @@ ${Array.from({ length: total }, (_, i) => `第 ${i + 1} 幕：${getNarrativeRole
       }
 
       const project = await storage.getDramaProject(episode.projectId);
-      const newBalance = (user.credits ?? 0) - creditCost;
-      await storage.updateUserCredits(req.session.userId!, newBalance);
-      await storage.createCreditTransaction({
-        userId: req.session.userId!,
-        type: "consume",
-        amount: -creditCost,
-        balance: newBalance,
-        description: `漫劇動畫第 ${sceneIdx + 1} 幕（${duration}秒 ${resolution}）`,
-      });
+      if (!(await charge(res, req.session.userId!, creditCost, `漫劇動畫第 ${sceneIdx + 1} 幕（${duration}秒 ${resolution}）`))) return;
 
       scenes[sceneIdx].videoStatus = "generating";
       scenes[sceneIdx].videoDuration = duration;
@@ -4559,7 +4495,8 @@ ${Array.from({ length: total }, (_, i) => `第 ${i + 1} 幕：${getNarrativeRole
   });
 
   // ─── UGC 完片後製：旁白、配樂、燒字幕、9:16 滿版、封面、品管報告 ─────────────
-  // 工作存在記憶體裡（重新啟動會不見，失敗會退積分）；前端每幾秒查一次。
+  // 每一支都存成 video_generations 的一筆（server/ugcFinishJob.ts）：重啟後查得到、卡住會定時退款、做好的進作品庫。
+  // 記憶體裡只留「做到哪一步」給畫面看；前端每幾秒查一次。
   type UgcJob = { userId: string; status: "running" | "completed" | "failed"; step: string; result?: any; error?: string; createdAt: number };
   const ugcJobs = new Map<string, UgcJob>();
   const ugcFinishSchema = z.object({
@@ -4587,6 +4524,17 @@ ${Array.from({ length: total }, (_, i) => `第 ${i + 1} 幕：${getNarrativeRole
     if (!bunnyStorage.isConfigured()) return res.status(500).json({ error: "Bunny 未設定，無法輸出成片" });
     if ((body.voice || body.music || body.soundFx) && !atlasIsConfigured()) return res.status(500).json({ error: "ATLASCLOUD_API_KEY 未設定" });
     if (Array.from(ugcJobs.values()).some(j => j.userId === userId && j.status === "running")) return res.status(409).json({ error: "已經有一支在後製中，請稍候" });
+    // 別台機器正在做的也算；卡住的舊工作先收掉退款，不把客人鎖在外面
+    try {
+      for (const r of await storage.getUserVideoGenerations(userId)) {
+        if (r.type !== UGC_FINISH_TYPE || (r.status !== "pending" && r.status !== "processing")) continue;
+        if (!isStuck(r, STUCK_SOLO_VIDEO_MS)) return res.status(409).json({ error: "已經有一支在後製中，請稍候" });
+        await storage.failVideoGenerationAndRefund(r.id, UGC_FINISH_INTERRUPTED, 0).catch(console.error);
+      }
+    } catch (e: any) {
+      console.error("[UGC finish] in-flight check failed:", e?.message);
+      return res.status(500).json({ error: "暫時無法開始後製，請稍後再試。" });
+    }
     // 無聲片段補音效：先以整支片長收，做完依實際補到的秒數退差額
     const filmSeconds = Math.ceil(Math.max(...body.shots.map(s => s.start + s.seconds)));
     const sfxMax = body.soundFx ? soundFxCost(filmSeconds) : 0;
@@ -4596,7 +4544,21 @@ ${Array.from({ length: total }, (_, i) => `第 ${i + 1} 幕：${getNarrativeRole
       try { await storage.atomicDeductCredits(userId, cost, `UGC 完片後製（旁白、配樂與音效）`); }
       catch (e: any) { return res.status(400).json({ error: e.message || `積分不足，需要 ${cost} 積分` }); }
     }
-    const jobId = randomUUID();
+    let jobId = "";
+    try {
+      const created = await storage.createVideoGeneration({
+        type: UGC_FINISH_TYPE, prompt: body.coverTitle?.trim() || "UGC 完片", duration: Math.min(60, Math.max(1, filmSeconds)),
+        aspectRatio: "9:16", resolution: "1080p", userId, model: UGC_FINISH_TYPE,
+      } as any);
+      jobId = created.id;
+      await storage.updateVideoGeneration(jobId, { status: "processing", creditsUsed: cost, cost: 0 });
+    } catch (e: any) {
+      console.error("[UGC finish] could not record the job:", e?.message);
+      // 紀錄建了一半：收掉，免得之後被當成卡住的工作再退一次
+      if (jobId) await storage.updateVideoGeneration(jobId, { status: "failed", creditsUsed: 0, errorMessage: UGC_FINISH_FAILED }).catch(() => undefined);
+      if (cost > 0) await storage.atomicAddCredits(userId, cost, `UGC 完片沒有開始，退還 ${cost} 積分`).catch(console.error);
+      return res.status(500).json({ error: "後製沒有開始，積分已退回，請再試一次。" });
+    }
     const job: UgcJob = { userId, status: "running", step: "準備中", createdAt: Date.now() };
     ugcJobs.set(jobId, job);
     // 清掉一小時前的工作
@@ -4614,23 +4576,39 @@ ${Array.from({ length: total }, (_, i) => `第 ${i + 1} 幕：${getNarrativeRole
         // 沒成功的旁白、配樂退回
         const sfxUsed = result.soundFxSeconds > 0 ? Math.min(sfxMax, soundFxCost(result.soundFxSeconds)) : 0;
         const refund = result.narrationFailed * UGC_FINISH_COST.voiceLine + (body.music && !result.musicAdded ? UGC_FINISH_COST.music : 0) + (sfxMax - sfxUsed);
-        if (refund > 0) await storage.atomicAddCredits(userId, refund, `UGC 完片未用到的部分退還 ${refund} 積分`).catch(console.error);
         const spent = cost - refund;
+        // 先把紀錄寫成「做好了」再退差額：寫不進去就當作失敗整筆退，不會一邊退差額、一邊又被定時檢查整筆退
+        const saved = await storage.updateVideoGeneration(jobId, {
+          status: "completed", bunnyVideoUrl: result.videoUrl, generatedVideoUrl: result.videoUrl, originalImageUrl: result.coverUrl,
+          duration: Math.max(1, Math.round(result.duration)), creditsUsed: spent, taskId: ugcJobDetails(result),
+        } as any);
+        if (!saved || saved.status !== "completed") throw new Error("完片紀錄沒有存成功");
+        if (refund > 0) await storage.atomicAddCredits(userId, refund, `UGC 完片未用到的部分退還 ${refund} 積分`).catch(console.error);
         job.result = { ...result, creditCost: spent, qaMarkdown: result.qaMarkdown.replace("後製花費：0 積分", `後製花費：${spent} 積分`) };
         job.status = "completed";
       } catch (e: any) {
         console.error("[UGC finish] failed:", e?.message);
         job.status = "failed";
-        job.error = translateApiError(e?.message || "後製失敗");
-        if (cost > 0) await storage.atomicAddCredits(userId, cost, `UGC 完片後製失敗退還 ${cost} 積分`).catch(console.error);
+        job.error = UGC_FINISH_FAILED;
+        // 紀錄標成失敗並退款（已經結束的紀錄不會再退一次）
+        await storage.failVideoGenerationAndRefund(jobId, UGC_FINISH_FAILED, 0).catch(console.error);
       }
     })().catch(console.error);
     res.json({ jobId, creditCost: cost });
   });
-  app.get("/api/ugc/finish/:jobId", requireAuth, (req, res) => {
+  app.get("/api/ugc/finish/:jobId", requireAuth, async (req, res) => {
     const job = ugcJobs.get(req.params.jobId);
-    if (!job || job.userId !== req.session.userId!) return res.status(404).json({ error: "找不到這個後製工作（伺服器可能重新啟動過，積分已退回時請重新送出）" });
-    res.json({ status: job.status, step: job.step, result: job.result, error: job.error });
+    if (job && job.userId === req.session.userId!) return res.json({ status: job.status, step: job.step, result: job.result, error: job.error });
+    // 這台機器沒有這個工作（重啟過，或是別台機器在做）：看資料庫的紀錄
+    try {
+      const row = await storage.getVideoGeneration(req.params.jobId);
+      const view = row && row.userId === req.session.userId! ? ugcJobView(row, fixBunnyCdnUrl) : null;
+      if (!view) return res.status(404).json({ error: "找不到這個後製工作，請重新送出。" });
+      res.json(view);
+    } catch (e: any) {
+      console.error("[UGC finish] read failed:", e?.message);
+      res.status(500).json({ error: "讀取後製進度失敗。" });
+    }
   });
 
   // ─── Background processing functions ──────────────────────────────────────
@@ -5132,15 +5110,7 @@ ${Array.from({ length: total }, (_, i) => `第 ${i + 1} 幕：${getNarrativeRole
           const user = await storage.getUser(ep2.userId);
           const creditCost = IMAGE_COST;
           if (user) {
-            const newBalance = (user.credits ?? 0) + creditCost;
-            await storage.updateUserCredits(ep2.userId, newBalance);
-            await storage.createCreditTransaction({
-              userId: ep2.userId,
-              type: "refund",
-              amount: creditCost,
-              balance: newBalance,
-              description: `漫劇第 ${ep2.episodeNumber} 集第 ${sceneIdx + 1} 幕重生失敗退款`,
-            });
+            await storage.atomicAddCredits(ep2.userId, creditCost, `漫劇第 ${ep2.episodeNumber} 集第 ${sceneIdx + 1} 幕重生失敗退款`);
             console.log(`✅ Refunded ${creditCost} credits for failed drama scene ${sceneIdx + 1} regen`);
           }
         }
@@ -5268,15 +5238,7 @@ ${Array.from({ length: total }, (_, i) => `第 ${i + 1} 幕：${getNarrativeRole
           const user = await storage.getUser(ep2.userId);
           const creditCost = dramaVideoCost(opts.duration, opts.resolution);
           if (user) {
-            const newBalance = (user.credits ?? 0) + creditCost;
-            await storage.updateUserCredits(ep2.userId, newBalance);
-            await storage.createCreditTransaction({
-              userId: ep2.userId,
-              type: "refund",
-              amount: creditCost,
-              balance: newBalance,
-              description: `漫劇動畫第 ${sceneIdx + 1} 幕失敗退款（${friendlyMessage}）`,
-            });
+            await storage.atomicAddCredits(ep2.userId, creditCost, `漫劇動畫第 ${sceneIdx + 1} 幕失敗退款（${friendlyMessage}）`);
             console.log(`✅ Refunded ${creditCost} credits for failed drama scene ${sceneIdx + 1}`);
           }
         }

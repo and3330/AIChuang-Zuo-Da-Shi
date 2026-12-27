@@ -5,6 +5,8 @@ import { registerRoutes } from "./routes";
 import { setupVite, serveStatic, log } from "./vite";
 import { storage } from "./storage";
 import { agentSiteBridge } from "./agentSiteBridge";
+import { startStuckJobSweep } from "./stuckJobs";
+import { IMAGE_COST } from "@shared/pricing";
 // Telegram bot disabled — was causing 409 polling conflicts when prod and
 // dev both polled the same bot token. Re-enable by restoring this import
 // and the startTelegramBot() call in server.listen below.
@@ -98,35 +100,20 @@ app.use((req, res, next) => {
   // It is the only port that is not firewalled.
   const port = parseInt(process.env.PORT || '5000', 10);
 
-  // On startup: reset any scenes/stories stuck in "generating" due to server restart
-  storage.getAllStoryGenerations().then(async (stories) => {
-    let fixedCount = 0;
-    for (const story of stories) {
-      try {
-        // Reset whole-story stuck state
-        if (story.status === "generating" || story.status === "pending") {
-          await storage.updateStoryGeneration(story.id, { status: "failed" });
-          fixedCount++;
-          continue;
-        }
-        // Reset individual stuck scenes within completed stories
-        if (!story.scenes) continue;
-        const scenes = JSON.parse(story.scenes);
-        let changed = false;
-        for (const scene of scenes) {
-          if (scene.status === "generating") {
-            scene.status = "failed";
-            changed = true;
-          }
-        }
-        if (changed) {
-          await storage.updateStoryGeneration(story.id, { scenes: JSON.stringify(scenes) });
-          fixedCount++;
-        }
-      } catch { /* skip malformed rows */ }
-    }
-    if (fixedCount > 0) log(`♻️  Reset ${fixedCount} stuck story generation(s) on startup`);
-  }).catch(err => console.error("Error recovering stuck story generations:", err));
+  // 卡住的工作（重啟、當機後沒人接手）：啟動時與之後每 10 分鐘，把太久沒動靜的標成失敗並退款。
+  // 只看時間：正式站有多台機器，不能在啟動時把別台正在做的工作標成失敗。
+  startStuckJobSweep({
+    listStuckImages: (before) => storage.listStuckImageGenerations(before),
+    listStuckVideos: (before) => storage.listStuckVideoGenerations(before),
+    listStuckStories: (before) => storage.listStuckStoryGenerations(before),
+    failImage: (id, message) => storage.failImageGenerationAndRefund(id, message, 0),
+    failVideo: (id, message) => storage.failVideoGenerationAndRefund(id, message, 0),
+    failStory: (id, message) => storage.failStoryGenerationAndRefund(id, message),
+    saveStoryScenes: (id, before, scenes) => storage.saveStuckStoryScenes(id, before, scenes),
+    addCredits: (userId, amount, description) => storage.atomicAddCredits(userId, amount, description),
+    sceneCost: IMAGE_COST,
+    releaseStalledDramas: async (before) => (await import("./dramaSimple")).releaseStalledEpisodes(before),
+  }, log);
 
   storage.fixStripeTransactionTypes().then(fixed => {
     if (fixed > 0) {

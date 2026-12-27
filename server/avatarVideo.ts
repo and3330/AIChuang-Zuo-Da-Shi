@@ -1,7 +1,7 @@
-// 數字人：一張人像照 + 一段話 → 會開口說話的影片（HeyGen Avatar 6 Turbo，經 AtlasCloud）。
+// 數位人：一張人像照 + 一段話 → 會開口說話的影片（HeyGen Avatar 6 Turbo，經 AtlasCloud）。
 //
 //   POST /api/avatar-videos        { image, text, voice, consent }  建立任務，先扣預估積分
-//   GET  /api/avatar-videos        自己最近的數字人影片
+//   GET  /api/avatar-videos        自己最近的數位人影片
 //   GET  /api/avatar-videos/:id    查單一任務（只能查自己的）
 //
 // 流程：驗證輸入 → 扣預估積分 → 建立紀錄（video_generations，type = digital-human）→ 背景執行：
@@ -10,6 +10,7 @@
 //
 // 計價與字數上限在 shared/avatarVideo.ts。所有外部服務都由 deps 注入（測試用假的）。
 import type { Express, Request, Response, NextFunction } from "express";
+import { isStuck, STUCK_SOLO_VIDEO_MS } from "./stuckJobs";
 import {
   AVATAR_COST_PER_SECOND, AVATAR_MAX_CHARS, AVATAR_MAX_SECONDS, AVATAR_MODEL, AVATAR_VIDEO_TYPE,
   avatarCost, avatarHoldCost, billableAvatarSeconds, cleanAvatarText, estimateAvatarSeconds,
@@ -17,10 +18,11 @@ import {
 import { PICKABLE_VOICES, speechRequest } from "@shared/dramaVoices";
 import { failureKind } from "./generationFailure";
 
-export const AVATAR_FAILED = "數字人影片生成失敗，積分已退回，請稍後再試。";
+export const AVATAR_FAILED = "數位人影片生成失敗，積分已退回，請稍後再試。";
 export const AVATAR_COPYRIGHT = "照片可能是名人或有版權的角色，被生成服務擋下，積分已退回。請換成本人照片再試。";
 export const AVATAR_CONTENT = "照片或要說的話沒有通過生成服務的安全審查，積分已退回。請更換照片或修改內容再試。";
-export const AVATAR_TIMEOUT = "數字人影片生成逾時，積分已退回，請稍後再試。";
+export const AVATAR_INTERRUPTED = "數位人影片製作中斷了，積分已退回，請再試一次。";
+export const AVATAR_TIMEOUT = "數位人影片生成逾時，積分已退回，請稍後再試。";
 export const AVATAR_TOO_LONG = "這段話唸出來太長了，積分已退回。請把內容縮短再試。";
 
 /** 給使用者看的失敗原因。供應商的原始錯誤只寫進伺服器紀錄，不存進資料庫、不回給前端。 */
@@ -44,6 +46,7 @@ export type AvatarRow = {
   creditsUsed?: number | null;
   errorMessage?: string | null;
   createdAt?: Date | string | null;
+  updatedAt?: Date | string | null;
 };
 
 export type AvatarUser = { id: string; username?: string | null; credits?: number | null; isAdmin?: boolean | null };
@@ -95,7 +98,7 @@ function publicRow(r: AvatarRow, deps: AvatarDeps) {
   };
 }
 
-/** 背景執行一個數字人任務。不丟錯：失敗時退回積分並把紀錄標成失敗。 */
+/** 背景執行一個數位人任務。不丟錯：失敗時退回積分並把紀錄標成失敗。 */
 export async function processAvatarVideo(id: string, voice: string, deps: AvatarDeps): Promise<void> {
   try {
     const row = await deps.getRow(id);
@@ -128,7 +131,7 @@ export async function processAvatarVideo(id: string, voice: string, deps: Avatar
       creditsUsed: finalCost,
     });
     if (hold > finalCost) {
-      await deps.addCredits(row.userId, hold - finalCost, `數字人影片實際 ${seconds} 秒，退回多扣的 ${hold - finalCost} 積分`)
+      await deps.addCredits(row.userId, hold - finalCost, `數位人影片實際 ${seconds} 秒，退回多扣的 ${hold - finalCost} 積分`)
         .catch(e => console.error(`[Avatar] settlement refund failed for ${id}:`, e instanceof Error ? e.message : e));
     }
   } catch (e) {
@@ -149,7 +152,7 @@ export function registerAvatarVideoRoutes(app: Express, deps: AvatarDeps): void 
       // 先把所有輸入驗完，才扣積分。
       const body = req.body ?? {};
       const text = cleanAvatarText(body.text);
-      if (!text) return res.status(400).json({ error: "請輸入要讓數字人說的話。", code: "text_required" });
+      if (!text) return res.status(400).json({ error: "請輸入要讓數位人說的話。", code: "text_required" });
       if (text.length > AVATAR_MAX_CHARS) return res.status(400).json({ error: `內容太長了，最多 ${AVATAR_MAX_CHARS} 個字。`, code: "text_too_long" });
       const voice = typeof body.voice === "string" ? body.voice : "";
       if (!VOICE_IDS.has(voice)) return res.status(400).json({ error: "請選一個聲音。", code: "voice_invalid" });
@@ -160,29 +163,35 @@ export function registerAvatarVideoRoutes(app: Express, deps: AvatarDeps): void 
       if (body.consent !== true) return res.status(400).json({ error: "請先確認這是你本人的照片，或已經取得照片中人物的同意。", code: "consent_required" });
       const refusal = deps.refuse(text, user, req);
       if (refusal) return res.status(refusal.status).json(refusal.body);
-      if (!deps.configured()) return res.status(503).json({ error: "數字人功能暫時無法使用，請稍後再試。", code: "unavailable" });
-      const running = (await deps.listRows(userId)).some(r => r.type === AVATAR_VIDEO_TYPE && IN_FLIGHT.has(r.status));
-      if (running) return res.status(409).json({ error: "上一支數字人影片還在製作中，請等它完成再做下一支。", code: "in_progress" });
+      if (!deps.configured()) return res.status(503).json({ error: "數位人功能暫時無法使用，請稍後再試。", code: "unavailable" });
+      // 卡太久的不算「還在做」：先收掉並退款，不然這個人就再也不能用這個功能。
+      let running = false;
+      for (const r of await deps.listRows(userId)) {
+        if (r.type !== AVATAR_VIDEO_TYPE || !IN_FLIGHT.has(r.status)) continue;
+        if (isStuck(r, STUCK_SOLO_VIDEO_MS)) await deps.failAndRefund(r.id, AVATAR_INTERRUPTED).catch(console.error);
+        else running = true;
+      }
+      if (running) return res.status(409).json({ error: "上一支數位人影片還在製作中，請等它完成再做下一支。", code: "in_progress" });
 
       const seconds = estimateAvatarSeconds(text);
       const hold = avatarHoldCost(text);
       if ((user.credits ?? 0) < hold) {
         return res.status(402).json({ error: `積分不足，這段話預估需要 ${hold} 積分。`, code: "insufficient_credits", required: hold, current: user.credits ?? 0 });
       }
-      try { await deps.deductCredits(userId, hold, `數字人影片預扣 ${hold} 積分（預估 ${seconds} 秒）`); }
+      try { await deps.deductCredits(userId, hold, `數位人影片預扣 ${hold} 積分（預估 ${seconds} 秒）`); }
       catch { return res.status(402).json({ error: `積分不足，這段話預估需要 ${hold} 積分。`, code: "insufficient_credits", required: hold }); }
 
       let row: AvatarRow;
       try { row = await deps.createRow({ userId, image, text, voice, seconds, credits: hold }); }
       catch (e) {
-        await deps.addCredits(userId, hold, `數字人影片建立失敗退還 ${hold} 積分`).catch(console.error);
+        await deps.addCredits(userId, hold, `數位人影片建立失敗退還 ${hold} 積分`).catch(console.error);
         throw e;
       }
       processAvatarVideo(row.id, voice, deps).catch(console.error);
       res.json({ ...publicRow(row, deps), estimatedSeconds: seconds, heldCredits: hold, costPerSecond: AVATAR_COST_PER_SECOND, model: AVATAR_MODEL });
     } catch (e) {
       console.error("[Avatar] create failed:", e instanceof Error ? e.message : e);
-      res.status(500).json({ error: "數字人影片建立失敗，請稍後再試。" });
+      res.status(500).json({ error: "數位人影片建立失敗，請稍後再試。" });
     }
   });
 
@@ -192,7 +201,7 @@ export function registerAvatarVideoRoutes(app: Express, deps: AvatarDeps): void 
       res.json(rows.map(r => publicRow(r, deps)));
     } catch (e) {
       console.error("[Avatar] list failed:", e instanceof Error ? e.message : e);
-      res.status(500).json({ error: "讀取數字人影片失敗。" });
+      res.status(500).json({ error: "讀取數位人影片失敗。" });
     }
   });
 
@@ -203,7 +212,7 @@ export function registerAvatarVideoRoutes(app: Express, deps: AvatarDeps): void 
       res.json(publicRow(row, deps));
     } catch (e) {
       console.error("[Avatar] get failed:", e instanceof Error ? e.message : e);
-      res.status(500).json({ error: "讀取數字人影片失敗。" });
+      res.status(500).json({ error: "讀取數位人影片失敗。" });
     }
   });
 }

@@ -52,6 +52,7 @@ export interface IStorage {
   getStats(): Promise<{ totalGenerations: number; totalCost: number }>;
   atomicAddCredits(userId: string, amount: number, description: string): Promise<void>;
   atomicDeductCredits(userId: string, amount: number, description: string): Promise<{ newBalance: number }>;
+  adjustCredits(userId: string, delta: number, type: "topup" | "consume", description: string): Promise<number | null>;
   claimCharacterFourViewGeneration(id: string, userId: string): Promise<{ ok: boolean; previousStatus?: string | null }>;
   releaseCharacterFourViewGeneration(id: string, restoreStatus: string | null): Promise<void>;
   claimSceneFrameGeneration(episodeId: string, sceneIdx: number, userId: string): Promise<{ ok: boolean; reason?: "not_found" | "in_flight" | "out_of_range"; previousFirstStatus?: string | null; previousLastStatus?: string | null }>;
@@ -79,6 +80,11 @@ export interface IStorage {
   getUserStoryGenerations(userId: string): Promise<StoryGeneration[]>;
   getAllStoryGenerations(): Promise<StoryGeneration[]>;
   failStoryGenerationAndRefund(id: string, errorMessage: string): Promise<boolean>;
+  /** 卡住的工作（server/stuckJobs.ts）：還在進行中、而且在 before 之前就沒有動靜。 */
+  listStuckImageGenerations(before: Date): Promise<Array<{ id: string }>>;
+  listStuckVideoGenerations(before: Date): Promise<Array<{ id: string; type: string | null; updatedAt: Date | null; createdAt: Date | null }>>;
+  listStuckStoryGenerations(before: Date): Promise<StoryGeneration[]>;
+  saveStuckStoryScenes(id: string, before: Date, scenes: string): Promise<boolean>;
 
   // Drama Studio
   createDramaProject(data: InsertDramaProject & { userId: string }): Promise<DramaProject>;
@@ -261,6 +267,22 @@ export class DatabaseStorage implements IStorage {
       description,
     });
     return { newBalance: updated.credits || 0 };
+  }
+
+  /**
+   * A manual change by an admin, up or down, in one guarded statement. Returns the
+   * new balance, or null when the member is missing or the change would go below zero.
+   */
+  async adjustCredits(userId: string, delta: number, type: "topup" | "consume", description: string): Promise<number | null> {
+    const wallet = await walletAccountFor(userId);
+    if (wallet) return this.walletMove(userId, wallet, delta, description);
+    const [updated] = await db.update(users)
+      .set({ credits: sql`coalesce(${users.credits}, 0) + ${delta}` })
+      .where(and(eq(users.id, userId), sql`coalesce(${users.credits}, 0) + ${delta} >= 0`))
+      .returning();
+    if (!updated) return null;
+    await db.insert(creditTransactions).values({ userId, type, amount: delta, balance: updated.credits || 0, description });
+    return updated.credits || 0;
   }
 
   /**
@@ -531,7 +553,8 @@ export class DatabaseStorage implements IStorage {
   async failImageGenerationAndRefund(id: string, errorMessage: string, processingTime: number): Promise<boolean> {
     const [updated] = await db.update(imageGenerations)
       .set({ status: "failed", errorMessage, processingTime, updatedAt: new Date() })
-      .where(sql`${imageGenerations.id} = ${id} AND ${imageGenerations.status} != 'failed'`)
+      // A finished or already failed row has nothing left to give back.
+      .where(sql`${imageGenerations.id} = ${id} AND ${imageGenerations.status} NOT IN ('failed', 'completed')`)
       .returning();
 
     if (!updated) return false;
@@ -546,15 +569,18 @@ export class DatabaseStorage implements IStorage {
   async failVideoGenerationAndRefund(id: string, errorMessage: string, processingTime: number): Promise<boolean> {
     const [updated] = await db.update(videoGenerations)
       .set({ status: "failed", errorMessage, processingTime, updatedAt: new Date() })
-      .where(sql`${videoGenerations.id} = ${id} AND ${videoGenerations.status} != 'failed'`)
+      .where(sql`${videoGenerations.id} = ${id} AND ${videoGenerations.status} NOT IN ('failed', 'completed')`)
       .returning();
 
     if (!updated) return false;
 
     if (updated.userId) {
       const creditsPerSec = updated.resolution === "720p" ? 8 : 15;
-      const refundAmount = updated.creditsUsed || Math.round((updated.duration || 5) * creditsPerSec);
-      await this.atomicAddCredits(updated.userId, refundAmount, `影片生成失敗退還 ${refundAmount} 積分`);
+      // UGC 完片可能是免費的（只剪接、上字幕）：記多少退多少，不套用「沒記就照秒數算」。
+      const refundAmount = updated.type === "ugc-finish"
+        ? (updated.creditsUsed ?? 0)
+        : updated.creditsUsed || Math.round((updated.duration || 5) * creditsPerSec);
+      if (refundAmount > 0) await this.atomicAddCredits(updated.userId, refundAmount, `影片生成失敗退還 ${refundAmount} 積分`);
     }
     return true;
   }
@@ -648,7 +674,9 @@ export class DatabaseStorage implements IStorage {
     if (updates.processingTime !== undefined) dbUpdates.processingTime = updates.processingTime;
     if (updates.cost !== undefined) dbUpdates.cost = updates.cost;
     if (updates.bunnyVideoUrl !== undefined) dbUpdates.bunnyVideoUrl = updates.bunnyVideoUrl;
-    // 數字人（server/avatarVideo.ts）建立時把 creditsUsed 改成實際預扣的積分，完成後再改成實際秒數與實收積分。
+    // UGC 完片做好後把封面存在這一欄，作品庫用它當縮圖。
+    if (updates.originalImageUrl !== undefined) dbUpdates.originalImageUrl = updates.originalImageUrl;
+    // 數位人（server/avatarVideo.ts）建立時把 creditsUsed 改成實際預扣的積分，完成後再改成實際秒數與實收積分。
     // 這兩欄以前不在這裡，寫入會被默默丟掉，退款就照 createVideoGeneration 算的預設值退（2026-12-23 實測多退了積分）。
     if (updates.creditsUsed !== undefined) dbUpdates.creditsUsed = updates.creditsUsed;
     if (updates.duration !== undefined) dbUpdates.duration = updates.duration;
@@ -913,13 +941,36 @@ export class DatabaseStorage implements IStorage {
   async failStoryGenerationAndRefund(id: string, errorMessage: string): Promise<boolean> {
     const [updated] = await db.update(storyGenerations)
       .set({ status: "failed", errorMessage, updatedAt: new Date() })
-      .where(sql`${storyGenerations.id} = ${id} AND ${storyGenerations.status} != 'failed'`)
+      .where(sql`${storyGenerations.id} = ${id} AND ${storyGenerations.status} NOT IN ('failed', 'completed')`)
       .returning();
     if (!updated) return false;
     if (updated.userId && updated.creditsUsed && updated.creditsUsed > 0) {
       await this.atomicAddCredits(updated.userId, updated.creditsUsed, `故事生成失敗退還 ${updated.creditsUsed} 積分`);
     }
     return true;
+  }
+
+  async listStuckImageGenerations(before: Date): Promise<Array<{ id: string }>> {
+    return db.select({ id: imageGenerations.id }).from(imageGenerations)
+      .where(sql`${imageGenerations.status} IN ('pending', 'processing') AND coalesce(${imageGenerations.updatedAt}, ${imageGenerations.createdAt}) < ${before.toISOString()}::timestamp`);
+  }
+
+  async listStuckVideoGenerations(before: Date): Promise<Array<{ id: string; type: string | null; updatedAt: Date | null; createdAt: Date | null }>> {
+    return db.select({ id: videoGenerations.id, type: videoGenerations.type, updatedAt: videoGenerations.updatedAt, createdAt: videoGenerations.createdAt }).from(videoGenerations)
+      .where(sql`${videoGenerations.status} IN ('pending', 'processing') AND coalesce(${videoGenerations.updatedAt}, ${videoGenerations.createdAt}) < ${before.toISOString()}::timestamp`);
+  }
+
+  async listStuckStoryGenerations(before: Date): Promise<StoryGeneration[]> {
+    return db.select().from(storyGenerations)
+      .where(sql`(${storyGenerations.status} IN ('pending', 'generating') OR ${storyGenerations.scenes} LIKE '%"status":"generating"%') AND coalesce(${storyGenerations.updatedAt}, ${storyGenerations.createdAt}) < ${before.toISOString()}::timestamp`);
+  }
+
+  async saveStuckStoryScenes(id: string, before: Date, scenes: string): Promise<boolean> {
+    const rows = await db.update(storyGenerations)
+      .set({ scenes, updatedAt: new Date() })
+      .where(sql`${storyGenerations.id} = ${id} AND coalesce(${storyGenerations.updatedAt}, ${storyGenerations.createdAt}) < ${before.toISOString()}::timestamp`)
+      .returning({ id: storyGenerations.id });
+    return rows.length > 0;
   }
 
   // ─── Drama Studio ──────────────────────────────────────────────────────────
