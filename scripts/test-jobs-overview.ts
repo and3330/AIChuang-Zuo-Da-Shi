@@ -82,7 +82,7 @@ const storageSrc = read("server/storage.ts");
 assert.ok(index.includes("releaseStalledDramas"), "定時檢查要接上漫劇");
 assert.ok(drama.includes("export async function releaseStalledEpisodes(before: Date)"));
 assert.ok(drama.includes("lt(dramaEpisodes.updatedAt, new Date(Date.now() - limitMs))"), "放開漫劇要用時間當條件，才不會退兩次");
-assert.ok(routes.includes("clipWorthRetry(s.videoError)"), "整集動畫要自動重試失敗的段落");
+assert.ok(routes.includes("clipWorthRetry(sc[i].videoError)"), "整集動畫要自動重試失敗的段落");
 assert.ok(routes.includes("type: UGC_FINISH_TYPE"), "UGC 完片要存成資料庫紀錄");
 assert.ok(routes.includes("failVideoGenerationAndRefund(jobId, UGC_FINISH_FAILED, 0)"), "UGC 完片失敗要走有防重複的退款");
 assert.ok(!routes.includes("UGC 完片後製失敗退還"), "UGC 完片不可以再用沒有防重複的退款");

@@ -83,6 +83,8 @@ export interface CompileScene {
   dialogueAudioUrl?: string;
   /** Generated ambience/effects for a silent clip (Kling); laid in as the clip's own sound. */
   sfxUrl?: string;
+  /** 這一幕和下一幕是同一段影片切出來的：片尾不修剪，接起來才不會跳。 */
+  seamless?: boolean;
 }
 
 export interface CompileEpisodeOpts {
@@ -504,7 +506,7 @@ export async function compileEpisode(
       const probed = await probeDuration(videoPaths[i]);
       const d = probed ?? Math.max(1, opts.scenes[i].duration || 5);
       // AI 影片片尾常有一小段雜訊或定格，去掉最後 0.3 秒（太短的片段不切）
-      durations.push(d > 2 ? d - TAIL_GUARD_SEC : d);
+      durations.push(d > 2 && !opts.scenes[i].seamless ? d - TAIL_GUARD_SEC : d);
     }
     console.log(`[DramaCompiler] audio per scene: ${audioFlags.map(b => b ? "Y" : "n").join("")}`);
     console.log(`[DramaCompiler] durations: ${durations.map(d => d.toFixed(2)).join(",")}`);

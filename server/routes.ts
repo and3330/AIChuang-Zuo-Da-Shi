@@ -39,6 +39,8 @@ import { registerDramaLibraryRoutes, writeDramaMotionPrompt } from "./dramaLibra
 import { registerDramaSimpleRoutes, releaseStalledEpisode } from "./dramaSimple";
 import { clearSceneVideo } from "@shared/dramaSimple";
 import { makeImageLoader, writeDramaScript, dramaDirections, planNextEpisode, scriptToScenes } from "./dramaWriter";
+import { planTakes, seamlessAfter, takePrompt } from "@shared/dramaTake";
+import { splitTake } from "./dramaTake";
 import { DRAMA_VOICE_COST, speechRequest, dramaSceneVoice, needsDramaVoice, isDramaVoice } from "@shared/dramaVoices";
 import { ugcFinishCost, UGC_FINISH_MAX_CLIPS } from "@shared/ugcFinish";
 import { mediaToolsReady, MEDIA_TOOLS_MISSING } from "./mediaTools";
@@ -4319,7 +4321,11 @@ ${Array.from({ length: total }, (_, i) => `第 ${i + 1} 幕：${getNarrativeRole
       const voiceTodo = thenFinish ? unvoicedLines(scenes) : [];
       const voiceCost = voiceTodo.length * DRAMA_VOICE_COST;
       const totalCost = targets.reduce((t, i) => t + costOf[i], 0) + voiceCost;
-      if (req.body?.quoteOnly === true) return res.json({ quote: true, creditCost: totalCost, scenes: targets.length, seconds: targets.reduce((t, i) => t + secondsOf[i], 0) });
+      // 一次生成（oneTake）：相連的幕合成一段、一次拍完再切回各幕；每幕的秒數與積分不變。
+      // 要切片和轉存，所以需要 ffmpeg 與 CDN；草稿（Kling 4.5）不走這條路。沒有就照原本一幕一幕做。
+      const oneTake = req.body?.oneTake === true && resolution !== "draft" && mediaToolsReady() && bunnyStorage.isConfigured();
+      const units: number[][] = oneTake ? planTakes(scenes, targets, i => secondsOf[i]) : targets.map(i => [i]);
+      if (req.body?.quoteOnly === true) return res.json({ quote: true, creditCost: totalCost, scenes: targets.length, takes: units.length, seconds: targets.reduce((t, i) => t + secondsOf[i], 0) });
 
       const user = await storage.getUser(req.session.userId!);
       if (!user || (user.credits ?? 0) < totalCost) {
@@ -4373,8 +4379,15 @@ ${Array.from({ length: total }, (_, i) => `第 ${i + 1} 幕：${getNarrativeRole
         const skipped: number[] = [];
         try {
           let cancelled = false;
-          for (let t = 0; t < targets.length; t++) {
-            const i = targets[t];
+          // 一段可能是一幕，也可能是好幾幕一次拍完
+          const runUnit = (unit: number[]) => unit.length === 1
+            ? animateDramaScene(
+                episodeId, episode.projectId, unit[0],
+                { duration: secondsOf[unit[0]], resolution, useOmniMode, generateAudio },
+                objectStorageService, bunnyStorage
+              )
+            : animateDramaTake(episodeId, episode.projectId, unit, unit.map(i => secondsOf[i]), { resolution, generateAudio }, bunnyStorage);
+          for (const unit of units) {
             if (!cancelled) {
               const fresh = await storage.getDramaEpisode(episodeId);
               if (fresh?.animateAllCancelRequested) {
@@ -4382,47 +4395,41 @@ ${Array.from({ length: total }, (_, i) => `第 ${i + 1} 幕：${getNarrativeRole
               }
             }
             if (cancelled) {
-              skipped.push(i);
+              skipped.push(...unit);
               continue;
             }
             try {
-              await animateDramaScene(
-                episodeId, episode.projectId, i,
-                { duration: secondsOf[i], resolution, useOmniMode, generateAudio },
-                objectStorageService, bunnyStorage
-              );
+              await runUnit(unit);
             } catch (err) {
-              console.error(`[Drama batch animate] scene ${i} failed:`, err);
+              console.error(`[Drama batch animate] scenes ${unit.join(",")} failed:`, err);
             }
           }
 
           // 失敗的段落自動再試一次，客人不用自己回來按。版權、內容審查擋下的再送也一樣，不試。
           // 失敗時那一段的積分已經退了，重試前重新收一次；再失敗一樣會退。
-          for (const i of cancelled ? [] : targets) {
+          for (const unit of cancelled ? [] : units) {
             const again = await storage.getDramaEpisode(episodeId);
             if (!again || again.animateAllCancelRequested) break;
             const sc: any[] = JSON.parse(again.scenes || "[]");
-            const s = sc[i];
-            if (!s || s.videoStatus !== "failed" || s.videoBunnyUrl || s.videoUrl || !clipWorthRetry(s.videoError)) continue;
-            try { await storage.atomicDeductCredits(userId, costOf[i], `漫劇動畫第 ${i + 1} 幕自動重試（${secondsOf[i]}秒 ${resolution}）`); }
+            // 一段是一起成功或一起失敗的：整段都失敗、而且值得再試才重做
+            if (!unit.every(i => sc[i] && sc[i].videoStatus === "failed" && !sc[i].videoBunnyUrl && !sc[i].videoUrl && clipWorthRetry(sc[i].videoError))) continue;
+            const unitCost = unit.reduce((t, i) => t + costOf[i], 0);
+            const unitSeconds = unit.reduce((t, i) => t + secondsOf[i], 0);
+            const label = unit.length === 1 ? `第 ${unit[0] + 1} 幕` : `第 ${unit[0] + 1}–${unit[unit.length - 1] + 1} 幕`;
+            try { await storage.atomicDeductCredits(userId, unitCost, `漫劇動畫${label}自動重試（${unitSeconds}秒 ${resolution}）`); }
             catch { break; } // 積分不夠了：停在這裡，客人補足後再按一次
             try {
-              s.videoStatus = "generating";
-              delete s.videoError;
+              for (const i of unit) { sc[i].videoStatus = "generating"; delete sc[i].videoError; }
               await storage.updateDramaEpisode(episodeId, { scenes: JSON.stringify(sc) });
             } catch (e) {
-              await storage.atomicAddCredits(userId, costOf[i], `漫劇動畫第 ${i + 1} 幕沒有開始重試，退還 ${costOf[i]} 積分`).catch(console.error);
+              await storage.atomicAddCredits(userId, unitCost, `漫劇動畫${label}沒有開始重試，退還 ${unitCost} 積分`).catch(console.error);
               break;
             }
-            console.log(`[Drama batch animate] episode ${episodeId} retrying scene ${i + 1}`);
+            console.log(`[Drama batch animate] episode ${episodeId} retrying ${label}`);
             try {
-              await animateDramaScene(
-                episodeId, episode.projectId, i,
-                { duration: secondsOf[i], resolution, useOmniMode, generateAudio },
-                objectStorageService, bunnyStorage
-              );
+              await runUnit(unit);
             } catch (err) {
-              console.error(`[Drama batch animate] scene ${i} retry failed:`, err);
+              console.error(`[Drama batch animate] scenes ${unit.join(",")} retry failed:`, err);
             }
           }
 
@@ -4479,7 +4486,7 @@ ${Array.from({ length: total }, (_, i) => `第 ${i + 1} 幕：${getNarrativeRole
         }
       })().catch(console.error);
 
-      res.json({ ok: true, sceneCount: targets.length, creditCost: totalCost });
+      res.json({ ok: true, sceneCount: targets.length, takes: units.length, creditCost: totalCost });
     } catch (e: any) {
       res.status(500).json({ error: e.message });
     }
@@ -4529,6 +4536,8 @@ ${Array.from({ length: total }, (_, i) => `第 ${i + 1} 幕：${getNarrativeRole
           videoUrl: (s.videoBunnyUrl || s.videoUrl).split("?")[0],
           duration: s.videoDuration || 5,
           dialogue: s.dialogue || "",
+          // 和下一幕是同一段切出來的：中間直接接，不修剪片尾
+          ...(seamlessAfter(scenes, i) ? { seamless: true } : {}),
           // 配過音、而且台詞沒改過才疊上去
           ...(s.dialogueAudioUrl && s.dialogueAudioText === s.dialogue ? { dialogueAudioUrl: s.dialogueAudioUrl } : {}),
           // 補過音效、而且影片沒換過才用
@@ -4540,7 +4549,8 @@ ${Array.from({ length: total }, (_, i) => `第 ${i + 1} 幕：${getNarrativeRole
           userFolder,
           scenes: compileScenes,
           bunny: bunnyStorage,
-          crossfadeMs,
+          // 有一次生成的段落時整集用直接切換：段落裡本來就是連續畫面，疊化反而會糊
+          crossfadeMs: compileScenes.some(c => (c as any).seamless) ? 0 : crossfadeMs,
           // 這一集買過配樂就每次接片都混進去
           ...(typeof scenes[0]?.bgmUrl === "string" && scenes[0].bgmUrl ? { musicUrl: scenes[0].bgmUrl } : {}),
           outputName: `drama_${episode.projectId}_ep${episode.episodeNumber}_${Date.now()}`,
@@ -5430,6 +5440,7 @@ ${Array.from({ length: total }, (_, i) => `第 ${i + 1} 幕：${getNarrativeRole
       scenes[sceneIdx].videoResolution = opts.resolution;
       if (isDraft) scenes[sceneIdx].videoDraftId = result.predictionId; else delete scenes[sceneIdx].videoDraftId;
       delete scenes[sceneIdx].videoError;
+      delete scenes[sceneIdx].videoTake; // 單獨重做的幕不再屬於原本那一段
       await storage.updateDramaEpisode(episodeId, { scenes: JSON.stringify(scenes) });
       console.log(`✅ Drama scene ${sceneIdx + 1} animated`);
     } catch (err: any) {
@@ -5455,6 +5466,81 @@ ${Array.from({ length: total }, (_, i) => `第 ${i + 1} 幕：${getNarrativeRole
         }
       } catch (refundErr) {
         console.error("Failed to refund drama scene credits:", refundErr);
+      }
+    }
+  }
+
+  /**
+   * 一次生成：相連的幾幕（unit）用一支影片拍完，再照各幕的秒數切回每一幕、各自轉存到 CDN。
+   * 第一幕的分鏡圖是影片的第一格。整段一起成功或一起失敗；失敗時每一幕的積分都退回。
+   */
+  async function animateDramaTake(
+    episodeId: string,
+    projectId: string,
+    unit: number[],
+    seconds: number[],
+    opts: { resolution: string; generateAudio?: boolean },
+    bunny: BunnyStorageService
+  ) {
+    const label = `${unit[0] + 1}–${unit[unit.length - 1] + 1}`;
+    try {
+      const episode = await storage.getDramaEpisode(episodeId);
+      if (!episode) return;
+      const user = await storage.getUser(episode.userId);
+      const userFolder = user?.username || episode.userId;
+      const scenes: any[] = JSON.parse(episode.scenes);
+      const first = scenes[unit[0]];
+      const image = first?.bunnyUrl?.split("?")[0] || first?.imageUrl;
+      if (!image) throw new Error("此幕尚未生成圖片，無法製作動畫");
+
+      const result = await atlasGenerateVideo({
+        prompt: takePrompt(unit.map(i => scenes[i]), seconds),
+        image,
+        resolution: opts.resolution,
+        duration: seconds.reduce((t, s) => t + s, 0),
+        audio: opts.generateAudio ?? true,
+      });
+      const stamp = Date.now();
+      const base = `drama_${projectId}_ep${episode.episodeNumber}`;
+      const whole = await bunny.uploadVideoFromUrl(result.videoUrl, userFolder, `${base}_take${unit[0]}_${stamp}`);
+      const parts = await splitTake(whole, seconds);
+      const urls: string[] = [];
+      for (let k = 0; k < parts.length; k++) {
+        urls.push(await bunny.uploadBuffer(parts[k], `users/${userFolder}/videos/${base}_scene${unit[k]}_${stamp}.mp4`));
+      }
+
+      // 生成要幾分鐘，期間可能有別的改動：寫回最新的內容
+      const latest = (await storage.getDramaEpisode(episodeId)) ?? episode;
+      const sc: any[] = JSON.parse(latest.scenes);
+      unit.forEach((i, k) => {
+        if (!sc[i]) return;
+        sc[i].videoUrl = urls[k];
+        sc[i].videoBunnyUrl = urls[k];
+        sc[i].videoStatus = "completed";
+        sc[i].videoDuration = seconds[k];
+        sc[i].videoResolution = opts.resolution;
+        sc[i].videoTake = `${stamp}_${unit[0]}`;
+        delete sc[i].videoDraftId;
+        delete sc[i].videoError;
+      });
+      await storage.updateDramaEpisode(episodeId, { scenes: JSON.stringify(sc) });
+      console.log(`✅ Drama scenes ${label} animated in one take`);
+    } catch (err: any) {
+      const friendlyMessage = translateApiError(err.message || "未知錯誤");
+      console.error(`❌ Drama take ${label} failed:`, err.message);
+      try {
+        const ep = await storage.getDramaEpisode(episodeId);
+        if (ep) {
+          const sc: any[] = JSON.parse(ep.scenes);
+          for (const i of unit) if (sc[i]) { sc[i].videoStatus = "failed"; sc[i].videoError = friendlyMessage; }
+          await storage.updateDramaEpisode(episodeId, { scenes: JSON.stringify(sc) });
+          for (let k = 0; k < unit.length; k++) {
+            const creditCost = dramaVideoCost(seconds[k], opts.resolution);
+            await storage.atomicAddCredits(ep.userId, creditCost, `漫劇動畫第 ${unit[k] + 1} 幕失敗退款（${friendlyMessage}）`);
+          }
+        }
+      } catch (refundErr) {
+        console.error("Failed to refund drama take credits:", refundErr);
       }
     }
   }

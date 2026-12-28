@@ -43,7 +43,7 @@ export function dramaCast(scenes: DramaScene[]): CastMember[] {
   return Array.from(seen.values()).sort((a, b) => Number(a.id.slice(1)) - Number(b.id.slice(1)));
 }
 
-const VIDEO_FIELDS = ["videoUrl", "videoBunnyUrl", "videoError", "videoDuration", "videoResolution", "videoDraftId", "sfxUrl", "sfxFor"] as const;
+const VIDEO_FIELDS = ["videoUrl", "videoBunnyUrl", "videoError", "videoDuration", "videoResolution", "videoDraftId", "videoTake", "sfxUrl", "sfxFor"] as const;
 
 /** 畫面要換了：舊的動態提示詞和影片都對不上，一起清掉。 */
 export function clearSceneVideo(scene: DramaScene): DramaScene {

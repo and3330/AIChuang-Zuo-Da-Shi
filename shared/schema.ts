@@ -418,6 +418,8 @@ export type DramaScene = {
   /** "draft" = Kling 4.5 long-take 480p draft (no audio); `videoDraftId` finishes it to 1080p. */
   videoResolution?: "720p" | "1080p" | "draft";
   videoDraftId?: string;
+  /** 一次生成：同一段影片切出來的幕有相同的值（接片時中間直接接）。單獨重做的幕沒有。 */
+  videoTake?: string;
   /** Voiced dialogue (TTS). `dialogueAudioText`/`dialogueAudioVoice` record what was voiced, so an
    *  edited line or a changed voice is voiced again. Mixed over the clip when the episode is compiled. */
   dialogueAudioUrl?: string;

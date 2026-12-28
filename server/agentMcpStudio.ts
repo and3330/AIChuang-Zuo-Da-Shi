@@ -276,6 +276,7 @@ const animateInput = z.object({
   episode_id: id,
   quality: z.enum(["720p", "1080p", "draft"]).optional().default("720p"),
   seconds: z.number().int().min(2).max(45).optional(),
+  one_take: z.boolean().optional().default(true),
   max_credits: maxCredits,
 }).strict();
 const finishDraftInput = z.object({ episode_id: id, scene_index: z.number().int().min(0).max(30), max_credits: maxCredits }).strict();
@@ -531,10 +532,10 @@ export const STUDIO_TOOLS = [
   },
   {
     name: "drama_animate",
-    description: `把分鏡圖做成動畫（已有影片的幕會跳過）。quality：720p（每秒 ${DRAMA_VIDEO_COST["720p"]} 積分）、1080p（每秒 ${DRAMA_VIDEO_COST["1080p"]}）、draft＝Kling 4.5 長鏡頭草稿 480p（每秒 ${KLING45.draftPerSecond}，最長 45 秒，滿意再用 drama_finish_draft 轉 1080p）。秒數預設依每幕腳本。`,
+    description: `把分鏡圖做成動畫（已有影片的幕會跳過）。quality：720p（每秒 ${DRAMA_VIDEO_COST["720p"]} 積分）、1080p（每秒 ${DRAMA_VIDEO_COST["1080p"]}）、draft＝Kling 4.5 長鏡頭草稿 480p（每秒 ${KLING45.draftPerSecond}，最長 45 秒，滿意再用 drama_finish_draft 轉 1080p）。秒數預設依每幕腳本。one_take（預設 true，draft 不適用）：相連的幕合成一段一次拍完（一段最長 30 秒，整集 30 秒內就是一支），人物和畫面比較連貫，拍好自動切回每一幕，積分不變；設 false 就一幕一幕各自生成。`,
     inputSchema: obj({
       episode_id: str("集數 id。"), quality: str("畫質。", { enum: ["720p", "1080p", "draft"] }),
-      seconds: int("每幕秒數（不給就用腳本規劃的）。", 2, 45), max_credits: MAXC,
+      seconds: int("每幕秒數（不給就用腳本規劃的）。", 2, 45), one_take: bool("相連的幕一次拍完（預設 true）。"), max_credits: MAXC,
     }, ["episode_id"]),
   },
   {
@@ -1036,8 +1037,8 @@ export async function callStudioTool(deps: StudioDeps, ctx: Ctx, name: string, a
     }
     case "drama_animate": {
       const v = parse(animateInput);
-      const r = await quoted(`/api/drama/episodes/${v.episode_id}/animate-all`, { resolution: v.quality, ...(v.seconds ? { duration: v.seconds } : {}), onlyMissing: true }, v.max_credits);
-      return { credits: r.credits, next: "每幕約 2–8 分鐘，用 check_progress kind=drama_episode 查 videoStatus。" };
+      const r = await quoted(`/api/drama/episodes/${v.episode_id}/animate-all`, { resolution: v.quality, ...(v.seconds ? { duration: v.seconds } : {}), onlyMissing: true, oneTake: v.one_take }, v.max_credits);
+      return { credits: r.credits, takes: (r as any).takes ?? null, next: "每一段約 2–8 分鐘，用 check_progress kind=drama_episode 查 videoStatus。" };
     }
     case "drama_voice_lines": {
       const v = parse(paidEpisode);

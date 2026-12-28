@@ -82,8 +82,9 @@ export const MCP_PATH = "/api/mcp";
  * 工具清單或參數有變動就調高版本，並在 MCP_CHANGELOG 最前面加一行（initialize 的 instructions 會帶最近幾筆，
  * 串接端可以用 serverInfo.version 判斷要不要重新檢查白名單）。
  */
-export const MCP_SERVER_INFO = { name: "aichuang-creative-studio", version: "1.3.0" };
+export const MCP_SERVER_INFO = { name: "aichuang-creative-studio", version: "1.4.0" };
 export const MCP_CHANGELOG = [
+  "1.4.0（2026-12-28）：drama_animate 新增 one_take（預設 true）：相連的幕合成一段一次拍完（一段最長 30 秒），拍好自動切回每一幕，積分不變；回傳多了 takes（分成幾段）。",
   "1.3.0（2026-12-28）：新增 search_prompt_library（提示詞模組庫：運鏡、景別、表情、動作、出場、真實感、光線、畫風、版型、圖片類型，可直接接在提示詞後面，另有十一個現成流程，用 flow_id 取步驟與範本；帳號要由管理員開通或是 AI 大學會員，沒開通回 prompt_library_not_enabled）；新增 design_character（用文字做角色定妝圖，動漫、3D、動物、吉祥物都可以）與 create_character（把圖片存成角色）；check_progress 新增 kind=image；模組庫共 525 條繁體詞句（含圖片範例 100 條、影片範例 108 條），另有 20 份本站的繁體完整範本（site- 開頭）與 34 份照授權收錄的第三方原文（27 個分類完整範本、7 份參考手冊），用 doc_id 讀全文；新增 admin_grant_prompt_library（只有網站管理員的連線能用，替帳號開通模組庫或標記 AI 大學會員）。",
   "1.2.0（2026-12-28）：積分不再有單次上限，max_credits 改成選填（不給就不設上限）；check_progress、get_job、relay_get_result 新增 wait_seconds（伺服器等到做完或時間到才回，最多 25 秒），還在跑時回 poll_after_seconds；新增 ugc_make_videos（一段一鏡一次送多段）；ugc_write_script 的 shots 新增 dialogue_suggestion，另回 single_shot_clips 與 dialogue_note；人物參考表改成淺灰棚拍平光、角度對齊，並新增 anchors（全程不變的特徵，參考表與每段影片都可帶）；新增 relay_usage（開發者 STUDIO 用量與最近任務）；relay 還沒開通時錯誤帶 next 說明去哪裡開通。",
   "1.1.0（2026-12-27）：ugc_write_script 修正語言並新增 language；quote 新增 ugc_keyframes、ugc_video、ugc_finish；ugc_finish 回傳 credits_held／credits_min，check_progress 回傳 progress 與實際 credits；新增 ugc_make_reference_sheet（人物參考表）；ugc_make_video 新增 reference_sheet_url 與 dialogue、自動補禁止詞，WAN／Seedance 給多張關鍵幀改回錯誤；ugc_finish 一次最多 8 支、新增 clips_have_dialogue（旁白與台詞二選一）；create_photoset 沒選服裝時回 note；錯誤一律帶 retryable；list_characters 新增 created_at／updated_at；search_library 比對標籤的部分字。",
