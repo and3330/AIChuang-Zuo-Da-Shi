@@ -10,6 +10,7 @@ import { useEmbed } from "@/components/EmbedBar";
 import { NavigationHeader } from "./account";
 import { CHARACTER_PACK_MAX_IMAGES, type CharacterLibraryItem, type FourViewUrls } from "@shared/schema";
 import { CharacterWizard } from "@/components/CharacterWizard";
+import { CharacterFromText } from "@/components/CharacterFromText";
 import { FrontConfirmDialog } from "@/components/FrontConfirm";
 import { awaitingFrontConfirm, frontAccepted } from "@shared/fourViews";
 
@@ -355,6 +356,7 @@ function CharacterFormModal({ character, onClose }: { character?: CharacterLibra
 export default function CharacterLibraryPage() {
   const [showCreate, setShowCreate] = useState(false);
   const [showWizard, setShowWizard] = useState(false);
+  const [showFromText, setShowFromText] = useState(false);
   // Lightweight client-side search across name + description + styleHint.
   // We avoid a tags column for now to skip a schema migration; users can
   // type their own keywords into description and they'll be matched here.
@@ -387,7 +389,12 @@ export default function CharacterLibraryPage() {
             <h1 className="hidden md:block text-2xl font-bold text-[#0f172a]">{tr("角色庫")}</h1>
             <p className="text-sm text-[#64748b] md:mt-1">{tr("上傳照片建立固定角色並生成四視圖，建好就在這裡，寫真與漫劇都能重複使用。第一個角色免費，之後每個 {0} 積分。", { 0: FOUR_VIEW_COST })}</p>
           </div>
-          <div className="flex gap-2 w-full sm:w-auto">
+          <div className="flex flex-wrap gap-2 w-full sm:w-auto">
+            <button onClick={() => setShowFromText(true)}
+              className="flex-1 sm:flex-none min-h-11 px-4 rounded-xl border border-indigo-600 bg-white text-indigo-700 text-sm font-semibold whitespace-nowrap"
+              data-testid="button-character-from-text">
+              <i className="fas fa-wand-magic-sparkles mr-2 text-xs" />{tr("用文字生成角色")}
+            </button>
             <button onClick={() => setShowWizard(true)}
               className="flex-1 sm:flex-none min-h-11 px-4 rounded-xl bg-indigo-600 text-white text-sm font-semibold whitespace-nowrap"
               data-testid="button-open-wizard">
@@ -449,6 +456,7 @@ export default function CharacterLibraryPage() {
 
         {showCreate && <CharacterFormModal onClose={() => setShowCreate(false)} />}
         {showWizard && <CharacterWizard onClose={() => setShowWizard(false)} />}
+        {showFromText && <CharacterFromText onClose={() => setShowFromText(false)} />}
       </div>
     </div>
   );

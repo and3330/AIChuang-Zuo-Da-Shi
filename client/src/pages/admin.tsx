@@ -89,6 +89,8 @@ interface UserDetail {
     isAdmin: boolean;
     isMember: boolean;
     isGold: boolean;
+    promptLibrary: boolean;
+    isAiUniversity: boolean;
     birthDate: string | null;
     adultConfirmed: boolean;
     createdAt: string;
@@ -209,6 +211,17 @@ export default function AdminPage() {
       await apiRequest("PATCH", `/api/admin/users/${selectedUserId}/membership`, { tier });
       toast({ title: tr("成功"), description: tr("會員階級已改為{0}", { 0: tier === "gold" ? "黃金會員" : tier === "member" ? "正式會員" : "未開通" }) });
       queryClient.invalidateQueries({ queryKey: ["/api/admin/users"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/admin/users", selectedUserId] });
+    } catch (err: any) {
+      toast({ title: tr("錯誤"), description: err?.message || tr("操作失敗"), variant: "destructive" });
+    }
+  };
+
+  const handleSetAccess = async (patch: { promptLibrary?: boolean; isAiUniversity?: boolean }) => {
+    if (!selectedUserId) return;
+    try {
+      await apiRequest("PATCH", `/api/admin/users/${selectedUserId}/access`, patch);
+      toast({ title: tr("成功"), description: tr("權限已更新") });
       queryClient.invalidateQueries({ queryKey: ["/api/admin/users", selectedUserId] });
     } catch (err: any) {
       toast({ title: tr("錯誤"), description: err?.message || tr("操作失敗"), variant: "destructive" });
@@ -1117,6 +1130,24 @@ export default function AdminPage() {
                         {tr("生日：{0}・年滿 18 歲並同意條款：{1}。", { 0: userDetail.user.birthDate ?? tr("未設定"), 1: userDetail.user.adultConfirmed ? tr("已確認") : tr("尚未確認") })}
                         {tr("黃金會員要本人在帳戶設定打開「內容審查限制」的開關（Email 認證、真實姓名、同意條款）後，黃金專區才會開啟；手動設定不會收費，也不會增減積分。")}
                       </p>
+                    </div>
+                    <div className="border-t pt-4 mb-4" data-testid="admin-access">
+                      <h4 className="text-sm font-medium mb-3">
+                        <i className="fas fa-book-open mr-1 text-indigo-500"></i>{tr("提示詞模組庫")}
+                      </h4>
+                      <div className="flex flex-wrap gap-2">
+                        <button onClick={() => handleSetAccess({ promptLibrary: !userDetail.user.promptLibrary })} aria-pressed={userDetail.user.promptLibrary}
+                          className={`px-4 py-2 rounded-lg border text-sm ${userDetail.user.promptLibrary ? "border-indigo-500 bg-indigo-50 text-indigo-900 font-semibold" : "border-gray-200 text-gray-600 hover:border-indigo-300"}`}
+                          data-testid="admin-access-prompt-library">
+                          {userDetail.user.promptLibrary ? tr("模組庫：已開通（按一下關閉）") : tr("模組庫：未開通（按一下開通）")}
+                        </button>
+                        <button onClick={() => handleSetAccess({ isAiUniversity: !userDetail.user.isAiUniversity })} aria-pressed={userDetail.user.isAiUniversity}
+                          className={`px-4 py-2 rounded-lg border text-sm ${userDetail.user.isAiUniversity ? "border-indigo-500 bg-indigo-50 text-indigo-900 font-semibold" : "border-gray-200 text-gray-600 hover:border-indigo-300"}`}
+                          data-testid="admin-access-ai-university">
+                          {userDetail.user.isAiUniversity ? tr("AI 大學會員：是（按一下取消）") : tr("AI 大學會員：否（按一下標記）")}
+                        </button>
+                      </div>
+                      <p className="text-xs text-gray-500 mt-2">{tr("開通模組庫或標記為 AI 大學會員後，這個帳號在做圖、做影片、漫劇的輸入框旁會出現「加詞句」，用 MCP 連線時也能查詞庫。")}</p>
                     </div>
                     <div className="border-t pt-4">
                       <h4 className="text-sm font-medium mb-3">

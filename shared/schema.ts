@@ -20,6 +20,10 @@ export const users = pgTable("users", {
   memberSince: timestamp("member_since"),
   /** Second tier (see GOLD_MEMBERSHIP in shared/pricing.ts): opens the gold zone. */
   isGold: boolean("is_gold").default(false),
+  /** 提示詞模組庫：管理員在後台開通才有（見 canUsePromptLibrary）。 */
+  promptLibrary: boolean("prompt_library").default(false),
+  /** 管理員標記的 AI 大學會員；有這個標記就能用模組庫。 */
+  isAiUniversity: boolean("is_ai_university").default(false),
   goldSince: timestamp("gold_since"),
   /** When the one-time 小試身手 pack (TRIAL in shared/pricing.ts) was bought. */
   trialUsedAt: timestamp("trial_used_at"),
