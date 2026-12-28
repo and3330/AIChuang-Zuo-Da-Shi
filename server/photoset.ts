@@ -53,6 +53,7 @@ import { PHOTO_LOOKS, poseById, type Pose } from "@shared/photosetOptions";
 import { LANGUAGE_NAME, languageNote, type RequestLang } from "./lang";
 import { VIDEO_MODELS, type VideoModelKey } from "@shared/pricing";
 import { DE_AI_NOTE } from "./deAi";
+import { retimeMotion, spokenChars, SPOKEN_CHARS_PER_SECOND } from "@shared/ugcSpeak";
 
 const PLANNER_MODEL = ATLAS_SEED_MODEL;
 
@@ -504,6 +505,7 @@ ${goal === "lead_gen" ? `1. 鉤子（前 3 秒內）：點名目標受眾的一�
 - 每個鏡頭只做一個清楚、物理上合理的動作；動作要小而真實（拿起、轉動、打開、塗抹、喝一口、對鏡頭微笑、點頭）。
 - 鏡頭時長參考：簡單動作 2–3 秒、展示或使用 3–5 秒、反應或表情 1.5–2.5 秒、細節特寫 1.5–2 秒、收尾定格 2–3 秒。每個鏡頭至少 ${UGC_MIN_SHOT_SECONDS} 秒，以 0.5 秒為單位，全部鏡頭加起來剛好 ${total} 秒。
 ${speak ? `- 人物對著鏡頭開口說話，影片模型會把聲音和嘴型一起生成：每個鏡頭的 narration 就是人物在這個鏡頭說的那一句台詞。人物說話的鏡頭用近景或中景，臉和嘴要清楚看得到；商品或手部特寫的鏡頭，人物邊做邊繼續說。
+- 人物說台詞的時候嘴不能被擋住：不喝、不吃、不把商品或手舉到嘴前。要喝一口或吃一口，只能放在這個鏡頭台詞說完之後的最後不到 1 秒，不然改成聞一下、看一眼、舉起來給鏡頭看。最後一個鏡頭（行動呼籲）人物拿著商品看向鏡頭把話說完，不喝不吃。
 - 整支片像同一個人一口氣拍完：同一個地點、同一套服裝、同一個光線，鏡頭之間優先用運鏡銜接（推近商品、拉回人物、跟著手移動），少用硬切。
 - ` : voice ? "- 人物不開口說話（不對嘴）；說明用 narration（畫外旁白）帶，後製配音疊上去。" : "- 不要自編台詞或旁白；人物不開口說話。"}${speak ? "除了台詞，" : ""}聲音只用非語言的現場音（例如 soft room tone, cap click, fabric rustle, pouring sound）${spec.audio ? "" : `；${spec.label} 不輸出聲音，sound 欄仍寫建議的後製音效`}。
 - 畫面裡不出現文字；字幕另外由 subtitle 欄位提供，後製再疊上去。
@@ -519,7 +521,7 @@ ${speak ? `- 人物對著鏡頭開口說話，影片模型會把聲音和嘴型�
 - seconds：這個鏡頭的秒數。
 - prompt：${perShotFrames ? "這個鏡頭的關鍵幀圖" : "這個鏡頭開始那一格的畫面（只有每個 Clip 的第一個鏡頭會真的生成成首幀圖）"}提示詞，規則如下。
 - subtitle：字幕，規則如下。${speak ? `
-- narration：人物在這個鏡頭開口說的台詞，繁體中文第一人稱口語，像對朋友講話，短句、不用書面語；每秒最多 4 個字（這個鏡頭 seconds 秒 × 4），講得完才寫。每個鏡頭都要有，連起來是一段通順的話。subtitle 寫這句台詞的精簡版（同一個意思）。` : voice ? `
+- narration：人物在這個鏡頭開口說的台詞，繁體中文第一人稱口語，像對朋友講話、不用書面語。語速是每秒 3–4 個字：這個鏡頭的台詞字數（不算標點）要落在 seconds × 3 到 seconds × 4 之間，太短人物會張著嘴沒話講，太長講不完；整支片的台詞合計約 ${Math.round(total * 3.5)} 個字，不少於 ${Math.round(total * 3)} 個字。台詞短的鏡頭就把 seconds 縮短，把時間讓給台詞長的鏡頭。每個鏡頭都要有，連起來是一段通順的話。subtitle 寫這句台詞的精簡版（同一個意思）。` : voice ? `
 - narration：這個鏡頭的畫外旁白，繁體中文第一人稱口語，像朋友在分享；每秒最多 4 個字（這個鏡頭 seconds 秒 × 4），講得完才寫。subtitle 寫 narration 的精簡版（同一個意思）。` : ""}
 
 【prompt（關鍵幀圖）的規則】
@@ -541,7 +543,7 @@ ${SHOT_RULES}
 【clips：影片提示詞】共 ${clipCount} 個 Clip。每個 Clip 給 shots（屬於這個 Clip 的鏡頭編號，從 1 開始、依序、連續，所有 Clip 合起來剛好涵蓋全部鏡頭${clipCount === 1 ? "，所以就是全部鏡頭" : `，每個 Clip 的秒數加總不超過 ${spec.maxSeconds} 秒`}）與 motion。motion 的寫法：
 - 英文、電報式（省略冠詞與繫動詞），一整段，${Math.min(2500, 400 + req.count * 260)} 個字元以內。
 - 開頭先寫兩行鎖定，之後每個鏡頭都沿用、不改字：Style lock: vertical 9:16 handheld smartphone UGC footage, natural light, realistic skin and fabric, no filters. Subject lock: （人物的髮型、服裝、體型，一句英文）; （商品的品類、形狀、顏色、材質、包裝，一句英文）.
-- 接著依序寫每個鏡頭：Shot N (起–迄秒，以 Clip 起點從 0 計算, framing, camera)${perShotFrames ? ", opens on @image_N" : ""}: 主體動作 + 鏡頭運動 + 光線或氛圍的細微變化。${speak ? "第二個鏡頭起，優先用連續運鏡銜接（camera pushes in to、pulls back to、pans to、follows the hand to），真的要換景別才寫 cut to。" : "第二個鏡頭起，開頭寫 hard cut to 或 match cut to。"}每個鏡頭的動作開頭先用半句話回引人物或商品（例如 same woman, same bottle）。
+- 接著依序寫每個鏡頭：Shot N (起–迄秒，以 Clip 起點從 0 計算, framing, camera)${perShotFrames ? ", opens on @image_N" : ""}: 主體動作 + 鏡頭運動 + 光線或氛圍的細微變化。${speak ? "第二個鏡頭起，優先用連續運鏡銜接（camera pushes in to、pulls back to、pans to、follows the hand to），真的要換景別才寫 cut to。" : "第二個鏡頭起，開頭寫 hard cut to 或 match cut to。"}每個鏡頭的動作開頭先用半句話回引人物或商品（例如 same woman, same bottle）。Shot 的起迄秒要和 shots 裡每個鏡頭的 seconds 依序累加完全一致，最後一個鏡頭結束在這個 Clip 的總秒數。
 - 只寫非語言聲音（Sound: …）${spec.audio ? "" : "，可以省略"}；${speak ? "台詞的字不要寫進 motion（系統會把每個鏡頭的 narration 自動接在後面），但人物說話的鏡頭要寫出她正在對鏡頭說話（talks to camera, lips moving naturally, small hand gestures）；不寫旁白、配樂。" : "不寫台詞、旁白、配樂。"}
 - 結尾固定加上：The product keeps its exact shape, color and label in every shot. No text overlay, no subtitles${speak ? "" : ", no speech"}.${userExtras(req)}
 
@@ -574,12 +576,18 @@ export function ugcSeconds(req: Pick<PlanRequest, "totalSeconds">): number {
  * planner's clip grouping, and mark which shots get a picture. Throws PhotosetPlanError when the
  * plan cannot be turned into video generations.
  */
-export function finishUgcPlan(plan: PhotosetPlan, rawClips: unknown, req: Pick<PlanRequest, "totalSeconds" | "videoModel">): PhotosetPlan {
+export function finishUgcPlan(plan: PhotosetPlan, rawClips: unknown, req: Pick<PlanRequest, "totalSeconds" | "videoModel" | "speak">): PhotosetPlan {
   const spec = VIDEO_MODELS[ugcModel(req)];
   const total = ugcSeconds(req);
   const n = plan.shots.length;
   // Lengths: scale to the film, 0.5 s steps, at least the minimum, then put the rounding on the longest shot.
-  const asked = plan.shots.map(s => (s.seconds && s.seconds > 0 ? s.seconds : total / n));
+  // When the person speaks on camera and every shot has a line, time follows the lines: a short line
+  // in a long shot leaves the person mouthing nothing.
+  const chars = plan.shots.map(s => spokenChars(s.narration));
+  const byLine = ugcSpeaks(req) && chars.every(c => c > 0);
+  const asked = plan.shots.map((s, i) => byLine
+    ? Math.max(UGC_MIN_SHOT_SECONDS, chars[i] / SPOKEN_CHARS_PER_SECOND)
+    : s.seconds && s.seconds > 0 ? s.seconds : total / n);
   const scale = total / asked.reduce((a, b) => a + b, 0);
   const secs = asked.map(s => Math.max(UGC_MIN_SHOT_SECONDS, Math.round(s * scale * 2) / 2));
   let diff = total - secs.reduce((a, b) => a + b, 0);
@@ -615,7 +623,8 @@ export function finishUgcPlan(plan: PhotosetPlan, rawClips: unknown, req: Pick<P
   const clips: PhotosetClip[] = groups.map(g => {
     const seconds = Math.round(g.shots.reduce((t, i) => t + secs[i], 0));
     if (seconds > spec.maxSeconds) throw new PhotosetPlanError(502, "AI 分段超過影片模型的長度上限，請再試一次。");
-    return { shots: g.shots, motion: g.motion, seconds: Math.max(spec.minSeconds, seconds) };
+    // The planner's shot times rarely survive the scaling above: write the real ones into the prompt.
+    return { shots: g.shots, motion: retimeMotion(g.motion, g.shots.map(i => secs[i])), seconds: Math.max(spec.minSeconds, seconds) };
   });
   const firsts = new Set(clips.map(c => c.shots[0]));
   return {
