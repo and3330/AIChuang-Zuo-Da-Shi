@@ -7,12 +7,12 @@ import { useUser } from "@/hooks/use-user";
 import { useStoredString } from "@/lib/stored";
 import { NavigationHeader } from "@/components/AppNav";
 import {
-  FINISH_BASE_COST, FINISH_BROLL_CHOICES, FINISH_BROLL_COST, FINISH_STYLES, FINISH_TEXT_MAX, FINISH_TITLE_MAX, finishCost, type FinishStyle,
+  FINISH_BASE_COST, FINISH_BROLL_CHOICES, FINISH_BROLL_COST, FINISH_NAME_MAX, FINISH_ROLE_MAX, FINISH_STYLES, FINISH_TEXT_MAX, FINISH_TITLE_MAX, finishCost, type FinishStyle,
 } from "@shared/finishedVideo";
 
 // 成片：把一支做好的影片（多半是數位人）變成可以直接傳給別人的直式影片。
 //   1 選影片（從數位人頁帶 ?source=<id> 進來時已選好）
-//   2 選風格、填標題、確認字幕、選要穿插幾張 AI 配圖
+//   2 選範本（一張大卡片整套配好）、填標題與人名條、確認字幕、選要穿插幾張 AI 配圖
 //   3 按下去，每 4 秒問一次進度（GET /api/finished-videos/:id），做好就在頁面上播放
 // 使用者多是小朋友與長輩：一步一個大區塊、字大、按鈕大。
 
@@ -47,6 +47,8 @@ export default function FinishPage() {
   const [sourceId, setSourceId] = useState(preset);
   const [style, setStyle] = useState<FinishStyle>("variety");
   const [title, setTitle] = useState("");
+  const [name, setName] = useState("");
+  const [role, setRole] = useState("");
   const [text, setText] = useState("");
   const [touched, setTouched] = useState(false);
   const [subtitles, setSubtitles] = useState(true);
@@ -97,7 +99,7 @@ export default function FinishPage() {
     if (missing || submitting || working || !source) return;
     setError(null); setSubmitting(true);
     try {
-      const res = await apiRequest("POST", "/api/finished-videos", { sourceId: source.generationId, style, title: title.trim(), text: text.trim(), subtitles, broll });
+      const res = await apiRequest("POST", "/api/finished-videos", { sourceId: source.generationId, style, title: title.trim(), name: name.trim(), role: role.trim(), text: text.trim(), subtitles, broll });
       setActiveId(((await res.json()) as Finished).id);
       queryClient.invalidateQueries({ queryKey: ["/api/auth/me"] });
       window.scrollTo({ top: 0, behavior: "smooth" });
@@ -183,18 +185,41 @@ export default function FinishPage() {
         </Step>
 
         <Step n={2} title={tr("想要什麼樣子？")}>
-          <p className="text-base font-bold text-slate-800 mb-2">{tr("風格")}</p>
-          <div className="grid grid-cols-2 gap-2">
-            {FINISH_STYLES.map(s => (
-              <button key={s.id} type="button" onClick={() => setStyle(s.id)} aria-pressed={style === s.id} className={chip(style === s.id)} data-testid={`finish-style-${s.id}`}>
-                {tr(s.label)}<span className="block text-sm font-normal text-slate-500">{tr(s.desc)}</span>
-              </button>
-            ))}
+          <p className="text-base font-bold text-slate-800 mb-1">{tr("範本")}</p>
+          <p className="text-sm text-slate-500 mb-2">{tr("選一個就好，字幕、標題動畫和顏色都會整套配好。")}</p>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2" data-testid="finish-styles">
+            {FINISH_STYLES.map(s => {
+              const on = style === s.id;
+              return (
+                <button key={s.id} type="button" onClick={() => setStyle(s.id)} aria-pressed={on} data-testid={`finish-style-${s.id}`}
+                  className={`flex items-center gap-3 min-h-[5rem] p-3 rounded-2xl border-2 text-left transition-colors ${on ? "border-fuchsia-500 bg-fuchsia-50" : "border-slate-200 bg-white hover:border-fuchsia-200"}`}>
+                  {/* 小小的示意畫面：深色直式畫面上放這個範本的重點色。 */}
+                  <span className="shrink-0 w-11 h-[4.25rem] rounded-lg bg-slate-800 flex flex-col items-center justify-between py-1.5" aria-hidden="true">
+                    <span className="w-7 h-1.5 rounded-full" style={{ background: s.accent }} />
+                    <span className="w-8 h-1 rounded-full bg-white/80" />
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <span className={`block text-lg font-extrabold ${on ? "text-fuchsia-800" : "text-slate-900"}`}>{tr(s.label)}</span>
+                    <span className="block text-sm text-slate-600 leading-snug">{tr(s.desc)}</span>
+                  </span>
+                  {on && <i className="fas fa-circle-check shrink-0 text-2xl text-fuchsia-500" aria-hidden="true" />}
+                </button>
+              );
+            })}
           </div>
 
           <label className="block text-base font-bold text-slate-800 mt-5 mb-2" htmlFor="finish-title">{tr("大標題（可不填）")}</label>
           <input id="finish-title" value={title} onChange={e => setTitle(e.target.value.slice(0, FINISH_TITLE_MAX))} placeholder={tr("例如：招牌牛肉麵開賣")}
             className="w-full min-h-14 px-4 border-2 border-slate-200 rounded-2xl text-lg" data-testid="finish-title" />
+
+          <p className="text-base font-bold text-slate-800 mt-5 mb-1">{tr("下方人名條（可不填）")}</p>
+          <p className="text-sm text-slate-500 mb-2">{tr("影片開頭會在畫面左下方顯示幾秒，讓人知道是誰在說話。")}</p>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+            <input value={name} onChange={e => setName(e.target.value.slice(0, FINISH_NAME_MAX))} placeholder={tr("名字，例如：王小美")} aria-label={tr("名字")}
+              className="w-full h-14 px-4 border-2 border-slate-200 rounded-2xl text-lg" data-testid="finish-name" />
+            <input value={role} onChange={e => setRole(e.target.value.slice(0, FINISH_ROLE_MAX))} placeholder={tr("頭銜，例如：牛肉麵店老闆")} aria-label={tr("頭銜")}
+              className="w-full h-14 px-4 border-2 border-slate-200 rounded-2xl text-lg" data-testid="finish-role" />
+          </div>
 
           <label className="flex items-center gap-3 mt-5 text-base font-bold text-slate-800">
             <input type="checkbox" checked={subtitles} onChange={e => setSubtitles(e.target.checked)} className="w-6 h-6" data-testid="finish-subtitles" />{tr("上字幕")}

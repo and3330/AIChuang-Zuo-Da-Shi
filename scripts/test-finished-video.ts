@@ -2,8 +2,8 @@
 // 跑法：npx tsx scripts/test-finished-video.ts [工作資料夾，裡面有 src.mp4 b0.jpg b1.jpg]
 import assert from "node:assert/strict";
 import path from "node:path";
-import { brollWindows, cleanFinishTitle, finishCost, speechSpansFromSilence, splitSubtitleLines, timeSubtitleLines, timeSubtitleLinesOnSpeech } from "../shared/finishedVideo";
-import { buildFinishAss, buildFinishFilter, composeFinishedVideo } from "../server/finishedVideoComposer";
+import { FINISH_STYLES, brollWindows, cleanFinishLabel, cleanFinishTitle, finishCost, finishTemplate, isFinishStyle, placeFinishPoints, placeFinishQuote, speechSpansFromSilence, splitSubtitleLines, timeSubtitleLines, timeSubtitleLinesOnSpeech, titleChunks } from "../shared/finishedVideo";
+import { buildFinishAss, buildFinishFilter, composeFinishedVideo, fitBox } from "../server/finishedVideoComposer";
 import { execFileAsync, probeDuration } from "../server/dramaCompiler";
 
 async function main() {
@@ -52,6 +52,77 @@ async function main() {
   assert.equal(f0.out, "v0"); assert.ok(!f0.filter.includes("pip"));
   const f2 = buildFinishFilter({ broll: w.map((x, i) => ({ file: `b${i}.jpg`, ...x })), ass: true, fontsDir: "C:\\fonts" });
   assert.equal(f2.out, "vs"); assert.ok(f2.filter.includes("fontsdir='C\\:/fonts'"));
+
+  // ── 範本（2026-12-27）：八個範本、人名條、重點、金句、調色與鏡頭動態 ──
+  assert.equal(FINISH_STYLES.length, 8);
+  assert.equal(new Set(FINISH_STYLES.map(s => s.id)).size, 8);
+  assert.ok(isFinishStyle("hook") && isFinishStyle("interview") && !isFinishStyle("nope"));
+  assert.equal(finishTemplate(undefined).id, "variety");
+  assert.equal(cleanFinishLabel("  王{小}美\n老闆  ", 10), "王 小 美 老闆");
+  assert.equal(cleanFinishLabel(123, 10), "");
+  assert.deepEqual(titleChunks("招牌牛肉麵開賣"), ["招牌牛", "肉麵開", "賣"]);
+  assert.deepEqual(titleChunks("Big sale today"), ["Big", " sale", " today"]);
+  assert.deepEqual(titleChunks(""), []);
+  {
+    const ls = timeSubtitleLines(["一一一一", "二二二二", "三三三三", "四四四四", "五五五五"], 10);
+    // 行號不對、倒退、重複、空字的都丟掉；最多五個。
+    const pts = placeFinishPoints([{ line: 2, text: "第一點" }, { line: 2, text: "重複" }, { line: 1, text: "倒退" }, { line: 9, text: "超出" }, { line: 4, text: "" }, { line: 4, text: "第二點{\\b1}太長太長太長太長" }], ls, 10, "next");
+    assert.equal(pts.length, 2);
+    assert.equal(pts[0].text, "第一點"); assert.ok(Math.abs(pts[0].start - ls[1].start) < 1e-6);
+    assert.ok(Math.abs(pts[0].end - (ls[3].start - 0.05)) < 1e-6, "留到下一個重點出現");
+    assert.ok(Array.from(pts[1].text).length <= 10 && !/[{}\\]/.test(pts[1].text), pts[1].text);
+    assert.ok(pts[1].end <= 10);
+    const tags = placeFinishPoints([{ line: 1, text: "賣點" }], ls, 10, 3.5);
+    assert.ok(Math.abs(tags[0].end - tags[0].start - 3.45) < 1e-6, "標籤最多留三秒半");
+    assert.deepEqual(placeFinishPoints("亂給", ls, 10, "next"), []);
+    assert.deepEqual(placeFinishPoints([{ line: 1, text: "x" }], [], 10, "next"), []);
+    // 金句一定要是講稿裡有的話。
+    const script = "大家好。這碗麵，有家的味道！歡迎來坐坐";
+    const q = placeFinishQuote({ line: 2, text: "「這碗麵有家的味道」" }, ls, 10, script)!;
+    assert.equal(q.text, "這碗麵有家的味道"); assert.ok(q.end - q.start >= 2.5 && q.end < 10);
+    assert.equal(placeFinishQuote({ line: 2, text: "全世界最好吃的麵" }, ls, 10, script), null, "AI 自己編的句子不放");
+    assert.equal(placeFinishQuote({ line: 99, text: "這碗麵有家的味道" }, ls, 10, script), null);
+    assert.equal(placeFinishQuote(null, ls, 10, script), null);
+    const late = placeFinishQuote({ line: 5, text: "歡迎來坐坐" }, ls, 10, script)!;
+    assert.ok(late.start <= 7.2 + 1e-6, "片尾才說的金句提早出現");
+  }
+  {
+    const ls = timeSubtitleLines(["今天 3 折", "只到星期五"], 8);
+    const hook = buildFinishAss("招牌開賣", ls, 8, "hook")!;
+    assert.ok(hook.includes("\\an5\\pos(540,845)\\fs190") && hook.includes(",0:00:02.20,"), "首秒大標題：先放大在中間，再回到上方");
+    assert.ok(buildFinishAss("招牌開賣", ls, 3, "hook")!.includes("\\alpha&HFF&"), "太短的影片不做大標題，改成逐詞");
+    const list = buildFinishAss("三個重點", ls, 8, "list", { points: [{ text: "便宜", start: 1, end: 3 }, { text: "好吃", start: 3, end: 6 }] })!;
+    assert.ok(list.includes("\\alpha&HFF&") && list.includes("{\\c&H0035E6A3&}3{"), "逐詞標題、重點字用範本的顏色");
+    assert.equal((list.match(/,Box,/g) ?? []).length, 4, "兩個編號＋兩個重點");
+    assert.ok(list.includes("\\an9") && /\}1\n/.test(list) && /\}2\n/.test(list));
+    const tut = buildFinishAss("", ls, 8, "tutorial", { points: [{ text: "打開設定", start: 1, end: 3 }] })!;
+    assert.ok(tut.includes("1｜打開設定") && tut.includes("\\pos(48,26)"), "沒標題時重點貼著上緣");
+    assert.ok(buildFinishAss("標題", ls, 8, "product", { points: [{ text: "手工", start: 1, end: 3 }] })!.includes("\\pos(48,276)"), "有標題時重點在標題下面");
+    const iv = buildFinishAss("", ls, 8, "interview", { quote: { text: "有家的味道", start: 2, end: 5 }, lower: { name: "王小美", role: "老闆" } })!;
+    assert.ok(iv.includes("「{\\c&H00FFFFFF&}有家的味道") && iv.includes("\\move(-520,1296,64,1296") && iv.includes("}王小美") && iv.includes("}老闆"));
+    assert.ok(buildFinishAss("", [], 8, "clean", { lower: { name: "王小美", role: "" } })!.includes("\\move(-520,1380"), "只有名字時放低一點");
+    assert.equal(buildFinishAss("", [], 8, "clean", { lower: { name: " ", role: "老闆" } }), null, "沒名字就不放人名條");
+    assert.ok(!buildFinishAss("x", ls, 8, "interview", { lower: { name: "a{\\b1}", role: "" } })!.includes("{\\b1}"), "名字裡的控制符號要跳脫");
+    // 舊的兩個範本輸出不變。
+    assert.ok(!buildFinishAss("標題", ls, 8, "variety")!.includes(",Box,,"));
+  }
+  assert.deepEqual(fitBox({ width: 720, height: 1280 }, 0), { w: 1080, h: 1920 });
+  assert.deepEqual(fitBox({ width: 720, height: 1280 }, 250), { w: 938, h: 1670 });
+  assert.deepEqual(fitBox({ width: 1920, height: 1080 }, 0), { w: 1080, h: 606 });
+  {
+    const src = { width: 720, height: 1280 };
+    const g = buildFinishFilter({ broll: [], ass: false, grade: "film", motion: "push", source: src, duration: 9 }).filter;
+    assert.ok(g.startsWith("[0:v]fps=30,eq=contrast=1.07:saturation=0.88,noise=alls=8:allf=t,split=2") && g.includes("(1+0.06*min(t/9.000,1))") && g.includes("eval=frame"));
+    const fl = buildFinishFilter({ broll: [], ass: false, motion: "floatIn", source: src, duration: 9 }).filter;
+    assert.ok(fl.includes("fade=t=in:st=0:d=0.35:alpha=1") && fl.includes("if(lt(t,0.38)"));
+    const fr = buildFinishFilter({ broll: [], ass: false, motion: "frame", source: src, duration: 9, titleBand: true });
+    assert.ok(fr.filter.includes("s=806x1436") && fr.filter.includes("loop=loop=-1:size=1") && fr.filter.includes("[fgs][mask]alphamerge[fg]") && fr.filter.includes("sin(2*PI*t/4.1)"));
+    assert.equal(fr.out, "v0");
+    // 量不到來源大小：動態不做，其他照常。
+    assert.ok(buildFinishFilter({ broll: [], ass: false, motion: "frame", source: null }).filter.includes("scale=1080:1920:force_original_aspect_ratio=decrease[fg]"));
+    assert.ok(buildFinishFilter({ broll: [], ass: false, progress: 9, accent: "#38BDF8" }).filter.includes("color=c=0x38BDF8:s=1080x12"));
+    assert.ok(buildFinishFilter({ broll: [], ass: false, grade: "none" }).filter.startsWith("[0:v]fps=30,split=2"));
+  }
 
   const dir = process.argv[2];
   if (dir) {

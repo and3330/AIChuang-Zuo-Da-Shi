@@ -304,7 +304,7 @@ const err = async (name: string, args: unknown) => {
   assert.equal(site.length, sent);
   const fv: any = await callTool(deps, ctx, "finish_video", { source_id: "v7", title: "三招", text: "今天教你三招", broll: 2, max_credits: 60 });
   assert.equal(fv.job_id, "fv1");
-  assert.deepEqual(site.at(-1)!.body, { sourceId: "v7", style: "variety", title: "三招", text: "今天教你三招", subtitles: true, broll: 2 });
+  assert.deepEqual(site.at(-1)!.body, { sourceId: "v7", style: "variety", title: "三招", name: "", role: "", text: "今天教你三招", subtitles: true, broll: 2 });
   const fvDone: any = await callTool(deps, ctx, "check_progress", { kind: "finished_video", id: "fv1" });
   assert.deepEqual([fvDone.status, fvDone.url, fvDone.error], ["failed", null, "成片製作失敗，積分已退回。"]);
 

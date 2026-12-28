@@ -1,10 +1,10 @@
 // 成片：把自己一支已完成的影片（多半是數位人）加上標題、字幕、模糊背景與 AI 配圖，輸出直式成片。
 //
-//   POST /api/finished-videos      { sourceId, title?, text?, subtitles?, broll? }  建立任務，先扣積分
+//   POST /api/finished-videos      { sourceId, style?, title?, text?, subtitles?, broll?, name?, role? }  建立任務，先扣積分
 //   GET  /api/finished-videos/:id  查單一任務（只能查自己的）
 //
 // 紀錄存在 video_generations（type = finished-video），沒有新資料表：originalImageUrl 放來源影片網址，
-// prompt 放字幕文字，taskId 放選項（JSON：title、broll、subtitles、sourceId、style）。
+// prompt 放字幕文字，taskId 放選項（JSON：title、broll、subtitles、sourceId、style、name、role）。
 // 流程：驗證 → 扣積分 → 建立紀錄 → 背景執行：下載來源 → 規劃並生成配圖 → ffmpeg 合成 → 上傳 CDN。
 // 失敗全額退回；配圖有幾張沒做出來就退幾張的錢，影片照樣完成。所有外部服務由 deps 注入。
 import type { Express, Request, Response, NextFunction } from "express";
@@ -13,9 +13,11 @@ import os from "os";
 import path from "path";
 import {
   FINISH_BASE_COST, FINISH_BROLL_COST, FINISH_MAX_BROLL, FINISH_MAX_SOURCE_SECONDS, FINISH_TEXT_MAX, FINISH_VIDEO_TYPE,
-  brollWindows, cleanFinishTitle, finishCost, isFinishStyle, splitSubtitleLines, timeSubtitleLinesOnSpeech, type FinishStyle, type SpeechSpan,
+  FINISH_NAME_MAX, FINISH_POINT_CHARS, FINISH_QUOTE_CHARS, FINISH_ROLE_MAX,
+  brollWindows, cleanFinishLabel, cleanFinishTitle, finishCost, finishTemplate, isFinishStyle, placeFinishPoints, placeFinishQuote, splitSubtitleLines, timeSubtitleLinesOnSpeech,
+  type FinishPick, type FinishStyle, type SpeechSpan,
 } from "@shared/finishedVideo";
-import { composeFinishedVideo } from "./finishedVideoComposer";
+import { composeFinishedVideo, type FinishExtras } from "./finishedVideoComposer";
 import { isStuck, STUCK_SOLO_VIDEO_MS } from "./stuckJobs";
 
 export const FINISH_INTERRUPTED = "成片製作中斷了，積分已退回，請再試一次。";
@@ -28,7 +30,7 @@ export type FinishRow = {
   generatedVideoUrl?: string | null; bunnyVideoUrl?: string | null;
   duration?: number | null; creditsUsed?: number | null; errorMessage?: string | null; createdAt?: Date | string | null; updatedAt?: Date | string | null;
 };
-type Options = { title: string; broll: number; subtitles: boolean; sourceId: string; style: FinishStyle };
+type Options = { title: string; broll: number; subtitles: boolean; sourceId: string; style: FinishStyle; name: string; role: string };
 
 export type FinishDeps = {
   requireAuth: (req: Request, res: Response, next: NextFunction) => void;
@@ -50,6 +52,11 @@ export type FinishDeps = {
   probe(file: string): Promise<{ seconds: number | null; hasAudio: boolean }>;
   /** 影片裡有人在說話的時段，用來對字幕時間。偵測不到就回空陣列（字幕退回平均攤）。 */
   detectSpeech?(file: string, duration: number): Promise<SpeechSpan[]>;
+  /**
+   * 從字幕行裡挑出要標在畫面上的重點（kind＝tags 賣點、steps 步驟、numbers 清單重點）或一句金句（quote）。
+   * lines 是字幕一行一行的文字；回傳的 line 是第幾行（從 1 算）。挑不出來就回空的，成片照樣做。
+   */
+  planHighlights?(lines: string[], kind: "tags" | "steps" | "numbers" | "quote"): Promise<{ points?: FinishPick[]; quote?: FinishPick | null }>;
   /** 依講稿想 n 個配圖畫面的描述。失敗或數量不對時回空陣列。 */
   planBroll(text: string, n: number): Promise<string[]>;
   /** 生成一張直式配圖並存到 dest。 */
@@ -63,8 +70,8 @@ export type FinishDeps = {
 const IN_FLIGHT = new Set(["pending", "processing"]);
 
 function readOptions(row: FinishRow): Options {
-  try { const o = JSON.parse(row.taskId || "{}"); return { title: String(o.title || ""), broll: Number(o.broll) || 0, subtitles: o.subtitles !== false, sourceId: String(o.sourceId || ""), style: isFinishStyle(o.style) ? o.style : "variety" }; }
-  catch { return { title: "", broll: 0, subtitles: true, sourceId: "", style: "variety" }; }
+  try { const o = JSON.parse(row.taskId || "{}"); return { title: String(o.title || ""), broll: Number(o.broll) || 0, subtitles: o.subtitles !== false, sourceId: String(o.sourceId || ""), style: isFinishStyle(o.style) ? o.style : "variety", name: cleanFinishLabel(o.name, FINISH_NAME_MAX), role: cleanFinishLabel(o.role, FINISH_ROLE_MAX) }; }
+  catch { return { title: "", broll: 0, subtitles: true, sourceId: "", style: "variety", name: "", role: "" }; }
 }
 
 function publicRow(r: FinishRow, deps: FinishDeps) {
@@ -96,10 +103,23 @@ export async function processFinishedVideo(id: string, deps: FinishDeps): Promis
     if (duration > FINISH_MAX_SOURCE_SECONDS + 1) throw new Error(FINISH_TOO_LONG);
 
     // 字幕對著「有人在說話」的時間走，開頭的空白和句子間的停頓都跳過；偵測失敗就照舊平均攤。
-    const speech = o.subtitles && info.hasAudio && deps.detectSpeech
+    // 沒開字幕但有講稿時也算時間：畫面上的重點要對著說到的地方出現。
+    const speech = row.prompt.trim() && info.hasAudio && deps.detectSpeech
       ? await deps.detectSpeech(path.join(dir, "src.mp4"), duration).catch(() => [] as SpeechSpan[])
       : [];
-    const lines = o.subtitles ? timeSubtitleLinesOnSpeech(splitSubtitleLines(row.prompt), duration, speech) : [];
+    const spoken = timeSubtitleLinesOnSpeech(splitSubtitleLines(row.prompt), duration, speech);
+    const lines = o.subtitles ? spoken : [];
+
+    // 範本要的重點、步驟、編號或金句：AI 從講稿挑。挑不出來或出錯就不放，不影響成片。
+    const tpl = finishTemplate(o.style);
+    const extras: FinishExtras = { lower: o.name ? { name: o.name, role: o.role } : undefined };
+    if (tpl.extras !== "none" && spoken.length >= 2 && deps.planHighlights) {
+      try {
+        const picked = await deps.planHighlights(spoken.map(l => l.text), tpl.extras);
+        if (tpl.extras === "quote") extras.quote = placeFinishQuote(picked.quote, spoken, duration, row.prompt);
+        else extras.points = placeFinishPoints(picked.points, spoken, duration, tpl.extras === "tags" ? 3.5 : "next");
+      } catch (e) { console.error(`[Finish] ${id} highlights skipped:`, e instanceof Error ? e.message.slice(0, 200) : e); }
+    }
 
     // 配圖：規劃不出來就用講稿的句子當描述；個別失敗就少一張，不讓整支失敗。
     const windows = brollWindows(o.broll, duration);
@@ -119,7 +139,7 @@ export async function processFinishedVideo(id: string, deps: FinishDeps): Promis
     }
 
     await (deps.compose ?? composeFinishedVideo)({
-      workDir: dir, sourceFile: "src.mp4", duration, hasAudio: info.hasAudio, broll, title: o.title, lines, style: o.style,
+      workDir: dir, sourceFile: "src.mp4", duration, hasAudio: info.hasAudio, broll, title: o.title, lines, style: o.style, extras,
       fontsDir: await deps.fontsDir().catch(() => undefined), outFile: "out.mp4",
     });
     const url = await deps.upload(path.join(dir, "out.mp4"), folder, id);
@@ -160,6 +180,9 @@ export function registerFinishedVideoRoutes(app: Express, deps: FinishDeps) {
 
       const style: FinishStyle = isFinishStyle(body.style) ? body.style : "variety";
       const title = cleanFinishTitle(body.title);
+      // 下方人名條：有名字才放，頭銜可不填。超過長度直接截掉，不擋。
+      const name = cleanFinishLabel(body.name, FINISH_NAME_MAX);
+      const role = name ? cleanFinishLabel(body.role, FINISH_ROLE_MAX) : "";
       const subtitles = body.subtitles !== false;
       const text = typeof body.text === "string" ? body.text.replace(/[\r\t]/g, " ").trim() : "";
       if (text.length > FINISH_TEXT_MAX) return res.status(400).json({ error: `字幕內容太長了，最多 ${FINISH_TEXT_MAX} 個字。`, code: "text_too_long" });
@@ -167,7 +190,7 @@ export function registerFinishedVideoRoutes(app: Express, deps: FinishDeps) {
       const broll = Number.isInteger(body.broll) ? body.broll : 0;
       if (broll < 0 || broll > FINISH_MAX_BROLL) return res.status(400).json({ error: "穿插畫面的張數不正確。", code: "broll_invalid" });
       if (broll > 0 && !text && !title) return res.status(400).json({ error: "要配畫面的話，請至少填標題或影片裡說的話。", code: "text_required" });
-      const refusal = deps.refuse(`${title}\n${text}`, user, req);
+      const refusal = deps.refuse(`${title}\n${name} ${role}\n${text}`, user, req);
       if (refusal) return res.status(refusal.status).json(refusal.body);
       if (!deps.configured()) return res.status(503).json({ error: "成片功能暫時無法使用，請稍後再試。", code: "unavailable" });
       // 卡太久的不算「還在做」：先收掉並退款，不然這個人就再也不能用這個功能。
@@ -188,7 +211,7 @@ export function registerFinishedVideoRoutes(app: Express, deps: FinishDeps) {
       catch { return res.status(402).json(short); }
 
       let row: FinishRow;
-      try { row = await deps.createRow({ userId, sourceUrl, text, options: JSON.stringify({ title, broll, subtitles, sourceId, style }), credits: cost }); }
+      try { row = await deps.createRow({ userId, sourceUrl, text, options: JSON.stringify({ title, broll, subtitles, sourceId, style, name, role }), credits: cost }); }
       catch (e) {
         await deps.addCredits(userId, cost, `成片建立失敗退還 ${cost} 積分`).catch(console.error);
         throw e;
