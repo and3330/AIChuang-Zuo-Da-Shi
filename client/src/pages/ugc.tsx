@@ -15,6 +15,7 @@ import { imageSizeFor } from "@shared/imageSizes";
 import { VIDEO_MODELS, VIDEO_MODEL_KEYS, UGC_FINISH_COST, imageCost, videoCostPerSecond, type VideoModelKey, soundFxCost } from "@shared/pricing";
 import { PICKABLE_VOICES, upgradeVoice } from "@shared/dramaVoices";
 import { ugcFinishCost, type UgcQaItem } from "@shared/ugcFinish";
+import { ugcSpokenMotion } from "@shared/ugcSpeak";
 import { photoLookSuffix } from "@shared/photosetOptions";
 
 /** Keyframes are made without the watermark: it would be baked into the video. */
@@ -57,7 +58,7 @@ type BatchStatus = { batchId: string; generations: ImageGeneration[]; totalCount
 
 const MAX_PRODUCT_IMAGES = 3;
 const MAX_CHARACTER_IMAGES = 6;
-const LENGTHS = [10, 15, 20, 30];
+const LENGTHS = [10, 15, 20, 30, 45];
 const SHOT_COUNTS = [3, 4, 5, 6];
 const MAX_UPLOAD_BYTES = 20 * 1024 * 1024;
 const DEFAULT_MUSIC = "Light upbeat lifestyle background music, warm acoustic guitar and soft claps, social media product video";
@@ -110,7 +111,9 @@ function srtTime(t: number): string {
 }
 
 /** One clip: one image-to-video job from its keyframes, followed until it is done. */
-function ClipVideo({ frames, clip, model, resolution, disabled, autoStart, onAutoStarted, savedId, onVideo, unapproved }: {
+function ClipVideo({ frames, clip, prompt, model, resolution, disabled, autoStart, onAutoStarted, savedId, onVideo, unapproved }: {
+  /** 實際送給影片模型的提示詞（人物自己開口說時，後面接了台詞）；沒給就用 clip.motion。 */
+  prompt?: string;
   frames: string[]; clip: Clip; model: VideoModelKey; resolution: Quality; disabled: boolean; autoStart?: boolean; onAutoStarted?: () => void;
   savedId?: string; onVideo: (id: string, url: string) => void; unapproved: number;
 }) {
@@ -130,7 +133,7 @@ function ClipVideo({ frames, clip, model, resolution, disabled, autoStart, onAut
       const res = await apiRequest("POST", "/api/video-generations", {
         type: "image-to-video", originalImageUrl: first,
         additionalImageUrls: model === "kling" && rest.length > 0 ? rest : undefined,
-        prompt: clip.motion.trim(), duration: clip.seconds, resolution, videoModel: model,
+        prompt: (prompt ?? clip.motion).trim(), duration: clip.seconds, resolution, videoModel: model,
       });
       return res.json() as Promise<VideoGeneration>;
     },
@@ -175,7 +178,7 @@ function ClipVideo({ frames, clip, model, resolution, disabled, autoStart, onAut
       {video?.status === "failed" && <p className="text-xs text-red-600 mb-2">{tr("影片生成失敗，積分已退回。可以再試一次。")}</p>}
       <button onClick={confirmStart} disabled={disabled || running || frames.length === 0 || !clip.motion.trim()}
         className="w-full h-12 rounded-xl bg-indigo-600 text-white text-sm font-semibold shadow-glow disabled:opacity-40 disabled:shadow-none" data-testid="button-ugc-clip">
-        {running ? <><i className="fas fa-spinner fa-spin mr-2" />{tr("影片生成中，約 2 到 6 分鐘")}</> : tr("生成影片（{0} 秒・{1} 積分）", { 0: clip.seconds, 1: cost })}
+        {running ? <><i className="fas fa-spinner fa-spin mr-2" />{model === "happywan" ? tr("影片生成中，片子越長越久，大約 10 到 30 分鐘，可以先離開，做好會在這裡") : tr("影片生成中，約 2 到 6 分鐘")}</> : tr("生成影片（{0} 秒・{1} 積分）", { 0: clip.seconds, 1: cost })}
       </button>
     </div>
   );
@@ -208,7 +211,9 @@ export default function UgcPage() {
   const [extra, setExtra] = useState("");
   const [seconds, setSeconds] = useState(15);
   const [count, setCount] = useState(4);
-  const [model, setModel] = useState<VideoModelKey>("kling");
+  const [model, setModel] = useState<VideoModelKey>("happywan");
+  /** 人物自己開口說：台詞交給影片模型，聲音和嘴型一起生成，不另外配音。只有會出聲音的模型有用。 */
+  const [speak, setSpeak] = useState(true);
   const [plan, setPlan] = useState<Plan | null>(null);
   /** 鏡頭 index → 它的關鍵幀在哪一個批次的第幾張。每次生成或重生都是一個批次。 */
   const [frameRefs, setFrameRefs] = useState<Record<number, { batchId: string; pos: number }>>({});
@@ -249,7 +254,11 @@ export default function UgcPage() {
         if (typeof s.extra === "string") setExtra(s.extra);
         if (typeof s.seconds === "number") setSeconds(s.seconds);
         if (typeof s.count === "number") setCount(s.count);
-        if (s.model && VIDEO_MODELS[s.model as VideoModelKey]) setModel(s.model);
+        // 舊的存檔沒有 speak：做到一半的專案照原本的方式（配音）做完；還沒寫腳本的就用新的預設。
+        const oldSave = typeof s.speak !== "boolean";
+        const midway = !!(s.plan && Array.isArray(s.plan.shots));
+        if (s.model && VIDEO_MODELS[s.model as VideoModelKey] && (!oldSave || midway)) setModel(s.model);
+        setSpeak(oldSave ? !midway : s.speak);
         if (s.goal === "lead_gen" || s.goal === "product_sales") setGoal(s.goal);
         if (typeof s.audience === "string") setAudience(s.audience);
         if (typeof s.cta === "string") setCta(s.cta);
@@ -275,15 +284,17 @@ export default function UgcPage() {
     // 第一次（讀檔那一輪）不存，免得還沒讀進來的空白狀態蓋掉存檔
     if (!restored.current) { restored.current = true; return; }
     try {
-      localStorage.setItem(SAVE_KEY, JSON.stringify({ productImages, productName, sellingPoints, characterId, extra, seconds, count, model, goal, audience, cta, price, refNotes, voiceover, voice, quality, plan, frameRefs, clipVideos, coverTitle, finishJobId, finished }));
+      localStorage.setItem(SAVE_KEY, JSON.stringify({ productImages, productName, sellingPoints, characterId, extra, seconds, count, model, speak, goal, audience, cta, price, refNotes, voiceover, voice, quality, plan, frameRefs, clipVideos, coverTitle, finishJobId, finished }));
     } catch { /* 空間不夠就不存 */ }
-  }, [productImages, productName, sellingPoints, characterId, extra, seconds, count, model, goal, audience, cta, price, refNotes, voiceover, voice, quality, plan, frameRefs, clipVideos, coverTitle, finishJobId, finished]);
+  }, [productImages, productName, sellingPoints, characterId, extra, seconds, count, model, speak, goal, audience, cta, price, refNotes, voiceover, voice, quality, plan, frameRefs, clipVideos, coverTitle, finishJobId, finished]);
 
   const { data: characters = [] } = useQuery<CharacterLibraryItem[]>({ queryKey: ["/api/character-library"] });
   const character = characters.find(c => c.id === characterId) ?? null;
   const personRefs = characterImages(character);
   const credits = user?.credits ?? 0;
   const spec = VIDEO_MODELS[model];
+  const speaking = speak && spec.audio;
+  const lengths = LENGTHS.filter(s => s <= 30 || s <= spec.maxSeconds);
   const perShotFrames = spec.keyframes > 1;
   const clipCount = Math.ceil(seconds / spec.maxSeconds);
   const shots = plan?.shots ?? [];
@@ -344,7 +355,8 @@ export default function UgcPage() {
         cta: cta.trim() || undefined,
         price: price.trim() || undefined,
         referenceNotes: refNotes.trim() || undefined,
-        voiceover,
+        voiceover: speaking ? false : voiceover,
+        speak: speaking,
       });
       return res.json() as Promise<Plan>;
     },
@@ -410,13 +422,17 @@ export default function UgcPage() {
   const filmSeconds = Math.ceil(Math.max(0, ...finishShots.map(s => s.start + s.seconds)));
   // Kling 做的影片沒有聲音：補音效先以整支片長收，有聲音的段落做完退回
   const sfxCost = soundFx && model === "kling" && filmSeconds > 0 ? soundFxCost(filmSeconds) : 0;
-  const finishCost = ugcFinishCost(finishShots, { voiceover: voiceover && shots.some(s => s.narration?.trim()), music }) + sfxCost;
+  const hasLines = shots.some(s => s.narration?.trim());
+  /** 後製配音：人物自己開口說的片不配。 */
+  const dub = voiceover && !speaking && hasLines;
+  const finishCost = ugcFinishCost(finishShots, { voiceover: dub, music }) + sfxCost;
 
   const finishMutation = useMutation({
     mutationFn: async () => {
       const res = await apiRequest("POST", "/api/ugc/finish", {
         videoUrls: allClipUrls, shots: finishShots,
-        voice: voiceover && shots.some(s => s.narration?.trim()) ? voice : null,
+        voice: dub ? voice : null,
+        spoken: speaking && hasLines ? true : undefined,
         music, musicPrompt: musicPrompt.trim() || undefined, coverTitle: coverTitle.trim() || undefined,
         soundFx: sfxCost > 0,
       });
@@ -440,7 +456,7 @@ export default function UgcPage() {
   const finishing = finishMutation.isPending || (!!finishJobId && !finished && finishJob?.status !== "failed");
   const startFinish = () => {
     const parts = [
-      voiceover && shots.some(s => s.narration?.trim()) ? tr("旁白配音 {0} 句 × {1} 積分", { 0: shots.filter(s => s.narration?.trim()).length, 1: UGC_FINISH_COST.voiceLine }) : "",
+      dub ? tr("旁白配音 {0} 句 × {1} 積分", { 0: shots.filter(s => s.narration?.trim()).length, 1: UGC_FINISH_COST.voiceLine }) : "",
       music ? tr("配樂 {0} 積分", { 0: UGC_FINISH_COST.music }) : "",
       tr("剪接、燒字幕、9:16 滿版、封面、品管報告免費"),
     ].filter(Boolean).join("\n");
@@ -610,11 +626,11 @@ export default function UgcPage() {
         <Section n={3} title={tr("影片模型、片長與鏡頭數")}>
           {!simple && (<>
           <span className="block text-xs text-slate-600 mb-1.5">{tr("影片模型（整支片用同一個）")}</span>
-          <div className="grid gap-2 sm:grid-cols-3">
+          <div className="grid gap-2 sm:grid-cols-2">
             {VIDEO_MODEL_KEYS.map(k => {
               const m = VIDEO_MODELS[k];
               return (
-                <button key={k} onClick={() => { setModel(k); resetPlan(); }} disabled={busy} className={`p-3 ${chip(model === k)}`} data-testid={`ugc-model-${k}`}>
+                <button key={k} onClick={() => { setModel(k); if (seconds > 30 && seconds > m.maxSeconds) setSeconds(30); resetPlan(); }} disabled={busy} className={`p-3 ${chip(model === k)}`} data-testid={`ugc-model-${k}`}>
                   <span className="block text-sm font-bold text-slate-900">{m.label}</span>
                   <span className="block text-[0.6875rem] text-slate-500">{tr("{0} 積分／秒・一次最長 {1} 秒", { 0: m.perSecond[quality], 1: m.maxSeconds })}</span>
                   <span className="block text-[0.6875rem] text-slate-500">{m.keyframes > 1 ? tr("每個鏡頭都有關鍵幀，最穩定") : tr("只有首幀，其餘鏡頭靠提示詞")}{m.audio ? tr("・有現場音") : tr("・無聲")}</span>
@@ -633,8 +649,8 @@ export default function UgcPage() {
           </div>
           </>)}
           <span className="block text-xs text-slate-600 mt-3 mb-1.5">{tr("片長")}</span>
-          <div className="grid grid-cols-4 gap-2">
-            {LENGTHS.map(s => (
+          <div className={`grid gap-2 ${lengths.length > 4 ? "grid-cols-5" : "grid-cols-4"}`}>
+            {lengths.map(s => (
               <button key={s} onClick={() => pickSeconds(s)} disabled={busy} className={`p-2.5 text-center ${chip(seconds === s)}`} data-testid={`ugc-length-${s}`}>
                 <span className="block text-sm font-bold text-slate-900">{tr("{0} 秒", { 0: s })}</span>
               </button>
@@ -664,10 +680,18 @@ export default function UgcPage() {
             <input value={extra} onChange={e => setExtra(e.target.value.slice(0, 300))} placeholder={tr("例如：在房間的梳妝台前、穿居家服")}
               className="mt-1 w-full min-h-11 px-3 border border-slate-200 rounded-xl text-sm" data-testid="input-ugc-extra" aria-label={tr("其他要求")} />
           </div>
-          <label className="flex items-start gap-2 mt-3 text-xs text-slate-700">
-            <input type="checkbox" checked={voiceover} onChange={e => { setVoiceover(e.target.checked); resetPlan(); }} disabled={busy} className="mt-0.5" data-testid="check-ugc-voiceover" />
-            <span>{tr("寫旁白，完片時配音（人物不對嘴，是畫外音；每句 {0} 積分）", { 0: UGC_FINISH_COST.voiceLine })}</span>
-          </label>
+          {spec.audio && (
+            <label className="flex items-start gap-2 mt-3 text-xs text-slate-700">
+              <input type="checkbox" checked={speak} onChange={e => { setSpeak(e.target.checked); resetPlan(); }} disabled={busy} className="mt-0.5" data-testid="check-ugc-speak" />
+              <span>{tr("人物自己開口說（聲音和嘴型由影片模型一起生成，最自然；不另外收配音費）")}</span>
+            </label>
+          )}
+          {!speaking && (
+            <label className="flex items-start gap-2 mt-3 text-xs text-slate-700">
+              <input type="checkbox" checked={voiceover} onChange={e => { setVoiceover(e.target.checked); resetPlan(); }} disabled={busy} className="mt-0.5" data-testid="check-ugc-voiceover" />
+              <span>{tr("寫旁白，完片時配音（人物不對嘴，是畫外音；每句 {0} 積分）", { 0: UGC_FINISH_COST.voiceLine })}</span>
+            </label>
+          )}
           <p className="text-xs text-slate-600 mt-3 rounded-xl bg-slate-50 px-3 py-2.5" data-testid="ugc-estimate">
             {tr("整支大約")}<b className="text-slate-900">{tr("{0} 積分", { 0: framesPlanned * FRAME_COST + videoCost })}</b>{tr("：關鍵幀 {0} 張 {1} 積分，影片 {2} 秒 {3} 積分。先寫腳本不用錢。", { 0: framesPlanned, 1: framesPlanned * FRAME_COST, 2: seconds, 3: videoCost })}
           </p>
@@ -741,9 +765,9 @@ export default function UgcPage() {
                         className="mt-0.5 w-full px-2.5 py-1.5 border border-slate-200 rounded-lg text-xs resize-none disabled:bg-slate-50" />
                     </label>
                     {s.sound && <p className="text-xs text-slate-600 mt-1"><b className="text-slate-500 font-medium">{tr("聲音")}：</b>{s.sound}</p>}
-                    {voiceover && (
+                    {(voiceover || speaking) && (
                       <label className="block mt-1.5">
-                        <span className="text-[0.6875rem] text-slate-500">{tr("旁白（畫外音，每秒約 4 個字）")}</span>
+                        <span className="text-[0.6875rem] text-slate-500">{speaking ? tr("台詞（人物開口說，每秒約 4 個字）") : tr("旁白（畫外音，每秒約 4 個字）")}</span>
                         <input value={s.narration ?? ""} onChange={e => updateShot(i, { narration: e.target.value.slice(0, 80) })}
                           className={`mt-0.5 w-full min-h-10 px-2.5 border rounded-lg text-sm ${(s.narration ?? "").replace(/\s/g, "").length > (s.seconds ?? 0) * 4.5 ? "border-red-300 bg-red-50" : "border-sky-200 bg-sky-50"}`}
                           aria-label={tr("鏡 {0} 的旁白", { 0: i + 1 })} data-testid={`input-ugc-narration-${i}`} />
@@ -837,7 +861,8 @@ export default function UgcPage() {
                     className="mt-0.5 w-full px-2.5 py-2 border border-slate-200 rounded-lg text-xs font-mono leading-relaxed" />
                   </>)}
                   <div className="mt-2">
-                    {ready ? <ClipVideo key={`${k}-${clipVideos[k]?.id ?? "new"}`} frames={frames} clip={c} model={model} resolution={quality} disabled={busy} autoStart={auto && framesDone}
+                    {ready ? <ClipVideo key={`${k}-${clipVideos[k]?.id ?? "new"}`} frames={frames} clip={c} model={model}
+                        prompt={speaking ? ugcSpokenMotion(c.motion, c.shots.map(i => ({ start: (shots[i]?.start ?? 0) - (shots[c.shots[0]]?.start ?? 0), seconds: shots[i]?.seconds ?? 0, text: shots[i]?.narration }))) : undefined} resolution={quality} disabled={busy} autoStart={auto && framesDone}
                         savedId={clipVideos[k]?.id} unapproved={unapproved}
                         onVideo={(id, url) => setClipVideos(prev => (prev[k]?.url === url ? prev : { ...prev, [k]: { id, url } }))}
                         onAutoStarted={() => { autoStartedClips.current += 1; if (autoStartedClips.current >= clips.length) setAuto(false); }} />
@@ -873,7 +898,7 @@ export default function UgcPage() {
           <section className="bg-white border border-emerald-300 rounded-3xl p-4 md:p-5" data-testid="ugc-finish">
             <h2 className="text-sm font-bold text-slate-900"><i className="fas fa-film text-emerald-500 mr-1.5" />{tr("完片後製")}</h2>
             <p className="text-xs text-slate-500 mt-1">{tr("把影片接成一支 1080×1920 滿版直式片，加旁白、配樂、燒入字幕，做一張封面，最後跑一次品管檢查。")}</p>
-            {voiceover && shots.some(s => s.narration?.trim()) && (
+            {dub && (
               <label className="block mt-3">
                 <span className="text-xs text-slate-600">{tr("旁白聲線")}</span>
                 <select value={voice} onChange={e => setVoice(e.target.value)} disabled={finishing} className="mt-1 w-full min-h-11 px-2 border border-slate-200 rounded-xl text-sm bg-white" data-testid="select-ugc-voice">

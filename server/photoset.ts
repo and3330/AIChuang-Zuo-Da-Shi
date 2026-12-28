@@ -64,9 +64,9 @@ export const PHOTOSET_MAX_REFERENCES = 9;
 const PLANNER_REFERENCE_LOOKS = 3;
 /** Product mode: photos of the product. */
 export const PHOTOSET_MAX_PRODUCT_IMAGES = 3;
-/** UGC film length. Every video model makes 30 s in one go, so the page never needs editing. */
+/** UGC film length. HappyWan makes 45 s in one go; the 30-second models split a longer film into clips. */
 export const UGC_MIN_SECONDS = 8;
-export const UGC_MAX_SECONDS = 30;
+export const UGC_MAX_SECONDS = 45;
 export const UGC_DEFAULT_SECONDS = 15;
 /** No shot shorter than this (「AI 短劇導演」Clip rule). */
 const UGC_MIN_SHOT_SECONDS = 1.5;
@@ -115,7 +115,7 @@ export const planRequestSchema = z.object({
   photoReading: z.string().trim().max(3000).optional(),
   /** ugc mode: the whole film's length, and the video model that will make it. */
   totalSeconds: z.number().int().min(UGC_MIN_SECONDS).max(UGC_MAX_SECONDS).optional(),
-  videoModel: z.enum(["wan", "kling", "seedance"]).optional(),
+  videoModel: z.enum(["wan", "kling", "seedance", "happywan"]).optional(),
   /** ugc mode: what the film is for. product_sales = 帶貨成交；lead_gen = 名單收集（留言、私訊、領資料）。 */
   ugcGoal: z.enum(["product_sales", "lead_gen"]).optional(),
   /** ugc mode: who it speaks to, what the viewer should do at the end, and the offer/price (only these may be quoted). */
@@ -126,6 +126,9 @@ export const planRequestSchema = z.object({
   referenceNotes: z.string().trim().max(2000).optional(),
   /** ugc mode: write an off-screen narration line per shot (voiced in post). The person still never lip-syncs. */
   voiceover: z.boolean().optional(),
+  /** ugc mode: the person speaks on camera. Each shot's narration is the line they say; the video model makes the
+   *  voice and the lip movement together (only models with native audio; see ugcSpeaks). Nothing is dubbed in post. */
+  speak: z.boolean().optional(),
 });
 
 /* ---------- full reading of the photo to copy (照片同款) ---------- */
@@ -453,7 +456,8 @@ function buildUgcPrompt(req: PlanRequest, refLooks: number, productLooks: number
   if (req.cta?.trim()) info.push(`結尾要觀眾做的事（CTA，照這個寫）：${req.cta.trim()}`);
   if (req.referenceNotes?.trim()) info.push(`參考資料（只用來抓語氣、痛點與事實，不要照抄句子）：${req.referenceNotes.trim()}`);
   const goal = req.ugcGoal ?? "product_sales";
-  const voice = req.voiceover === true;
+  const speak = ugcSpeaks(req);
+  const voice = req.voiceover === true || speak;
   const model = ugcModel(req);
   const spec = VIDEO_MODELS[model];
   const total = ugcSeconds(req);
@@ -499,7 +503,9 @@ ${goal === "lead_gen" ? `1. 鉤子（前 3 秒內）：點名目標受眾的一�
 - 情緒越重，表達越輕：用表情與小動作，不要直接寫「她很開心」。
 - 每個鏡頭只做一個清楚、物理上合理的動作；動作要小而真實（拿起、轉動、打開、塗抹、喝一口、對鏡頭微笑、點頭）。
 - 鏡頭時長參考：簡單動作 2–3 秒、展示或使用 3–5 秒、反應或表情 1.5–2.5 秒、細節特寫 1.5–2 秒、收尾定格 2–3 秒。每個鏡頭至少 ${UGC_MIN_SHOT_SECONDS} 秒，以 0.5 秒為單位，全部鏡頭加起來剛好 ${total} 秒。
-${voice ? "- 人物不開口說話（不對嘴）；說明用 narration（畫外旁白）帶，後製配音疊上去。" : "- 不要自編台詞或旁白；人物不開口說話。"}聲音只用非語言的現場音（例如 soft room tone, cap click, fabric rustle, pouring sound）${spec.audio ? "" : `；${spec.label} 不輸出聲音，sound 欄仍寫建議的後製音效`}。
+${speak ? `- 人物對著鏡頭開口說話，影片模型會把聲音和嘴型一起生成：每個鏡頭的 narration 就是人物在這個鏡頭說的那一句台詞。人物說話的鏡頭用近景或中景，臉和嘴要清楚看得到；商品或手部特寫的鏡頭，人物邊做邊繼續說。
+- 整支片像同一個人一口氣拍完：同一個地點、同一套服裝、同一個光線，鏡頭之間優先用運鏡銜接（推近商品、拉回人物、跟著手移動），少用硬切。
+- ` : voice ? "- 人物不開口說話（不對嘴）；說明用 narration（畫外旁白）帶，後製配音疊上去。" : "- 不要自編台詞或旁白；人物不開口說話。"}${speak ? "除了台詞，" : ""}聲音只用非語言的現場音（例如 soft room tone, cap click, fabric rustle, pouring sound）${spec.audio ? "" : `；${spec.label} 不輸出聲音，sound 欄仍寫建議的後製音效`}。
 - 畫面裡不出現文字；字幕另外由 subtitle 欄位提供，後製再疊上去。
 
 【每個鏡頭的欄位】
@@ -512,7 +518,8 @@ ${voice ? "- 人物不開口說話（不對嘴）；說明用 narration（畫外
 - sound：聲音。
 - seconds：這個鏡頭的秒數。
 - prompt：${perShotFrames ? "這個鏡頭的關鍵幀圖" : "這個鏡頭開始那一格的畫面（只有每個 Clip 的第一個鏡頭會真的生成成首幀圖）"}提示詞，規則如下。
-- subtitle：字幕，規則如下。${voice ? `
+- subtitle：字幕，規則如下。${speak ? `
+- narration：人物在這個鏡頭開口說的台詞，繁體中文第一人稱口語，像對朋友講話，短句、不用書面語；每秒最多 4 個字（這個鏡頭 seconds 秒 × 4），講得完才寫。每個鏡頭都要有，連起來是一段通順的話。subtitle 寫這句台詞的精簡版（同一個意思）。` : voice ? `
 - narration：這個鏡頭的畫外旁白，繁體中文第一人稱口語，像朋友在分享；每秒最多 4 個字（這個鏡頭 seconds 秒 × 4），講得完才寫。subtitle 寫 narration 的精簡版（同一個意思）。` : ""}
 
 【prompt（關鍵幀圖）的規則】
@@ -523,7 +530,7 @@ ${SHOT_RULES}
 - 商品必須清楚可辨識，不要變形，不要出現第二種商品。
 
 【subtitle（字幕）的規則】
-- 繁體中文，每句 8–18 字，第一人稱口語。這是後製疊在畫面上的字幕，不是人物說的話。
+- 繁體中文，每句 8–18 字，第一人稱口語。${speak ? "這是後製疊在畫面上的字幕，內容是人物那句台詞的精簡版。" : "這是後製疊在畫面上的字幕，不是人物說的話。"}
 - 第一個鏡頭的字幕就是鉤子。不要用暖場句（大家好、今天要分享）、自我介紹、弱疑問句（有沒有人跟我一樣）、形容詞堆疊（超好用又實用）。
 - 只能寫圖片上看得到的特徵與賣家提供的賣點，不要編造成分、價格、折扣或數據；不要寫療效、醫療功效、「保證有效」「第一」「最」這類宣稱。
 - 最後一個鏡頭的字幕是行動呼籲${req.cta?.trim() ? `，照賣家的 CTA：${req.cta.trim()}` : "，要具體（例如：點連結看看、留言＋1 我私訊你）"}。
@@ -534,9 +541,9 @@ ${SHOT_RULES}
 【clips：影片提示詞】共 ${clipCount} 個 Clip。每個 Clip 給 shots（屬於這個 Clip 的鏡頭編號，從 1 開始、依序、連續，所有 Clip 合起來剛好涵蓋全部鏡頭${clipCount === 1 ? "，所以就是全部鏡頭" : `，每個 Clip 的秒數加總不超過 ${spec.maxSeconds} 秒`}）與 motion。motion 的寫法：
 - 英文、電報式（省略冠詞與繫動詞），一整段，${Math.min(2500, 400 + req.count * 260)} 個字元以內。
 - 開頭先寫兩行鎖定，之後每個鏡頭都沿用、不改字：Style lock: vertical 9:16 handheld smartphone UGC footage, natural light, realistic skin and fabric, no filters. Subject lock: （人物的髮型、服裝、體型，一句英文）; （商品的品類、形狀、顏色、材質、包裝，一句英文）.
-- 接著依序寫每個鏡頭：Shot N (起–迄秒，以 Clip 起點從 0 計算, framing, camera)${perShotFrames ? ", opens on @image_N" : ""}: 主體動作 + 鏡頭運動 + 光線或氛圍的細微變化。第二個鏡頭起，開頭寫 hard cut to 或 match cut to。每個鏡頭的動作開頭先用半句話回引人物或商品（例如 same woman, same bottle）。
-- 只寫非語言聲音（Sound: …）${spec.audio ? "" : "，可以省略"}；不寫台詞、旁白、配樂。
-- 結尾固定加上：The product keeps its exact shape, color and label in every shot. No text overlay, no subtitles, no speech.${userExtras(req)}
+- 接著依序寫每個鏡頭：Shot N (起–迄秒，以 Clip 起點從 0 計算, framing, camera)${perShotFrames ? ", opens on @image_N" : ""}: 主體動作 + 鏡頭運動 + 光線或氛圍的細微變化。${speak ? "第二個鏡頭起，優先用連續運鏡銜接（camera pushes in to、pulls back to、pans to、follows the hand to），真的要換景別才寫 cut to。" : "第二個鏡頭起，開頭寫 hard cut to 或 match cut to。"}每個鏡頭的動作開頭先用半句話回引人物或商品（例如 same woman, same bottle）。
+- 只寫非語言聲音（Sound: …）${spec.audio ? "" : "，可以省略"}；${speak ? "台詞的字不要寫進 motion（系統會把每個鏡頭的 narration 自動接在後面），但人物說話的鏡頭要寫出她正在對鏡頭說話（talks to camera, lips moving naturally, small hand gestures）；不寫旁白、配樂。" : "不寫台詞、旁白、配樂。"}
+- 結尾固定加上：The product keeps its exact shape, color and label in every shot. No text overlay, no subtitles${speak ? "" : ", no speech"}.${userExtras(req)}
 
 【music：配樂提示詞】這支片會在後製加一段純音樂。依這支片的內容與情緒曲線寫一段英文的配樂提示詞，280 個字元以內，逗號分隔，依序是：曲風（一到兩種，要配得上商品與受眾，不要每次都是 upbeat acoustic）、主要樂器與音色（兩到三樣）、速度（寫出大約的 BPM）、混音與空間感、隨時間的變化（開頭鉤子怎麼進、中段怎麼鋪、結尾行動呼籲前怎麼收）、情緒。純音樂，不要人聲與歌詞；要留空間給旁白，不搶話；不寫歌手、樂團或歌名。
 
@@ -553,6 +560,10 @@ shots 陣列必須剛好 ${req.count} 個元素，clips 陣列剛好 ${clipCount
 
 export function ugcModel(req: Pick<PlanRequest, "videoModel">): VideoModelKey {
   return req.videoModel ?? "kling";
+}
+/** Does the person speak on camera? Only when asked for and the model makes its own audio. */
+export function ugcSpeaks(req: Pick<PlanRequest, "videoModel" | "speak">): boolean {
+  return req.speak === true && VIDEO_MODELS[ugcModel(req)].audio;
 }
 export function ugcSeconds(req: Pick<PlanRequest, "totalSeconds">): number {
   return req.totalSeconds ?? UGC_DEFAULT_SECONDS;
@@ -861,11 +872,11 @@ export function createPhotosetPlanner(objectStorageService: ObjectStorageService
                     purpose: { type: "string" }, framing: { type: "string" }, angle: { type: "string" },
                     camera: { type: "string" }, action: { type: "string" }, sound: { type: "string" },
                     subtitle: { type: "string" }, seconds: { type: "number", minimum: UGC_MIN_SHOT_SECONDS, maximum: UGC_MAX_SECONDS },
-                    ...(body.voiceover ? { narration: { type: "string" } } : {}),
+                    ...(body.voiceover || ugcSpeaks(body) ? { narration: { type: "string" } } : {}),
                   } : {}),
                 },
                 required: body.mode === "ugc"
-                  ? ["title", "purpose", "framing", "angle", "camera", "action", "sound", "seconds", "prompt", "subtitle", ...(body.voiceover ? ["narration"] : [])]
+                  ? ["title", "purpose", "framing", "angle", "camera", "action", "sound", "seconds", "prompt", "subtitle", ...(body.voiceover || ugcSpeaks(body) ? ["narration"] : [])]
                   : ["title", "prompt"],
               },
             },

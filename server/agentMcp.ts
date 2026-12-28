@@ -82,8 +82,9 @@ export const MCP_PATH = "/api/mcp";
  * 工具清單或參數有變動就調高版本，並在 MCP_CHANGELOG 最前面加一行（initialize 的 instructions 會帶最近幾筆，
  * 串接端可以用 serverInfo.version 判斷要不要重新檢查白名單）。
  */
-export const MCP_SERVER_INFO = { name: "aichuang-creative-studio", version: "1.4.0" };
+export const MCP_SERVER_INFO = { name: "aichuang-creative-studio", version: "1.5.0" };
 export const MCP_CHANGELOG = [
+  "1.5.0（2026-12-28）：影片模型新增 happywan（HappyWan：一次 2–45 秒、一鏡到底，人物自己開口說話，聲音和嘴型一起生成；720p 每秒 6、1080p 每秒 12 積分；生成較久，45 秒約 25 分鐘）。ugc_write_script、ugc_make_video、ugc_make_videos、quote 的 video_model 都可以填；ugc_finish 的 clips_have_dialogue=true 時配樂會自動壓低。",
   "1.4.0（2026-12-28）：drama_animate 新增 one_take（預設 true）：相連的幕合成一段一次拍完（一段最長 30 秒），拍好自動切回每一幕，積分不變；回傳多了 takes（分成幾段）。",
   "1.3.0（2026-12-28）：新增 search_prompt_library（提示詞模組庫：運鏡、景別、表情、動作、出場、真實感、光線、畫風、版型、圖片類型，可直接接在提示詞後面，另有十一個現成流程，用 flow_id 取步驟與範本；帳號要由管理員開通或是 AI 大學會員，沒開通回 prompt_library_not_enabled）；新增 design_character（用文字做角色定妝圖，動漫、3D、動物、吉祥物都可以）與 create_character（把圖片存成角色）；check_progress 新增 kind=image；模組庫共 525 條繁體詞句（含圖片範例 100 條、影片範例 108 條），另有 20 份本站的繁體完整範本（site- 開頭）與 34 份照授權收錄的第三方原文（27 個分類完整範本、7 份參考手冊），用 doc_id 讀全文；新增 admin_grant_prompt_library（只有網站管理員的連線能用，替帳號開通模組庫或標記 AI 大學會員）。",
   "1.2.0（2026-12-28）：積分不再有單次上限，max_credits 改成選填（不給就不設上限）；check_progress、get_job、relay_get_result 新增 wait_seconds（伺服器等到做完或時間到才回，最多 25 秒），還在跑時回 poll_after_seconds；新增 ugc_make_videos（一段一鏡一次送多段）；ugc_write_script 的 shots 新增 dialogue_suggestion，另回 single_shot_clips 與 dialogue_note；人物參考表改成淺灰棚拍平光、角度對齊，並新增 anchors（全程不變的特徵，參考表與每段影片都可帶）；新增 relay_usage（開發者 STUDIO 用量與最近任務）；relay 還沒開通時錯誤帶 next 說明去哪裡開通。",
@@ -170,7 +171,7 @@ const quoteInput = z.object({
   model: z.enum(["seedream", "gpt"]).optional().default("seedream"),
   size: z.string().refine(v => SIZE_VALUES.includes(v), "size 必須是 list_options 列出的尺寸之一").optional(),
   seconds: z.number().int().min(1).max(60).optional(),
-  video_model: z.enum(["wan", "kling", "seedance"]).optional().default("kling"),
+  video_model: z.enum(["wan", "kling", "seedance", "happywan"]).optional().default("kling"),
   resolution: z.enum(["720p", "1080p"]).optional().default("720p"),
   narration_lines: z.number().int().min(0).max(8).optional().default(0),
   music: z.boolean().optional().default(true),
@@ -269,7 +270,7 @@ const BASE_MCP_TOOLS = [
         kind: { type: "string", enum: QUOTE_KINDS, description: "photoset 套圖；image 單張或少量圖片；ugc_keyframes UGC 關鍵幀；ugc_video UGC 一段影片；ugc_finish UGC 完片後製" },
         count: S.int("張數。套圖 2–10，圖片 1–4，關鍵幀 1–8。", 1, PARTNER_PRICING.photosetCount.max),
         seconds: S.int("ugc_video：這一段幾秒。ugc_finish：整支片長幾秒。", 1, 60),
-        video_model: { type: "string", enum: ["wan", "kling", "seedance"], description: "ugc_video 用的模型，預設 kling。" },
+        video_model: { type: "string", enum: ["wan", "kling", "seedance", "happywan"], description: "ugc_video 用的模型，預設 kling。" },
         resolution: { type: "string", enum: ["720p", "1080p"], description: "ugc_video 的畫質，預設 720p。" },
         narration_lines: S.int("ugc_finish：要配音的旁白句數（有給 voice 時，narration 不是空的鏡頭數），預設 0。", 0, 8),
         music: S.bool("ugc_finish：加配樂，預設 true。"),

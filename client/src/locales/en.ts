@@ -3843,4 +3843,8 @@ export const en: Record<string, string> = {
   "把漫畫做成影片": "Turn the comic into a video",
   "想先看效果：先試第 {0} 格（{1} 積分）": "Want a preview first? Try panel {0} ({1} credits)",
   "進階：一格一格各自生成（比較慢，格子之間比較不連貫）": "Advanced: generate each panel on its own (slower, and panels connect less smoothly)",
+  "阿里 HappyWan，一次最長 45 秒、一鏡到底，人物自己開口說話，聲音和嘴型一起生成，最自然；生成比較久。": "Alibaba HappyWan: up to 45 seconds in one take. The person speaks on camera, with voice and lip movement made together, so it looks the most natural. Takes longer to make.",
+  "影片生成中，片子越長越久，大約 10 到 30 分鐘，可以先離開，做好會在這裡": "Making the video. Longer videos take longer, about 10 to 30 minutes. You can leave; it will be here when done",
+  "人物自己開口說（聲音和嘴型由影片模型一起生成，最自然；不另外收配音費）": "The person speaks on camera (the video model makes the voice and lip movement together, the most natural; no extra voice fee)",
+  "台詞（人物開口說，每秒約 4 個字）": "Line (spoken by the person, about 4 characters per second)",
 };

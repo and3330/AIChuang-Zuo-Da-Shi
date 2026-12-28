@@ -131,6 +131,7 @@ bearer_token_env_var = "AICHUANG_MCP_TOKEN"
 
 `initialize` 回的 `serverInfo.version` 在工具清單或參數有變動時會調高，`instructions` 最後附最近幾筆變更（`server/agentMcp.ts` 的 `MCP_CHANGELOG`）。串接端可以記住上次的版本，不一樣時再重新檢查工具白名單。
 
+- 1.5.0（2026-12-28）：影片模型新增 `happywan`（HappyWan：一次 2–45 秒、一鏡到底，人物自己開口說話，聲音和嘴型一起生成；720p 每秒 6、1080p 每秒 12 積分；生成較久，45 秒約 25 分鐘）。`ugc_write_script`、`ugc_make_video`、`ugc_make_videos`、`quote` 的 `video_model` 都可以填；`ugc_finish` 的 `clips_have_dialogue=true` 時配樂會自動壓低。
 - 1.4.0（2026-12-28）：`drama_animate` 新增 `one_take`（預設 true）：相連的幕合成一段一次拍完（一段最長 30 秒，整集 30 秒內就是一支），拍好自動切回每一幕，積分不變；回傳多了 `takes`。設 false 就一幕一幕各自生成。
 - 1.3.0（2026-12-28）：新增 `search_prompt_library`（提示詞模組庫與現成流程；帳號要由管理員在後台開通，或標記為 AI 大學會員，沒開通回 `prompt_library_not_enabled`）、`design_character`（用文字做角色定妝圖，不限真人）、`create_character`（把圖片存成角色）；`check_progress` 新增 `kind=image`；模組庫另有 34 份第三方原文（`doc_id` 讀全文，來源與授權見 `docs/third-party-prompts.md`）；新增 `admin_grant_prompt_library`（只有網站管理員的連線能用）。
 - 1.2.0（2026-12-28）：積分不再有單次上限，`max_credits` 改選填；查進度的三個工具新增 `wait_seconds` 與 `poll_after_seconds`；新增 `ugc_make_videos`（一次送多段）；`ugc_write_script` 新增 `dialogue_suggestion`；新增 `relay_usage`；開發者 STUDIO 還沒開通時錯誤帶 `next`。

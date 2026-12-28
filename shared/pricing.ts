@@ -107,6 +107,13 @@ export const VIDEO_MODELS = {
     perSecond: { "720p": 18, "1080p": 35 }, ratios: ["16:9", "9:16", "1:1", "4:3", "3:4", "21:9"], audio: true,
     minSeconds: 4, maxSeconds: 30, keyframes: 1,
   },
+  // 老闆 2026-12-28 定價 6／12 積分。AtlasCloud 報價（2026-12-28）：720p 每秒 US$0.09、1080p 每秒 US$0.18，約成本 2.1 倍
+  // （扣 8% 金流手續費後約 1.9 倍；1 積分＝NT$1、1 美元＝NT$32）。2026-12-28 實測 45 秒約 25 分鐘。
+  happywan: {
+    label: "HappyWan", desc: "阿里 HappyWan，一次最長 45 秒、一鏡到底，人物自己開口說話，聲音和嘴型一起生成，最自然；生成比較久。",
+    perSecond: { "720p": 6, "1080p": 12 }, ratios: ["16:9", "9:16", "1:1", "4:3", "3:4", "21:9"], audio: true,
+    minSeconds: 2, maxSeconds: 45, keyframes: 1,
+  },
 } as const;
 
 /** Seconds one generation of this model may run, clamped to what the model accepts. */
@@ -120,10 +127,11 @@ export const VIDEO_MODEL_KEYS = Object.keys(VIDEO_MODELS) as VideoModelKey[];
 export const VIDEO_SECONDS = { min: 4, max: 12, default: 5 } as const;
 export const VIDEO_RATIOS = ["16:9", "9:16", "1:1", "4:3", "3:4", "21:9"] as const;
 
-/** Accepts a key ("kling") or a provider model id ("kwaivgi/kling-v4.0/..."). Anything else is WAN. */
+/** Accepts a key ("kling") or a provider model id ("kwaivgi/kling-v4.0/..."). Anything else is WAN
+ *  ("happywan" is checked first: its name contains "wan"). */
 export function videoModelKey(model: string | null | undefined): VideoModelKey {
   const m = (model ?? "").toLowerCase();
-  return m.includes("kling") ? "kling" : m.includes("seedance") ? "seedance" : "wan";
+  return m.includes("happywan") ? "happywan" : m.includes("kling") ? "kling" : m.includes("seedance") ? "seedance" : "wan";
 }
 
 export function videoCostPerSecond(model: string | null | undefined, resolution: string | null | undefined): number {
