@@ -63,20 +63,20 @@ export function PartnerCharactersPanel() {
         </p>
         <form className="flex flex-col md:flex-row gap-2 mt-4" onSubmit={e => { e.preventDefault(); setApplied({ ownerRef: ownerRef.trim(), id: characterId.trim() }); }}>
           <input value={ownerRef} onChange={e => setOwnerRef(e.target.value)} placeholder={tr("owner_ref（工作區代號）")}
-            className="flex-1 h-10 px-3 rounded-lg border border-gray-300 text-sm" data-testid="input-partner-owner-ref" />
+            className="flex-1 min-h-10 px-3 rounded-lg border border-gray-300 text-sm" data-testid="input-partner-owner-ref" />
           <input value={characterId} onChange={e => setCharacterId(e.target.value)} placeholder={tr("角色代號（選填）")}
-            className="flex-1 h-10 px-3 rounded-lg border border-gray-300 text-sm font-mono" data-testid="input-partner-character-id" />
-          <button type="submit" className="h-10 px-4 rounded-lg bg-purple-600 text-white text-sm font-medium" data-testid="button-partner-character-search">{tr("搜尋")}</button>
+            className="flex-1 min-h-10 px-3 rounded-lg border border-gray-300 text-sm font-mono" data-testid="input-partner-character-id" />
+          <button type="submit" className="min-h-10 px-4 rounded-lg bg-purple-600 text-white text-sm font-medium" data-testid="button-partner-character-search">{tr("搜尋")}</button>
         </form>
         {applied.ownerRef && rows.length > 0 && (
           <div className="flex flex-wrap gap-2 mt-3">
             <button disabled={toggleOwner.isPending}
               onClick={() => { if (window.confirm(tr("確定停用「{0}」的全部 {1} 個角色？", { 0: applied.ownerRef, 1: rows.length }))) toggleOwner.mutate({ ownerRef: applied.ownerRef, disabled: true, reason: askReason() }); }}
-              className="h-9 px-3 rounded-lg border border-red-200 bg-red-50 text-red-700 text-xs font-medium" data-testid="button-disable-owner">
+              className="min-h-9 px-3 rounded-lg border border-red-200 bg-red-50 text-red-700 text-xs font-medium" data-testid="button-disable-owner">
               {tr("停用這個單位的全部角色")}
             </button>
             <button disabled={toggleOwner.isPending} onClick={() => toggleOwner.mutate({ ownerRef: applied.ownerRef, disabled: false })}
-              className="h-9 px-3 rounded-lg border border-gray-200 text-gray-600 text-xs" data-testid="button-enable-owner">
+              className="min-h-9 px-3 rounded-lg border border-gray-200 text-gray-600 text-xs" data-testid="button-enable-owner">
               {tr("全部重新啟用")}
             </button>
           </div>
@@ -111,8 +111,8 @@ export function PartnerCharactersPanel() {
                         : <div className="w-10 h-10 rounded-lg bg-gray-100" />}
                       <div className="min-w-0">
                         <div className="font-medium text-gray-900 truncate">{r.name}</div>
-                        <div className="text-[11px] font-mono text-gray-400 truncate">{r.id}</div>
-                        <div className="text-[11px] text-gray-400">{tr("參考圖 {0}・四視圖 {1}", { 0: r.reference_image_urls.length, 1: r.four_view_urls.length })}</div>
+                        <div className="text-[0.6875rem] font-mono text-gray-400 truncate">{r.id}</div>
+                        <div className="text-[0.6875rem] text-gray-400">{tr("參考圖 {0}・四視圖 {1}", { 0: r.reference_image_urls.length, 1: r.four_view_urls.length })}</div>
                       </div>
                     </div>
                   </td>
@@ -139,7 +139,7 @@ export function PartnerCharactersPanel() {
           </table>
         </div>
       )}
-      <p className="px-5 py-3 border-t border-gray-100 text-[11px] text-gray-400">{tr("最多顯示 200 筆，請用 owner_ref 或角色代號縮小範圍。")}</p>
+      <p className="px-5 py-3 border-t border-gray-100 text-[0.6875rem] text-gray-400">{tr("最多顯示 200 筆，請用 owner_ref 或角色代號縮小範圍。")}</p>
     </div>
   );
 }

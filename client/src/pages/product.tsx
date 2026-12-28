@@ -264,15 +264,15 @@ export default function ProductPage() {
               <button onClick={() => fileRef.current?.click()} disabled={busy}
                 className="w-24 h-24 rounded-xl border-2 border-dashed border-slate-300 hover:border-indigo-400 text-slate-400 hover:text-indigo-500 flex flex-col items-center justify-center gap-1 disabled:opacity-50" data-testid="button-product-add">
                 <i className={`fas ${uploading ? "fa-spinner fa-spin" : "fa-plus"} text-lg`} />
-                <span className="text-[11px] font-medium">{productImages.length === 0 ? tr("上傳商品照") : tr("再加一張")}</span>
+                <span className="text-[0.6875rem] font-medium">{productImages.length === 0 ? tr("上傳商品照") : tr("再加一張")}</span>
               </button>
             )}
           </div>
-          <p className="text-[11px] text-slate-500 mt-2">{tr("最多 {0} 張。背景乾淨、商品完整清楚的照片效果最好；有不同角度可以一起放。", { 0: MAX_PRODUCT_IMAGES })}</p>
+          <p className="text-[0.6875rem] text-slate-500 mt-2">{tr("最多 {0} 張。背景乾淨、商品完整清楚的照片效果最好；有不同角度可以一起放。", { 0: MAX_PRODUCT_IMAGES })}</p>
           <label className="block mt-3">
             <span className="text-xs text-slate-600">{tr("商品名稱（選填）")}</span>
             <input value={productName} onChange={e => { setProductName(e.target.value.slice(0, 80)); }} placeholder={tr("例如：玫瑰保濕精華 30ml")}
-              className="mt-1 w-full h-11 px-3 border border-slate-200 rounded-xl text-sm" data-testid="input-product-name" />
+              className="mt-1 w-full min-h-11 px-3 border border-slate-200 rounded-xl text-sm" data-testid="input-product-name" />
           </label>
           <div className="mt-3">
             <div className="flex items-center justify-between gap-2">
@@ -305,7 +305,7 @@ export default function ProductPage() {
                 );
               })}
               <button onClick={() => setShowWizard(true)} disabled={busy} className="shrink-0 w-24 rounded-xl border-2 border-dashed border-slate-300 text-slate-400 hover:text-indigo-500 hover:border-indigo-400 flex flex-col items-center justify-center gap-1">
-                <i className="fas fa-plus" /><span className="text-[11px]">{tr("新角色")}</span>
+                <i className="fas fa-plus" /><span className="text-[0.6875rem]">{tr("新角色")}</span>
               </button>
             </div>
           )}
@@ -317,7 +317,7 @@ export default function ProductPage() {
             {TEMPLATES.map(t => (
               <button key={t.id} onClick={() => { setTemplateId(t.id); resetPlan(); }} disabled={busy} className={`p-3 ${chip(templateId === t.id)}`} data-testid={`product-template-${t.id}`}>
                 <span className="block text-sm font-bold text-slate-900"><i className={`fas ${t.icon} text-indigo-500 mr-1.5 text-xs`} />{t.label}</span>
-                <span className="block text-[11px] text-slate-500 mt-0.5 leading-snug">{t.desc}</span>
+                <span className="block text-[0.6875rem] text-slate-500 mt-0.5 leading-snug">{t.desc}</span>
               </button>
             ))}
           </div>
@@ -327,18 +327,18 @@ export default function ProductPage() {
               <EnhancePromptButton value={extra} onChange={v => setExtra(v.slice(0, 300))} kind="copy" context={productName} disabled={busy} testId="enhance-product-extra" />
             </div>
             <input value={extra} onChange={e => setExtra(e.target.value.slice(0, 300))} placeholder={tr("例如：在咖啡店、穿白色襯衫、多一點特寫")}
-              className="mt-1 w-full h-11 px-3 border border-slate-200 rounded-xl text-sm" data-testid="input-product-extra" aria-label={tr("其他要求")} />
+              className="mt-1 w-full min-h-11 px-3 border border-slate-200 rounded-xl text-sm" data-testid="input-product-extra" aria-label={tr("其他要求")} />
           </div>
           <div className="grid grid-cols-2 gap-3 mt-3">
             <label className="block">
               <span className="text-xs text-slate-600">{tr("張數")}</span>
-              <select value={count} onChange={e => { setCount(Number(e.target.value)); resetPlan(); }} disabled={busy} className="mt-1 w-full h-11 px-2 border border-slate-200 rounded-xl text-sm bg-white" data-testid="select-product-count">
+              <select value={count} onChange={e => { setCount(Number(e.target.value)); resetPlan(); }} disabled={busy} className="mt-1 w-full min-h-11 px-2 border border-slate-200 rounded-xl text-sm bg-white" data-testid="select-product-count">
                 {Array.from({ length: MAX_SHOTS - MIN_SHOTS + 1 }, (_, i) => MIN_SHOTS + i).map(n => <option key={n} value={n}>{tr("{0} 張", { 0: n })}</option>)}
               </select>
             </label>
             <label className="block">
               <span className="text-xs text-slate-600">{tr("比例")}</span>
-              <select value={ratioId} onChange={e => setRatioId(e.target.value as ImageRatioId)} disabled={busy} className="mt-1 w-full h-11 px-2 border border-slate-200 rounded-xl text-sm bg-white" data-testid="select-product-ratio">
+              <select value={ratioId} onChange={e => setRatioId(e.target.value as ImageRatioId)} disabled={busy} className="mt-1 w-full min-h-11 px-2 border border-slate-200 rounded-xl text-sm bg-white" data-testid="select-product-ratio">
                 {IMAGE_RATIOS.map(r => <option key={r.id} value={r.id}>{r.label}・{r.hint}</option>)}
               </select>
             </label>
@@ -351,7 +351,7 @@ export default function ProductPage() {
             className="mt-4 w-full h-12 rounded-xl bg-indigo-600 text-white text-sm font-semibold disabled:opacity-40" data-testid="button-product-plan">
             {planMutation.isPending ? tr("AI 規劃中…") : plan ? tr("重新規劃") : tr("規劃 {0} 個鏡頭與文案（免費）", { 0: count })}
           </button>
-          {!inputsReady && <p className="text-[11px] text-slate-400 mt-2 text-center">{productImages.length === 0 ? tr("先上傳商品照。") : tr("再選一個角色。")}</p>}
+          {!inputsReady && <p className="text-[0.6875rem] text-slate-400 mt-2 text-center">{productImages.length === 0 ? tr("先上傳商品照。") : tr("再選一個角色。")}</p>}
         </Section>
 
         {plan && (
@@ -363,10 +363,10 @@ export default function ProductPage() {
               <div className="mt-3 rounded-2xl bg-amber-50 border border-amber-200 p-3" data-testid="product-caption">
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-xs font-bold text-slate-900"><i className="fas fa-pen-nib text-amber-500 mr-1.5" />{tr("貼文文案")}</span>
-                  <button onClick={copyPost} className="h-8 px-3 rounded-lg bg-white border border-amber-300 text-xs font-semibold text-amber-800" data-testid="button-product-copy">{tr("複製")}</button>
+                  <button onClick={copyPost} className="min-h-8 px-3 rounded-lg bg-white border border-amber-300 text-xs font-semibold text-amber-800" data-testid="button-product-copy">{tr("複製")}</button>
                 </div>
                 <p className="text-sm text-slate-800 mt-2 whitespace-pre-wrap leading-relaxed">{postText}</p>
-                <p className="text-[11px] text-slate-500 mt-2">{tr("文案由 AI 撰寫，發布前請自己確認內容是否符合商品實際情況與平台的廣告規範。")}</p>
+                <p className="text-[0.6875rem] text-slate-500 mt-2">{tr("文案由 AI 撰寫，發布前請自己確認內容是否符合商品實際情況與平台的廣告規範。")}</p>
               </div>
             )}
 
@@ -443,7 +443,7 @@ export default function ProductPage() {
         <div className="fixed inset-0 z-[70] bg-black/85 flex items-center justify-center p-4" onClick={() => setPreview("")}>
           <img src={preview} alt={tr("放大檢視")} className="max-w-full max-h-full rounded-xl" />
           <a href={preview} download target="_blank" rel="noreferrer" onClick={e => e.stopPropagation()}
-            className="absolute bottom-6 h-11 px-5 rounded-full bg-white text-slate-900 text-sm font-semibold flex items-center"><i className="fas fa-download mr-2 text-xs" />{tr("下載")}</a>
+            className="absolute bottom-6 min-h-11 px-5 rounded-full bg-white text-slate-900 text-sm font-semibold flex items-center"><i className="fas fa-download mr-2 text-xs" />{tr("下載")}</a>
         </div>
       )}
       {showWizard && <CharacterWizard onClose={() => setShowWizard(false)} onCreated={(id) => { setCharacterId(id); resetPlan(); }} />}

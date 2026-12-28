@@ -64,10 +64,10 @@ export default function EmbedBar() {
     <>
       <div className="fixed left-3 right-3 md:left-auto md:right-4 bottom-[calc(64px+env(safe-area-inset-bottom))] md:bottom-4 z-[60] flex items-center gap-2 rounded-full bg-slate-900/95 text-white shadow-xl pl-4 pr-1.5 py-1.5" data-testid="embed-bar">
         <span className="text-xs font-medium flex-1 md:flex-none">{tr("客戶小鎮創作模式")}</span>
-        <button onClick={() => setPicking(true)} className="h-9 px-3 rounded-full bg-white text-slate-900 text-sm font-semibold active:bg-slate-100" data-testid="embed-pick">
+        <button onClick={() => setPicking(true)} className="min-h-9 px-3 rounded-full bg-white text-slate-900 text-sm font-semibold active:bg-slate-100" data-testid="embed-pick">
           {tr("挑成品送回小鎮")}
         </button>
-        <button onClick={done} className="h-9 px-3 rounded-full bg-indigo-500 text-white text-sm font-semibold active:bg-indigo-600" data-testid="embed-done">
+        <button onClick={done} className="min-h-9 px-3 rounded-full bg-indigo-500 text-white text-sm font-semibold active:bg-indigo-600" data-testid="embed-done">
           {tr("完成")}
         </button>
       </div>

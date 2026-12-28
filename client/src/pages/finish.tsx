@@ -135,7 +135,7 @@ export default function FinishPage() {
                 <video src={active.videoUrl} controls playsInline className="w-full max-h-[70vh] rounded-2xl bg-black" data-testid="finish-video" />
                 <div className="mt-3 flex items-center justify-between gap-3 flex-wrap">
                   <p className="text-sm text-slate-600">{tr("共使用 {c} 積分。", { c: active.creditsUsed ?? 0 })}</p>
-                  <a href={active.videoUrl} download target="_blank" rel="noreferrer" className="inline-flex items-center gap-2 h-12 px-5 rounded-full bg-fuchsia-600 text-white text-base font-bold" data-testid="finish-download">
+                  <a href={active.videoUrl} download target="_blank" rel="noreferrer" className="inline-flex items-center gap-2 min-h-12 px-5 rounded-full bg-fuchsia-600 text-white text-base font-bold" data-testid="finish-download">
                     <i className="fas fa-download" aria-hidden="true" />{tr("下載")}
                   </a>
                 </div>
@@ -156,7 +156,7 @@ export default function FinishPage() {
             : videos.length === 0 ? (
               <div className="text-center py-6">
                 <p className="text-base text-slate-600">{tr("你還沒有做好的影片。先去做一支數位人吧。")}</p>
-                <Link href="/avatar"><span className="inline-flex items-center gap-2 mt-4 h-12 px-6 rounded-full bg-amber-500 text-white text-base font-bold cursor-pointer">{tr("去數位人區")}</span></Link>
+                <Link href="/avatar"><span className="inline-flex items-center gap-2 mt-4 min-h-12 px-6 rounded-full bg-amber-500 text-white text-base font-bold cursor-pointer">{tr("去數位人區")}</span></Link>
               </div>
             ) : (
               <div className="grid grid-cols-3 sm:grid-cols-4 gap-2" data-testid="finish-sources">
@@ -169,7 +169,7 @@ export default function FinishPage() {
                       {v.poster
                         ? <img src={v.poster} alt="" loading="lazy" className="w-full h-full object-cover" />
                         : <video src={`${v.url}#t=0.1`} muted playsInline preload="metadata" className="w-full h-full object-cover" />}
-                      {!v.poster && v.prompt && <span className="absolute inset-x-0 top-0 p-1.5 text-[11px] leading-tight text-white bg-gradient-to-b from-black/70 to-transparent line-clamp-2 text-left">{v.prompt}</span>}
+                      {!v.poster && v.prompt && <span className="absolute inset-x-0 top-0 p-1.5 text-[0.6875rem] leading-tight text-white bg-gradient-to-b from-black/70 to-transparent line-clamp-2 text-left">{v.prompt}</span>}
                       {v.source === "avatar" && <span className="absolute left-1.5 bottom-1.5 px-2 py-0.5 rounded-full bg-black/60 text-white text-xs font-semibold">{tr("數位人")}</span>}
                       {on && <i className="fas fa-circle-check absolute top-1.5 right-1.5 text-2xl text-fuchsia-500 bg-white rounded-full" aria-hidden="true" />}
                     </button>
@@ -210,7 +210,7 @@ export default function FinishPage() {
 
           <label className="block text-base font-bold text-slate-800 mt-5 mb-2" htmlFor="finish-title">{tr("大標題（可不填）")}</label>
           <input id="finish-title" value={title} onChange={e => setTitle(e.target.value.slice(0, FINISH_TITLE_MAX))} placeholder={tr("例如：招牌牛肉麵開賣")}
-            className="w-full h-14 px-4 border-2 border-slate-200 rounded-2xl text-lg" data-testid="finish-title" />
+            className="w-full min-h-14 px-4 border-2 border-slate-200 rounded-2xl text-lg" data-testid="finish-title" />
 
           <p className="text-base font-bold text-slate-800 mt-5 mb-1">{tr("下方人名條（可不填）")}</p>
           <p className="text-sm text-slate-500 mb-2">{tr("影片開頭會在畫面左下方顯示幾秒，讓人知道是誰在說話。")}</p>

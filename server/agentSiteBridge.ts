@@ -28,6 +28,12 @@ export const AGENT_SITE_PATHS: Array<[string, RegExp]> = [
   ["GET", /^\/api\/auth\/me$/],
   ["POST", /^\/api\/photosets\/plan$/],
   ["POST", /^\/api\/image-generations$/],
+  ["GET", /^\/api\/image-generations\/[\w-]{1,80}$/],
+  ["POST", /^\/api\/character-library$/],
+  ["GET", /^\/api\/prompt-library$/],
+  ["GET", /^\/api\/prompt-library\/docs\/[\w-]{1,80}$/],
+  // 只有管理員的帳號過得了網站那一關（requireAdmin）；其他人會得到 403。
+  ["POST", /^\/api\/admin\/prompt-library-access$/],
   ["GET", /^\/api\/batch-generations\/[\w-]{1,80}$/],
   ["POST", /^\/api\/video-generations$/],
   ["GET", /^\/api\/video-generations\/[\w-]{1,80}$/],

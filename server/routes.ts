@@ -11,7 +11,7 @@ import { randomBytes, randomInt } from "crypto";
 import bcrypt from "bcryptjs";
 import Stripe from "stripe";
 import { airwallexConfigured, createIntent, getIntent, hostedCheckoutUrl, webhookIsGenuine, type AirwallexIntent } from "./airwallex";
-import { lineLoginConfigured, lineAuthorizeUrl, lineProfileFromCode, lineCallbackAction, newLineLoginState, type LineLoginState } from "./lineLogin";
+import { lineLoginConfigured, lineAuthorizeUrl, lineProfileFromCode, lineProfileFromIdToken, lineLiffId, type LineProfile, lineCallbackAction, newLineLoginState, type LineLoginState } from "./lineLogin";
 import { linePlaceholderEmail, realEmail } from "@shared/lineAccount";
 import { newebpayConfigured, buildPaymentForm, readPaidNotice, orderNoFor, userIdFromOrderNo, NEWEBPAY_LIMITS, type NewebpayMethod } from "./newebpay";
 import { ATLAS_SEED_MODEL, createAtlasSeedClient } from "./atlasSeed";
@@ -25,6 +25,14 @@ import { ObjectStorageService } from "./objectStorage";
 import { BunnyStorageService, addWatermark } from "./bunnyStorage";
 import { enhanceImagePrompt, enhanceVideoPrompt, plainImagePrompt } from "./promptEnhancer";
 import { GOLD_MEMBERSHIP, IMAGE_COST, MEMBERSHIP, MIN_TOPUP, TRIAL, topupCredits, SIGNUP_CREDITS, VIDEO_COST_PER_SECOND, VIDEO_MODELS, clampVideoSeconds, imageCost, textToImageCost, videoCostPerSecond, videoModelKey, UGC_FINISH_COST, soundFxCost } from "@shared/pricing";
+import { PROMPT_CATEGORIES, canUsePromptLibrary } from "@shared/promptLibrary";
+import { PROMPT_FLOWS, PROMPT_SNIPPETS } from "./promptSnippets";
+import { PROMPT_DOCS as THIRD_PARTY_DOCS } from "./promptDocs";
+import { SITE_TEMPLATES } from "./promptTemplates";
+import { ComposeError, composePrompts, composeTooMany } from "./promptCompose";
+
+/** 模組庫的完整範本：本站自己寫的繁體範本在前，照授權收錄的第三方原文在後。 */
+const PROMPT_DOCS = [...SITE_TEMPLATES, ...THIRD_PARTY_DOCS];
 import { ADULT_AGE, GOLD_ZONE_HEADER, GOLD_ZONE_VALUE, ageFromBirthDate, canUseNsfw, containsMinorTerms, containsNsfw, goldApplicationDone, hasAdultConsent } from "@shared/safety";
 import sharp from "sharp";
 import { registerDramaLibraryRoutes, writeDramaMotionPrompt } from "./dramaLibrary";
@@ -32,7 +40,7 @@ import { registerDramaSimpleRoutes, releaseStalledEpisode } from "./dramaSimple"
 import { clearSceneVideo } from "@shared/dramaSimple";
 import { makeImageLoader, writeDramaScript, dramaDirections, planNextEpisode, scriptToScenes } from "./dramaWriter";
 import { DRAMA_VOICE_COST, speechRequest, dramaSceneVoice, needsDramaVoice, isDramaVoice } from "@shared/dramaVoices";
-import { ugcFinishCost } from "@shared/ugcFinish";
+import { ugcFinishCost, UGC_FINISH_MAX_CLIPS } from "@shared/ugcFinish";
 import { mediaToolsReady, MEDIA_TOOLS_MISSING } from "./mediaTools";
 import { registerPhotosetRoutes, createPhotosetPlanner } from "./photoset";
 import { registerEnhanceRoutes } from "./enhancePrompt";
@@ -72,7 +80,7 @@ import { setAtlasUsageListener, atlasGenerateSpeech, atlasFinishKlingDraft, atla
 import { partnerStore, embedWalletAccount, createPartnerImageIngestor, createPartnerUploadStore } from "./partnerStore";
 import { atlasSizeDimensions } from "./atlasProvider";
 import { assertAllowedRemoteUrl as ssrfAssertAllowedRemoteUrl, assertPublicHttpsUrl, fetchImageWithLimits } from "./ssrfGuard";
-import { atlasGenerateImage, atlasGenerateVideo, atlasGenerateTextVideo, atlasIsConfigured, ATLAS_EDIT_MODEL, ATLAS_T2I_MODEL, ATLAS_GPT_T2I_MODEL, ATLAS_GEMINI_T2I_MODEL, ATLAS_I2V_MODEL, ATLAS_T2V_MODEL, ATLAS_KLING_I2V_MODEL, ATLAS_KLING_T2V_MODEL, ATLAS_SEEDANCE_I2V_MODEL, ATLAS_SEEDANCE_T2V_MODEL, ATLAS_MAX_REFERENCE_IMAGES } from "./atlasProvider";
+import { atlasGenerateImage, atlasGenerateVideo, atlasGenerateTextVideo, atlasIsConfigured, ATLAS_EDIT_MODEL, ATLAS_T2I_MODEL, ATLAS_GPT_T2I_MODEL, ATLAS_GEMINI_T2I_MODEL, ATLAS_I2V_MODEL, ATLAS_T2V_MODEL, ATLAS_KLING_I2V_MODEL, ATLAS_KLING_T2V_MODEL, ATLAS_SEEDANCE_I2V_MODEL, ATLAS_SEEDANCE_T2V_MODEL, ATLAS_MAX_REFERENCE_IMAGES, SEEDANCE_MAX_REFERENCES } from "./atlasProvider";
 
 const stripe = new Stripe(process.env.STRIPE_SECRET_KEY || "");
 
@@ -554,7 +562,7 @@ Sitemap: ${CANONICAL_URL}/sitemap.xml`;
 
   /** 登入頁要顯示哪些第三方登入按鈕。 */
   app.get("/api/auth/providers", (_req, res) => {
-    res.json({ line: lineLoginConfigured() });
+    res.json({ line: lineLoginConfigured(), liffId: lineLiffId() || null });
   });
 
   /** 這個瀏覽器還沒用掉的登入 state；沿用同一組，開兩個分頁才不會互相蓋掉。 */
@@ -575,6 +583,44 @@ Sitemap: ${CANONICAL_URL}/sitemap.xml`;
     res.json({ url: lineAuthorizeUrl(login.state, login.nonce) });
   });
 
+  /** 驗過的 LINE 身分 → 找到或建立帳號並登入。回傳 false 代表不能登入。網頁登入和 LIFF 共用。 */
+  async function signInWithLine(req: Request, profile: LineProfile): Promise<boolean> {
+    let user = await storage.getUserByLineId(profile.lineId);
+    let registrationEventId: string | undefined;
+    // LINE 有給 Email、而且這個 Email 已經有帳號：綁到同一個帳號，不另開一個。
+    if (!user && profile.email) {
+      const existing = await storage.getUserByEmail(profile.email);
+      if (existing) {
+        if (existing.lineId) return false;
+        user = await storage.updateUserLineId(existing.id, profile.lineId, existing.avatarUrl ? undefined : profile.picture);
+      }
+    }
+    if (!user) {
+      const baseUsername = profile.name || "LINE 用戶";
+      let username = baseUsername;
+      for (let suffix = 1; await storage.getUserByUsername(username); suffix++) username = `${baseUsername}_${suffix}`;
+      const created = await storage.createUser({ username, email: profile.email ?? linePlaceholderEmail(profile.lineId), password: "" });
+      registrationEventId = randomBytes(16).toString("hex");
+      await storage.updateUserLineId(created.id, profile.lineId, profile.picture);
+      await storage.updateUserCredits(created.id, SIGNUP_CREDITS);
+      await storage.createCreditTransaction({ userId: created.id, type: "topup", amount: SIGNUP_CREDITS, balance: SIGNUP_CREDITS, description: "LINE 註冊歡迎獎勵" });
+      user = await storage.getUser(created.id);
+    }
+    if (!user) return false;
+
+    // 管理員名單只認 LINE 真的提供的 Email，佔位信箱不算。
+    const adminEmails = (process.env.ADMIN_EMAILS || "").split(",").map(e => e.trim().toLowerCase()).filter(Boolean);
+    if (realEmail(user.email) && adminEmails.includes(user.email.toLowerCase()) && !user.isAdmin) {
+      await storage.setUserAdmin(user.id, true);
+      user = { ...user, isAdmin: true };
+    }
+    req.session.userId = user.id;
+    req.session.username = user.username;
+    req.session.isAdmin = user.isAdmin || false;
+    if (registrationEventId) req.session.pendingMetaRegistration = { userId: user.id, eventId: registrationEventId };
+    return true;
+  }
+
   app.get("/api/auth/line/callback", async (req, res) => {
     try {
       const { code, state } = req.query;
@@ -590,43 +636,28 @@ Sitemap: ${CANONICAL_URL}/sitemap.xml`;
       if (action === "fail" || !saved) return res.redirect("/login?error=line_failed");
       const profile = await lineProfileFromCode(code as string, saved.nonce);
 
-      let user = await storage.getUserByLineId(profile.lineId);
-      let registrationEventId: string | undefined;
-      // LINE 有給 Email、而且這個 Email 已經有帳號：綁到同一個帳號，不另開一個。
-      if (!user && profile.email) {
-        const existing = await storage.getUserByEmail(profile.email);
-        if (existing) {
-          if (existing.lineId) return res.redirect("/login?error=line_failed");
-          user = await storage.updateUserLineId(existing.id, profile.lineId, existing.avatarUrl ? undefined : profile.picture);
-        }
-      }
-      if (!user) {
-        const baseUsername = profile.name || "LINE 用戶";
-        let username = baseUsername;
-        for (let suffix = 1; await storage.getUserByUsername(username); suffix++) username = `${baseUsername}_${suffix}`;
-        const created = await storage.createUser({ username, email: profile.email ?? linePlaceholderEmail(profile.lineId), password: "" });
-        registrationEventId = randomBytes(16).toString("hex");
-        await storage.updateUserLineId(created.id, profile.lineId, profile.picture);
-        await storage.updateUserCredits(created.id, SIGNUP_CREDITS);
-        await storage.createCreditTransaction({ userId: created.id, type: "topup", amount: SIGNUP_CREDITS, balance: SIGNUP_CREDITS, description: "LINE 註冊歡迎獎勵" });
-        user = await storage.getUser(created.id);
-      }
-      if (!user) return res.redirect("/login?error=line_failed");
-
-      // 管理員名單只認 LINE 真的提供的 Email，佔位信箱不算。
-      const adminEmails = (process.env.ADMIN_EMAILS || "").split(",").map(e => e.trim().toLowerCase()).filter(Boolean);
-      if (realEmail(user.email) && adminEmails.includes(user.email.toLowerCase()) && !user.isAdmin) {
-        await storage.setUserAdmin(user.id, true);
-        user = { ...user, isAdmin: true };
-      }
-      req.session.userId = user.id;
-      req.session.username = user.username;
-      req.session.isAdmin = user.isAdmin || false;
-      if (registrationEventId) req.session.pendingMetaRegistration = { userId: user.id, eventId: registrationEventId };
+      if (!(await signInWithLine(req, profile))) return res.redirect("/login?error=line_failed");
       res.redirect("/");
     } catch (error: any) {
       console.error("LINE login error:", error?.message || error);
       res.redirect("/login?error=line_failed");
+    }
+  });
+
+  // 從 LINE 裡打開網站（LIFF）：瀏覽器交來 LINE 的 id_token，驗過就直接登入。
+  app.post("/api/auth/line/liff", async (req, res) => {
+    res.set("Cache-Control", "no-store");
+    // 只收本站頁面送的 JSON，別的網站沒辦法偷偷幫訪客登入成別人。
+    const origin = req.headers.origin;
+    if (!req.is("application/json") || (origin && origin.replace(/^https?:\/\//, "") !== req.get("host"))) return res.status(403).json({ error: "不接受這個請求" });
+    if (!lineLiffId()) return res.status(404).json({ error: "LINE 登入尚未啟用" });
+    try {
+      const profile = await lineProfileFromIdToken(typeof req.body?.idToken === "string" ? req.body.idToken : "");
+      if (!(await signInWithLine(req, profile))) return res.status(401).json({ error: "LINE 登入沒有成功" });
+      res.json({ success: true });
+    } catch (error: any) {
+      console.error("LINE LIFF login error:", error?.message || error);
+      res.status(401).json({ error: "LINE 登入沒有成功" });
     }
   });
 
@@ -662,6 +693,7 @@ Sitemap: ${CANONICAL_URL}/sitemap.xml`;
       createdAt: user.createdAt,
       isMember: user.isMember || false,
       isGold: user.isGold || false,
+      promptLibrary: canUsePromptLibrary(user),
       trialUsedAt: user.trialUsedAt ?? null,
       freeFourViewUsedAt: user.freeFourViewUsedAt ?? null,
       birthDate: user.birthDate ?? null,
@@ -671,6 +703,40 @@ Sitemap: ${CANONICAL_URL}/sitemap.xml`;
       onboardedAt: user.onboardedAt ?? null,
       embed: req.session.embed ? { returnOrigin: req.session.embed.returnOrigin } : null,
     });
+  });
+
+  // 提示詞模組庫：只給後台開通的帳號（或 AI 大學會員、管理員）。詞句只從這裡給，不打包進前端。
+  app.get("/api/prompt-library", requireAuth, async (req, res) => {
+    const user = await storage.getUser(req.session.userId!);
+    if (!canUsePromptLibrary(user)) return res.status(403).json({ error: "這個帳號還沒開通提示詞模組庫，請聯絡客服開通。", code: "prompt_library_not_enabled" });
+    res.set("Cache-Control", "private, no-store");
+    const docs = PROMPT_DOCS.map(({ text, ...info }) => ({ ...info, chars: text.length }));
+    res.json({ categories: PROMPT_CATEGORIES, snippets: PROMPT_SNIPPETS, flows: PROMPT_FLOWS, docs });
+  });
+
+  // 照使用者的主題，用模組庫當教材請 AI 寫三條提示詞。只給開通的帳號，免費，每人每分鐘 10 次。
+  app.post("/api/prompt-library/compose", requireAuth, async (req, res) => {
+    const user = await storage.getUser(req.session.userId!);
+    if (!canUsePromptLibrary(user)) return res.status(403).json({ error: "這個帳號還沒開通提示詞模組庫，請聯絡客服開通。", code: "prompt_library_not_enabled" });
+    if (composeTooMany(String(req.session.userId))) return res.status(429).json({ error: "用得太頻繁，請稍候一分鐘再試。" });
+    try {
+      res.set("Cache-Control", "private, no-store");
+      res.json({ prompts: await composePrompts(req.body) });
+    } catch (error: any) {
+      if (error instanceof ComposeError) return res.status(error.status).json({ error: error.message });
+      console.error("Prompt compose failed:", error?.message || error);
+      res.status(500).json({ error: "這次沒有寫成功，請稍後再試。" });
+    }
+  });
+
+  // 模組庫裡一份第三方原文的全文（完整範本或參考手冊）。同樣只給開通的帳號。
+  app.get("/api/prompt-library/docs/:id", requireAuth, async (req, res) => {
+    const user = await storage.getUser(req.session.userId!);
+    if (!canUsePromptLibrary(user)) return res.status(403).json({ error: "這個帳號還沒開通提示詞模組庫，請聯絡客服開通。", code: "prompt_library_not_enabled" });
+    const doc = PROMPT_DOCS.find(d => d.id === req.params.id);
+    if (!doc) return res.status(404).json({ error: "沒有這份文件。" });
+    res.set("Cache-Control", "private, no-store");
+    res.json(doc);
   });
 
   // ===== ACCOUNT: SAFETY & PRIVACY =====
@@ -1787,7 +1853,9 @@ Sitemap: ${CANONICAL_URL}/sitemap.xml`;
       // (the UGC page makes a whole 30-second film in one generation).
       const duration = i2v ? clampVideoSeconds(engine, req.body.duration) : Math.max(4, Math.min(12, Number(req.body.duration) || 5));
       if (i2v && (req.body.additionalImageUrls?.length ?? 0) > 0) {
-        if (engine !== "kling") return res.status(400).json({ error: `${VIDEO_MODELS[engine].label} 只收一張首幀，中間的關鍵幀只有 Kling 4.0 可以用。` });
+        // Kling：中間的關鍵幀。Seedance：人物參考表這類參考圖（最多 3 張，提示詞裡用 @Image2 起指稱）。
+        if (engine === "wan") return res.status(400).json({ error: `${VIDEO_MODELS[engine].label} 只收一張首幀，不能帶其他圖片。` });
+        if (engine === "seedance" && req.body.additionalImageUrls.length > SEEDANCE_MAX_REFERENCES) return res.status(400).json({ error: `${VIDEO_MODELS[engine].label} 最多帶 ${SEEDANCE_MAX_REFERENCES} 張參考圖。` });
         if (!req.body.additionalImageUrls.every((u: unknown) => typeof u === "string" && /^https:\/\//i.test(u))) {
           return res.status(400).json({ error: "關鍵幀必須是 https 網址。" });
         }
@@ -2088,7 +2156,7 @@ Sitemap: ${CANONICAL_URL}/sitemap.xml`;
         const engineKey = videoModelKey(generation.model);
         // Kling 4.0 takes the extra images as keyframes (middle_images); the other models ignore them.
         const keyframes = engineKey === "kling" ? (generation.additionalImageUrls ?? []).slice(0, 9) : [];
-        if ((keyframes.length === 0 && (generation.additionalImageUrls?.length ?? 0) > 0) || generation.referenceAudioUrl) {
+        if ((engineKey === "wan" && (generation.additionalImageUrls?.length ?? 0) > 0) || generation.referenceAudioUrl) {
           console.warn(`[Atlas] ${engineKey} image-to-video ignores extra reference images / reference audio (generation ${generationId})`);
         }
         const firstFrameUrl = await toPublicImageUrl(
@@ -2097,10 +2165,15 @@ Sitemap: ${CANONICAL_URL}/sitemap.xml`;
           `users/${userFolder}/video-inputs/${generationId}.jpg`,
         );
         const middleImages = await Promise.all(keyframes.map((u, i) => toPublicImageUrl(u, objectStorageService, `users/${userFolder}/video-inputs/${generationId}-k${i + 2}.jpg`)));
+        // Seedance：其餘的圖是參考圖（人物參考表），走參考圖生影片
+        const referenceImages = engineKey === "seedance"
+          ? await Promise.all((generation.additionalImageUrls ?? []).slice(0, SEEDANCE_MAX_REFERENCES).map((u, i) => toPublicImageUrl(u, objectStorageService, `users/${userFolder}/video-inputs/${generationId}-r${i + 1}.jpg`)))
+          : [];
         const { videoUrl, predictionId, processingTime } = await atlasGenerateVideo({
           prompt: opts.rawPrompt || !containsNsfw(generation.prompt) ? generation.prompt : enhanceVideoPrompt(generation.prompt),
           image: firstFrameUrl,
           middleImages,
+          referenceImages,
           resolution: generation.resolution || "1080p",
           duration: generation.duration || 5,
           engine: videoModelKey(generation.model),
@@ -2438,6 +2511,8 @@ Sitemap: ${CANONICAL_URL}/sitemap.xml`;
           goldSince: user.goldSince ?? null,
           birthDate: user.birthDate ?? null,
           adultConfirmed: hasAdultConsent(user),
+          promptLibrary: user.promptLibrary || false,
+          isAiUniversity: user.isAiUniversity || false,
           createdAt: user.createdAt,
         },
         stats,
@@ -2473,6 +2548,58 @@ Sitemap: ${CANONICAL_URL}/sitemap.xml`;
     } catch (error) {
       console.error("Error updating membership:", error);
       res.status(500).json({ error: "調整會員階級失敗" });
+    }
+  });
+
+  // 開通或關閉提示詞模組庫、標記 AI 大學會員（只有管理員）。
+  app.patch("/api/admin/users/:userId/access", requireAuth, requireAdmin, async (req, res) => {
+    try {
+      const { promptLibrary, isAiUniversity } = req.body ?? {};
+      const patch: { promptLibrary?: boolean; isAiUniversity?: boolean } = {};
+      if (typeof promptLibrary === "boolean") patch.promptLibrary = promptLibrary;
+      if (typeof isAiUniversity === "boolean") patch.isAiUniversity = isAiUniversity;
+      if (Object.keys(patch).length === 0) return res.status(400).json({ error: "沒有要更改的項目。" });
+      const user = await storage.getUser(req.params.userId);
+      if (!user) return res.status(404).json({ error: "用戶不存在" });
+      const updated = await storage.updateUserProfile(user.id, patch);
+      console.log(`Admin ${req.session.userId} set user ${user.id} access ${JSON.stringify(patch)}`);
+      res.json({ promptLibrary: updated?.promptLibrary || false, isAiUniversity: updated?.isAiUniversity || false });
+    } catch (error) {
+      console.error("Error updating access:", error);
+      res.status(500).json({ error: "調整權限失敗" });
+    }
+  });
+
+  // 用帳號或 Email 開通／關閉模組庫（給管理員的 MCP 用，一次最多 50 個）。回傳不帶 Email。
+  // 管理員身分直接查資料庫（MCP 橋接的連線沒有 session.isAdmin，其他管理員路徑對 MCP 一律不開）。
+  app.post("/api/admin/prompt-library-access", requireAuth, async (req, res) => {
+    try {
+      const me = await storage.getUser(req.session.userId!);
+      if (!me?.isAdmin) return res.status(403).json({ error: "需要管理員權限" });
+      const accounts: unknown = req.body?.accounts;
+      const enabled = req.body?.enabled;
+      const aiUniversity = req.body?.aiUniversity;
+      if (!Array.isArray(accounts) || accounts.length === 0 || accounts.length > 50 || accounts.some(a => typeof a !== "string" || !a.trim() || a.length > 200)) {
+        return res.status(400).json({ error: "accounts 要是 1 到 50 個帳號或 Email。" });
+      }
+      if (typeof enabled !== "boolean" && typeof aiUniversity !== "boolean") return res.status(400).json({ error: "請指定 enabled 或 aiUniversity。" });
+      const done: { account: string; username: string; promptLibrary: boolean; isAiUniversity: boolean }[] = [];
+      const notFound: string[] = [];
+      for (const raw of accounts as string[]) {
+        const key = raw.trim();
+        const user = key.includes("@") ? await storage.getUserByEmail(key) : await storage.getUserByUsername(key);
+        if (!user) { notFound.push(key); continue; }
+        const patch: { promptLibrary?: boolean; isAiUniversity?: boolean } = {};
+        if (typeof enabled === "boolean") patch.promptLibrary = enabled;
+        if (typeof aiUniversity === "boolean") patch.isAiUniversity = aiUniversity;
+        const updated = await storage.updateUserProfile(user.id, patch);
+        console.log(`Admin ${req.session.userId} set user ${user.id} access ${JSON.stringify(patch)} (bulk)`);
+        done.push({ account: key.includes("@") ? user.username : key, username: user.username, promptLibrary: updated?.promptLibrary || false, isAiUniversity: updated?.isAiUniversity || false });
+      }
+      res.json({ updated: done, notFound: notFound.length });
+    } catch (error) {
+      console.error("Error updating prompt library access:", error);
+      res.status(500).json({ error: "調整權限失敗" });
     }
   });
 
@@ -4584,7 +4711,7 @@ ${Array.from({ length: total }, (_, i) => `第 ${i + 1} 幕：${getNarrativeRole
   type UgcJob = { userId: string; status: "running" | "completed" | "failed"; step: string; result?: any; error?: string; createdAt: number };
   const ugcJobs = new Map<string, UgcJob>();
   const ugcFinishSchema = z.object({
-    videoUrls: z.array(z.string().url().max(600)).min(1).max(3),
+    videoUrls: z.array(z.string().url().max(600)).min(1).max(UGC_FINISH_MAX_CLIPS),
     shots: z.array(z.object({
       start: z.number().min(0).max(60), seconds: z.number().min(0.5).max(45),
       subtitle: z.string().max(60).optional(), narration: z.string().max(80).optional(),
@@ -5342,7 +5469,11 @@ ${Array.from({ length: total }, (_, i) => `第 ${i + 1} 幕：${getNarrativeRole
   registerEnhanceRoutes(app, { requireAuth });
   registerSocialPostRoutes(app, { requireAuth, refuse: text => promptRefusal(text, false)?.body.error ?? null });
   registerAvatarScriptRoutes(app, { requireAuth });
-  registerAiChatRoutes(app, { requireAuth });
+  registerAiChatRoutes(app, {
+    requireAuth,
+    // AI+ 知道使用者存好的角色，說「我的角色」就能直接用，不用再上傳。
+    listCharacters: (userId) => createAgentMcpDeps({ cdnUrl: fixBunnyCdnUrl, isCdnUrl: (url) => bunnyStorage.isOwnCdnUrl(url) }).listCharacters(userId),
+  });
 
   // ─── 作品庫：使用者所有完成的圖片與影片 ───────────────────────────────
   registerVaultRoutes(app, {

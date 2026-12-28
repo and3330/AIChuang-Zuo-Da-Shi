@@ -27,7 +27,7 @@ export default function GoldHub() {
           <div className="absolute inset-0 tech-grid" />
           <div className="absolute -top-20 -right-10 w-64 h-64 rounded-full bg-amber-400/30 blur-3xl" />
           <div className="relative p-5 md:p-7">
-            <p className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-amber-400 text-amber-950 text-[11px] font-bold">
+            <p className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-amber-400 text-amber-950 text-[0.6875rem] font-bold">
               <i className="fas fa-crown" />{tr("黃金會員")}
             </p>
             <h1 className="mt-3 text-2xl font-bold">{tr("黃金專區")}</h1>
@@ -45,7 +45,7 @@ export default function GoldHub() {
                 <span className="min-w-0 flex-1">
                   <span className="block text-base font-bold text-slate-900">{t.title}</span>
                   <span className="block text-sm text-slate-500 leading-snug mt-0.5">{t.desc}</span>
-                  <span className="block text-[11px] text-slate-400 mt-2">{t.meta}</span>
+                  <span className="block text-[0.6875rem] text-slate-400 mt-2">{t.meta}</span>
                 </span>
                 <i className="fas fa-chevron-right text-xs text-slate-300 group-hover:text-amber-500 mt-1" />
               </span>

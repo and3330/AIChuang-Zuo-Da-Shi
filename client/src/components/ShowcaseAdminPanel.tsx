@@ -89,7 +89,7 @@ export function ShowcaseAdminPanel() {
                 <p className="text-xs text-gray-600 bg-gray-50 border border-gray-200 rounded-lg p-2 max-h-24 overflow-auto whitespace-pre-wrap flex-1">
                   {row.prompt || tr("（沒有提示詞）")}
                 </p>
-                <p className="text-[11px] text-gray-400">
+                <p className="text-[0.6875rem] text-gray-400">
                   {tr("提示詞{0}・讚 {1}", { 0: row.showPrompt ? tr("公開") : tr("不公開"), 1: row.likeCount })}
                   {row.reportCount > 0 && <span className="text-red-600 font-semibold">{tr("・被檢舉 {0} 次", { 0: row.reportCount })}</span>}
                   {row.rejectReason && <span>{tr("・退回原因：{0}", { 0: row.rejectReason })}</span>}

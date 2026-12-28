@@ -121,7 +121,7 @@ export default function WallPostPage() {
                 <span className="flex-1" />
                 {!post.isOwner && (
                   <button disabled={busy} onClick={() => act(() => apiRequest(post.following ? "DELETE" : "POST", `/api/showcase/users/${encodeURIComponent(post.author.username)}/follow`))}
-                    className={`h-9 px-4 rounded-full text-sm font-semibold ${post.following ? "border border-slate-200 text-slate-600" : "bg-slate-900 text-white"}`} data-testid="post-follow">
+                    className={`min-h-9 px-4 rounded-full text-sm font-semibold ${post.following ? "border border-slate-200 text-slate-600" : "bg-slate-900 text-white"}`} data-testid="post-follow">
                     {post.following ? tr("追蹤中") : tr("追蹤")}
                   </button>
                 )}
@@ -164,8 +164,8 @@ export default function WallPostPage() {
                   <div className="flex gap-2 mb-4">
                     <input value={draft} onChange={e => setDraft(e.target.value)} maxLength={300} placeholder={tr("說點什麼…")}
                       onKeyDown={e => { if (e.key === "Enter" && draft.trim() && !busy) submitComment(); }}
-                      className="flex-1 min-w-0 h-11 px-3 border border-slate-200 rounded-xl text-sm" data-testid="input-comment" />
-                    <button onClick={submitComment} disabled={busy || !draft.trim()} className="h-11 px-4 rounded-xl bg-indigo-600 text-white text-sm font-semibold disabled:opacity-40" data-testid="button-comment">{tr("送出")}</button>
+                      className="flex-1 min-w-0 min-h-11 px-3 border border-slate-200 rounded-xl text-sm" data-testid="input-comment" />
+                    <button onClick={submitComment} disabled={busy || !draft.trim()} className="min-h-11 px-4 rounded-xl bg-indigo-600 text-white text-sm font-semibold disabled:opacity-40" data-testid="button-comment">{tr("送出")}</button>
                   </div>
                 ) : (
                   <Link href="/login"><span className="block text-center text-sm text-indigo-600 border border-indigo-200 rounded-xl py-2.5 mb-4 cursor-pointer">{tr("登入後可以留言")}</span></Link>

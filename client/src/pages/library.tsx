@@ -207,12 +207,12 @@ export default function LibraryPage() {
                           <img src={current.thumbUrl || current.imageUrl || ""} alt={fullName} loading="lazy" className="w-full h-full object-contain cursor-zoom-in"
                             onClick={() => setPreview({ ...item, category: g.category, adult: g.adult, library })} />
                         ) : (
-                          <span className="text-[11px] text-[#94a3b8] px-2 text-center">{statusText(current.status, current.error)}</span>
+                          <span className="text-[0.6875rem] text-[#94a3b8] px-2 text-center">{statusText(current.status, current.error)}</span>
                         )}
-                        <span className="absolute top-2 right-2 px-1.5 py-0.5 rounded bg-white/90 text-[10px] font-medium text-[#0f172a]">{current.label}</span>
+                        <span className="absolute top-2 right-2 px-1.5 py-0.5 rounded bg-white/90 text-[0.625rem] font-medium text-[#0f172a]">{current.label}</span>
                         {current.imageUrl && (
                           <button onClick={() => addToRecipe(library, item)}
-                            className={`absolute bottom-2 left-2 px-2.5 py-1 rounded-full text-[11px] font-medium ${inRecipe(current.id) ? "bg-indigo-600 text-white" : "bg-black/70 text-white hover:bg-black/85"}`}
+                            className={`absolute bottom-2 left-2 px-2.5 py-1 rounded-full text-[0.6875rem] font-medium ${inRecipe(current.id) ? "bg-indigo-600 text-white" : "bg-black/70 text-white hover:bg-black/85"}`}
                             data-testid={`button-recipe-${current.id}`}>
                             {inRecipe(current.id) ? tr("✓ 已在配方") : tr("＋ 加入配方")}
                           </button>
@@ -221,7 +221,7 @@ export default function LibraryPage() {
                       <div className="p-2.5 flex-1 flex flex-col gap-2">
                         <div>
                           <div className="text-xs font-semibold text-[#0f172a] truncate" title={g.title}>{g.title}</div>
-                          <div className="text-[10px] text-[#94a3b8]">{g.category}{g.adult ? tr("・黃金") : ""}</div>
+                          <div className="text-[0.625rem] text-[#94a3b8]">{g.category}{g.adult ? tr("・黃金") : ""}</div>
                         </div>
                         {g.variants.length > 1 && (
                           <div className="flex gap-1 overflow-x-auto pb-1">
@@ -231,9 +231,9 @@ export default function LibraryPage() {
                                 <div className="h-11 bg-[#f8fafc] flex items-center justify-center">
                                   {v.thumbUrl || v.imageUrl
                                     ? <img src={v.thumbUrl || v.imageUrl || ""} alt={v.label} loading="lazy" className="w-full h-full object-contain" />
-                                    : <span className="text-[9px] text-[#cbd5e1]">—</span>}
+                                    : <span className="text-[0.5625rem] text-[#cbd5e1]">—</span>}
                                 </div>
-                                <div className="text-[9px] text-center text-[#64748b] truncate px-0.5">{v.label}</div>
+                                <div className="text-[0.5625rem] text-center text-[#64748b] truncate px-0.5">{v.label}</div>
                               </button>
                             ))}
                           </div>
@@ -256,18 +256,18 @@ export default function LibraryPage() {
                           <img src={a.thumbUrl || a.imageUrl || ""} alt={a.name} loading="lazy" className="w-full h-full object-contain cursor-zoom-in"
                             onClick={() => setPreview({ ...item, category: a.category, adult: a.adult, library })} />
                         ) : (
-                          <span className="text-[11px] text-[#94a3b8] px-2 text-center">{statusText(a.status, a.error)}</span>
+                          <span className="text-[0.6875rem] text-[#94a3b8] px-2 text-center">{statusText(a.status, a.error)}</span>
                         )}
                         {a.imageUrl && (
                           <button onClick={() => addToRecipe(library, item)}
-                            className={`absolute bottom-2 left-2 px-2.5 py-1 rounded-full text-[11px] font-medium ${inRecipe(a.id) ? "bg-indigo-600 text-white" : "bg-black/70 text-white hover:bg-black/85"}`}>
+                            className={`absolute bottom-2 left-2 px-2.5 py-1 rounded-full text-[0.6875rem] font-medium ${inRecipe(a.id) ? "bg-indigo-600 text-white" : "bg-black/70 text-white hover:bg-black/85"}`}>
                             {inRecipe(a.id) ? tr("✓ 已在配方") : tr("＋ 加入配方")}
                           </button>
                         )}
                       </div>
                       <div className="p-2">
                         <div className="text-xs font-medium text-[#0f172a] truncate" title={a.name}>{a.name}</div>
-                        <div className="text-[10px] text-[#94a3b8]">{a.category}{a.adult ? tr("・黃金") : ""}</div>
+                        <div className="text-[0.625rem] text-[#94a3b8]">{a.category}{a.adult ? tr("・黃金") : ""}</div>
                       </div>
                     </div>
                   );
@@ -297,7 +297,7 @@ export default function LibraryPage() {
                   <>
                     <img src={it.thumbUrl || it.imageUrl || ""} alt={it.name} className="w-9 h-9 rounded-md object-contain bg-[#f8fafc] shrink-0" />
                     <div className="min-w-0 flex-1">
-                      <div className="text-[10px] text-indigo-500">{slot.label}</div>
+                      <div className="text-[0.625rem] text-indigo-500">{slot.label}</div>
                       <div className="text-xs text-[#0f172a] truncate" title={it.name}>{it.name}</div>
                     </div>
                     <button onClick={() => removeFromRecipe(slot.id)} className="text-[#94a3b8] hover:text-[#ef4444] px-1" title={tr("移除")}>×</button>
@@ -305,7 +305,7 @@ export default function LibraryPage() {
                 ) : (
                   <button onClick={() => switchLibrary(slot.id)} className="text-left flex-1">
                     <div className="text-xs text-[#475569]">＋ {slot.label}</div>
-                    <div className="text-[10px] text-[#94a3b8]">{slot.emptyHint}</div>
+                    <div className="text-[0.625rem] text-[#94a3b8]">{slot.emptyHint}</div>
                   </button>
                 )}
               </div>

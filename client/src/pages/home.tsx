@@ -29,6 +29,7 @@ import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetTrigger } from "@/co
 import { useToast } from "@/hooks/use-toast";
 import { useSeo } from "@/hooks/use-seo";
 import { EnhancePromptButton } from "@/components/EnhancePromptButton";
+import { PromptLibraryButton } from "@/components/PromptLibraryButton";
 import type { UploadResult } from "@uppy/core";
 import type { ImageGeneration, VideoGeneration, StoryGeneration, StoryScene } from "@shared/schema";
 
@@ -1171,7 +1172,7 @@ export default function Home({ section = "image" }: { section?: "image" | "video
                 />
               ) : null}
               <p className="text-xs text-gray-700 line-clamp-2">{v.prompt}</p>
-              <div className="flex items-center justify-between text-[11px] text-gray-500">
+              <div className="flex items-center justify-between text-[0.6875rem] text-gray-500">
                 <span>
                   {v.duration || 5}s · {v.resolution === "720p" ? "720P" : "1080P"} ·{" "}
                   {v.creditsUsed ?? Math.round((v.duration || 5) * (v.resolution === "720p" ? 8 : 15))} {tr("積分")}
@@ -1259,7 +1260,7 @@ export default function Home({ section = "image" }: { section?: "image" | "video
                   <div className="flex flex-wrap gap-2">
                     {IDEA_CHIPS[mode === "text-to-video" ? "video" : "image"].map(c => (
                       <button key={c.label} type="button" onClick={() => (mode === "text-to-video" ? setVideoPrompt(tr(c.prompt)) : setTextPrompt(tr(c.prompt)))}
-                        className="shrink-0 inline-flex items-center gap-2 h-12 px-4 rounded-full border-2 border-indigo-200 bg-white text-indigo-700 text-base font-semibold hover:bg-indigo-50 active:scale-[0.98]"
+                        className="shrink-0 inline-flex items-center gap-2 min-h-12 px-4 rounded-full border-2 border-indigo-200 bg-white text-indigo-700 text-base font-semibold hover:bg-indigo-50 active:scale-[0.98]"
                         data-testid={`idea-${c.icon}`}>
                         <i className={`fas ${c.icon}`} aria-hidden="true" />{tr(c.label)}
                       </button>
@@ -1329,7 +1330,7 @@ export default function Home({ section = "image" }: { section?: "image" | "video
                     value={textPrompt}
                     onChange={(e) => setTextPrompt(e.target.value)}
                   />
-                  <div className="flex justify-end mt-1.5"><EnhancePromptButton value={textPrompt} onChange={setTextPrompt} kind="image" testId="enhance-text-prompt" /></div>
+                  <div className="flex flex-wrap justify-end items-center gap-2 mt-1.5"><PromptLibraryButton value={textPrompt} onChange={setTextPrompt} use="image" testId="library-text-prompt" /><EnhancePromptButton value={textPrompt} onChange={setTextPrompt} kind="image" testId="enhance-text-prompt" /></div>
                   {!isSequentialMode && (
                     <label className="mt-2 flex items-start gap-2.5 text-sm text-slate-600 cursor-pointer">
                       <input type="checkbox" checked={autoEnhance} onChange={e => setAutoEnhance(e.target.checked)} className="mt-0.5 w-5 h-5 shrink-0 accent-indigo-600" data-testid="check-auto-enhance" />
@@ -1488,7 +1489,7 @@ export default function Home({ section = "image" }: { section?: "image" | "video
                         value={prompt}
                         onChange={(e) => setPrompt(e.target.value)}
                       />
-                      <div className="flex justify-end -mt-2"><EnhancePromptButton value={prompt} onChange={setPrompt} kind="edit" testId="enhance-edit-prompt" /></div>
+                      <div className="flex flex-wrap justify-end items-center gap-2 -mt-2"><PromptLibraryButton value={prompt} onChange={setPrompt} use="image" testId="library-edit-prompt" /><EnhancePromptButton value={prompt} onChange={setPrompt} kind="edit" testId="enhance-edit-prompt" /></div>
 
                       {isMultiImageMode && (
                         <div className="p-4 bg-green-50 border border-green-200 rounded-xl">
@@ -1626,6 +1627,7 @@ export default function Home({ section = "image" }: { section?: "image" | "video
                     onChange={(e) => setVideoPrompt(e.target.value)}
                     className="w-full min-h-[100px] px-4 py-3 border border-gray-200 rounded-xl focus:ring-2 focus:ring-purple-500 focus:border-transparent resize-none"
                   />
+                  <div className="flex justify-end mt-1.5"><PromptLibraryButton value={videoPrompt} onChange={setVideoPrompt} use="video" testId="library-video-prompt" /></div>
                   <p className="text-xs text-gray-400 mt-1">{tr("詳細描述您想要的影片畫面和動態效果 ・先①AI優化讓描述更豐富，再②Seed優化轉為英文專業格式")}</p>
                 </div>
 
@@ -2313,7 +2315,7 @@ export default function Home({ section = "image" }: { section?: "image" | "video
                       >
                         <div className="text-base mb-0.5">{opt.icon}</div>
                         <div className="font-semibold">{opt.label}</div>
-                        <div className="text-[10px] opacity-70">{opt.sub}</div>
+                        <div className="text-[0.625rem] opacity-70">{opt.sub}</div>
                       </button>
                     ))}
                   </div>
@@ -2433,11 +2435,11 @@ export default function Home({ section = "image" }: { section?: "image" | "video
                     </Label>
                     <div className="flex items-center gap-2 flex-wrap">
                       {/* Step indicator */}
-                      <span className="hidden sm:flex items-center gap-1 text-[10px] text-gray-400 mr-1">
-                        <span className="w-4 h-4 rounded-full bg-emerald-100 text-emerald-700 text-[9px] font-bold flex items-center justify-center">1</span>
+                      <span className="hidden sm:flex items-center gap-1 text-[0.625rem] text-gray-400 mr-1">
+                        <span className="w-4 h-4 rounded-full bg-emerald-100 text-emerald-700 text-[0.5625rem] font-bold flex items-center justify-center">1</span>
                         {tr("AI 中文大綱")}
                         <span className="text-gray-300">→</span>
-                        <span className="w-4 h-4 rounded-full bg-violet-100 text-violet-700 text-[9px] font-bold flex items-center justify-center">2</span>
+                        <span className="w-4 h-4 rounded-full bg-violet-100 text-violet-700 text-[0.5625rem] font-bold flex items-center justify-center">2</span>
                         {tr("Seed 加強")}
                       </span>
                       <button
@@ -2521,7 +2523,7 @@ export default function Home({ section = "image" }: { section?: "image" | "video
                           </span>
                           <span
                             title={nInfo.label}
-                            className={`flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold flex-shrink-0 border ${nInfo.bg} ${nInfo.color} ${nInfo.border}`}
+                            className={`flex items-center gap-1 px-2 py-0.5 rounded-full text-[0.6875rem] font-semibold flex-shrink-0 border ${nInfo.bg} ${nInfo.color} ${nInfo.border}`}
                           >
                             <span>{nInfo.icon}</span>
                             <span>{nInfo.short}</span>
@@ -2544,7 +2546,7 @@ export default function Home({ section = "image" }: { section?: "image" | "video
                             />
                             <div className="flex justify-end"><EnhancePromptButton value={scene.description} onChange={v => updateStoryScene(idx, "description", v)} kind="image" /></div>
                             <div className="relative">
-                              <span className="absolute left-2 top-1.5 text-[10px] text-amber-500 font-semibold pointer-events-none">💬</span>
+                              <span className="absolute left-2 top-1.5 text-[0.625rem] text-amber-500 font-semibold pointer-events-none">💬</span>
                               <input
                                 type="text"
                                 value={scene.dialogue || ""}
@@ -2575,7 +2577,7 @@ export default function Home({ section = "image" }: { section?: "image" | "video
                                 ) : (
                                   <>
                                     <svg className="w-5 h-5 text-gray-300 group-hover:text-emerald-500" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z" /></svg>
-                                    <span className="text-[9px] text-gray-400 group-hover:text-emerald-600 mt-0.5">{tr("上傳")}</span>
+                                    <span className="text-[0.5625rem] text-gray-400 group-hover:text-emerald-600 mt-0.5">{tr("上傳")}</span>
                                   </>
                                 )}
                                 <input
@@ -3293,7 +3295,7 @@ export default function Home({ section = "image" }: { section?: "image" | "video
                                   {/* Narrative + scene badge */}
                                   <span className="absolute top-2 left-2 flex items-center gap-1">
                                     <span className="bg-emerald-600 text-white text-xs px-2 py-0.5 rounded-full font-medium">{tr("第 {0} 幕", { 0: idx + 1 })}</span>
-                                    <span className={`text-[10px] font-bold px-1.5 py-0.5 rounded-full border ${nInfo.bg} ${nInfo.color} ${nInfo.border}`}>{nInfo.icon}{nInfo.short}</span>
+                                    <span className={`text-[0.625rem] font-bold px-1.5 py-0.5 rounded-full border ${nInfo.bg} ${nInfo.color} ${nInfo.border}`}>{nInfo.icon}{nInfo.short}</span>
                                   </span>
                                   {/* Image controls */}
                                   <div className="absolute top-2 right-2 flex gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
@@ -3348,7 +3350,7 @@ export default function Home({ section = "image" }: { section?: "image" | "video
                               {/* ── Card body: title + description ── */}
                               <div className="px-3 pt-2.5 pb-2 bg-white">
                                 <div className="flex items-center gap-1.5 mb-0.5">
-                                  <span className={`text-[10px] font-bold px-1.5 py-0.5 rounded-full border flex-shrink-0 ${nInfo.bg} ${nInfo.color} ${nInfo.border}`}>{nInfo.icon} {nInfo.label}</span>
+                                  <span className={`text-[0.625rem] font-bold px-1.5 py-0.5 rounded-full border flex-shrink-0 ${nInfo.bg} ${nInfo.color} ${nInfo.border}`}>{nInfo.icon} {nInfo.label}</span>
                                   <span className="flex-1" />
                                   {scene.status === "completed" && (
                                     <button
@@ -3368,7 +3370,7 @@ export default function Home({ section = "image" }: { section?: "image" | "video
                                       }}
                                       className={`w-5 h-5 rounded flex items-center justify-center transition-colors ${editingSceneIdx === idx ? "bg-emerald-100 text-emerald-600" : "hover:bg-gray-100 text-gray-400"}`}
                                     >
-                                      <i className="fas fa-pencil-alt text-[9px]"></i>
+                                      <i className="fas fa-pencil-alt text-[0.5625rem]"></i>
                                     </button>
                                   )}
                                 </div>
@@ -3380,23 +3382,23 @@ export default function Home({ section = "image" }: { section?: "image" | "video
                                       rows={3}
                                       value={editingSceneDesc}
                                       onChange={e => setEditingSceneDesc(e.target.value)}
-                                      className="w-full text-[11px] border border-emerald-200 bg-emerald-50/40 rounded-lg p-2 resize-none focus:outline-none focus:ring-1 focus:ring-emerald-400"
+                                      className="w-full text-[0.6875rem] border border-emerald-200 bg-emerald-50/40 rounded-lg p-2 resize-none focus:outline-none focus:ring-1 focus:ring-emerald-400"
                                       placeholder={tr("修改場景描述...")}
                                     />
                                     <div className="relative">
-                                      <span className="absolute left-2 top-1.5 text-[10px] text-amber-500 pointer-events-none">💬</span>
+                                      <span className="absolute left-2 top-1.5 text-[0.625rem] text-amber-500 pointer-events-none">💬</span>
                                       <input
                                         type="text"
                                         value={editingSceneDialogue}
                                         onChange={e => setEditingSceneDialogue(e.target.value)}
                                         placeholder={tr("台詞（選填）...")}
-                                        className="w-full pl-6 pr-2 py-1.5 text-[11px] border border-amber-100 bg-amber-50/60 rounded-lg focus:outline-none focus:ring-1 focus:ring-amber-300 placeholder:text-gray-300"
+                                        className="w-full pl-6 pr-2 py-1.5 text-[0.6875rem] border border-amber-100 bg-amber-50/60 rounded-lg focus:outline-none focus:ring-1 focus:ring-amber-300 placeholder:text-gray-300"
                                       />
                                     </div>
                                     {/* Character reference toggles */}
                                     {((storyGeneration?.characterImageUrls?.length ?? 0) > 0 || (storyGeneration?.characterBImageUrls?.length ?? 0) > 0) && (
                                       <div className="flex items-center gap-2 px-2 py-1.5 bg-gray-50 rounded-lg border border-gray-100">
-                                        <span className="text-[10px] text-gray-400 flex-shrink-0">{tr("角色參考：")}</span>
+                                        <span className="text-[0.625rem] text-gray-400 flex-shrink-0">{tr("角色參考：")}</span>
                                         {(storyGeneration?.characterImageUrls?.length ?? 0) > 0 && (
                                           <label className="flex items-center gap-1 cursor-pointer">
                                             <input
@@ -3405,7 +3407,7 @@ export default function Home({ section = "image" }: { section?: "image" | "video
                                               onChange={e => setEditingUseCharA(e.target.checked)}
                                               className="w-3 h-3 accent-emerald-600"
                                             />
-                                            <span className="text-[10px] text-gray-600 font-medium">{tr("角色A")}</span>
+                                            <span className="text-[0.625rem] text-gray-600 font-medium">{tr("角色A")}</span>
                                           </label>
                                         )}
                                         {(storyGeneration?.characterBImageUrls?.length ?? 0) > 0 && (
@@ -3416,14 +3418,14 @@ export default function Home({ section = "image" }: { section?: "image" | "video
                                               onChange={e => setEditingUseCharB(e.target.checked)}
                                               className="w-3 h-3 accent-orange-500"
                                             />
-                                            <span className="text-[10px] text-gray-600 font-medium">{tr("角色B")}</span>
+                                            <span className="text-[0.625rem] text-gray-600 font-medium">{tr("角色B")}</span>
                                           </label>
                                         )}
                                       </div>
                                     )}
                                     {/* Per-scene reference image upload */}
                                     <div className="flex items-center gap-1.5">
-                                      <label className={`flex items-center gap-1 px-2 py-1 text-[10px] border rounded-lg cursor-pointer transition-colors ${editingSceneRefPath ? "border-blue-300 bg-blue-50 text-blue-600" : "border-gray-200 text-gray-400 hover:bg-gray-50"} ${editingSceneRefUploading ? "opacity-50 pointer-events-none" : ""}`}>
+                                      <label className={`flex items-center gap-1 px-2 py-1 text-[0.625rem] border rounded-lg cursor-pointer transition-colors ${editingSceneRefPath ? "border-blue-300 bg-blue-50 text-blue-600" : "border-gray-200 text-gray-400 hover:bg-gray-50"} ${editingSceneRefUploading ? "opacity-50 pointer-events-none" : ""}`}>
                                         <input type="file" accept="image/*" className="hidden" onChange={async e => {
                                           const file = e.target.files?.[0];
                                           if (!file) return;
@@ -3445,7 +3447,7 @@ export default function Home({ section = "image" }: { section?: "image" | "video
                                         {editingSceneRefUploading ? tr("上傳中...") : editingSceneRefPath ? tr("✓ 參考圖已替換") : tr("🖼 上傳此幕參考圖")}
                                       </label>
                                       {editingSceneRefPath && (
-                                        <button onClick={() => setEditingSceneRefPath("")} className="text-[10px] text-gray-400 hover:text-gray-600">✕</button>
+                                        <button onClick={() => setEditingSceneRefPath("")} className="text-[0.625rem] text-gray-400 hover:text-gray-600">✕</button>
                                       )}
                                     </div>
                                     {/* New seed toggle */}
@@ -3456,12 +3458,12 @@ export default function Home({ section = "image" }: { section?: "image" | "video
                                         onChange={e => setEditingNewSeed(e.target.checked)}
                                         className="w-3 h-3 accent-purple-600"
                                       />
-                                      <span className="text-[10px] text-purple-700 font-medium">{tr("🎲 換個種子（生成不同結果）")}</span>
+                                      <span className="text-[0.625rem] text-purple-700 font-medium">{tr("🎲 換個種子（生成不同結果）")}</span>
                                     </label>
                                     <div className="flex gap-1.5">
                                       <button
                                         onClick={() => { setEditingSceneIdx(null); setEditingSceneRefPath(""); setEditingUseCharA(true); setEditingUseCharB(true); setEditingNewSeed(false); }}
-                                        className="flex-1 py-1 text-[11px] border border-gray-200 text-gray-500 rounded-lg hover:bg-gray-50"
+                                        className="flex-1 py-1 text-[0.6875rem] border border-gray-200 text-gray-500 rounded-lg hover:bg-gray-50"
                                       >{tr("取消")}</button>
                                       <button
                                         onClick={() => {
@@ -3476,15 +3478,15 @@ export default function Home({ section = "image" }: { section?: "image" | "video
                                           });
                                         }}
                                         disabled={!editingSceneDesc.trim() || regenerateSceneMutation.isPending || editingSceneRefUploading}
-                                        className="flex-1 py-1 text-[11px] bg-emerald-600 text-white rounded-lg hover:bg-emerald-700 disabled:opacity-50 font-semibold"
+                                        className="flex-1 py-1 text-[0.6875rem] bg-emerald-600 text-white rounded-lg hover:bg-emerald-700 disabled:opacity-50 font-semibold"
                                       >{tr("重新生成（3積分）")}</button>
                                     </div>
                                   </div>
                                 ) : (
                                   <>
-                                    <p className="text-[11px] text-gray-400 line-clamp-2 mt-0.5">{scene.description}</p>
+                                    <p className="text-[0.6875rem] text-gray-400 line-clamp-2 mt-0.5">{scene.description}</p>
                                     {scene.dialogue && (
-                                      <p className="text-[11px] text-amber-600 mt-1 flex items-start gap-1">
+                                      <p className="text-[0.6875rem] text-amber-600 mt-1 flex items-start gap-1">
                                         <span className="flex-shrink-0">💬</span>
                                         <span className="line-clamp-2 italic">「{scene.dialogue}」</span>
                                       </p>
@@ -3499,9 +3501,9 @@ export default function Home({ section = "image" }: { section?: "image" | "video
                                   {/* Prompt textarea */}
                                   <div>
                                     <div className="flex items-center justify-between mb-1">
-                                      <span className="text-[10px] font-semibold text-purple-600 uppercase tracking-wide">{tr("🎬 動畫提示詞")}</span>
+                                      <span className="text-[0.625rem] font-semibold text-purple-600 uppercase tracking-wide">{tr("🎬 動畫提示詞")}</span>
                                       {!perSceneAnimPrompts[idx] && (
-                                        <span className="text-[9px] text-gray-400">{tr("← AI 生成後自動填入")}</span>
+                                        <span className="text-[0.5625rem] text-gray-400">{tr("← AI 生成後自動填入")}</span>
                                       )}
                                     </div>
                                     <textarea
@@ -3509,7 +3511,7 @@ export default function Home({ section = "image" }: { section?: "image" | "video
                                       value={perSceneAnimPrompts[idx] || ""}
                                       onChange={e => setPerSceneAnimPrompts(prev => ({ ...prev, [idx]: e.target.value }))}
                                       placeholder={tr("此幕動畫描述，例：slow push in, golden light flows, {0}", { 0: nInfo.short === "起" ? "gentle establishing shot" : nInfo.short === "轉" ? "dramatic zoom, dynamic movement" : "slow fade out, peaceful ending" })}
-                                      className="w-full text-[11px] border border-gray-200 rounded-lg p-2 resize-none focus:outline-none focus:ring-1 focus:ring-purple-400 placeholder:text-gray-300"
+                                      className="w-full text-[0.6875rem] border border-gray-200 rounded-lg p-2 resize-none focus:outline-none focus:ring-1 focus:ring-purple-400 placeholder:text-gray-300"
                                     />
                                   </div>
                                   {/* Tail image toggle */}
@@ -3528,20 +3530,20 @@ export default function Home({ section = "image" }: { section?: "image" | "video
                                         >
                                           <span className={`absolute top-0.5 w-3 h-3 rounded-full bg-white shadow transition-transform ${tailEnabled ? "translate-x-4" : "translate-x-0.5"}`} />
                                         </button>
-                                        <span className="text-[10px] text-indigo-700 font-medium">{isLast ? tr("循環回第一幕") : tr("銜接下一幕")}</span>
-                                        <span className="text-[9px] text-indigo-400 font-normal">{tr("（結尾幀過渡）")}</span>
+                                        <span className="text-[0.625rem] text-indigo-700 font-medium">{isLast ? tr("循環回第一幕") : tr("銜接下一幕")}</span>
+                                        <span className="text-[0.5625rem] text-indigo-400 font-normal">{tr("（結尾幀過渡）")}</span>
                                       </div>
                                     );
                                   })()}
                                   {/* Per-scene duration selector */}
                                   <div className="flex items-center gap-1.5 flex-wrap">
-                                    <span className="text-[10px] text-gray-500 flex-shrink-0">{tr("秒數")}</span>
+                                    <span className="text-[0.625rem] text-gray-500 flex-shrink-0">{tr("秒數")}</span>
                                     {[4, 5, 6, 8, 10, 12].map(sec => {
                                       const active = (perSceneDuration[idx] ?? animDuration) === sec;
                                       return (
                                         <button key={sec}
                                           onClick={() => setPerSceneDuration(prev => ({ ...prev, [idx]: sec }))}
-                                          className={`w-8 h-6 rounded border text-[10px] font-semibold transition-all ${active ? "border-purple-500 bg-purple-100 text-purple-700" : "border-gray-200 text-gray-500 hover:border-purple-300"}`}>
+                                          className={`w-8 h-6 rounded border text-[0.625rem] font-semibold transition-all ${active ? "border-purple-500 bg-purple-100 text-purple-700" : "border-gray-200 text-gray-500 hover:border-purple-300"}`}>
                                           {sec}s
                                         </button>
                                       );
@@ -3549,19 +3551,19 @@ export default function Home({ section = "image" }: { section?: "image" | "video
                                   </div>
                                   {/* Resolution + Generate */}
                                   <div className="flex items-center gap-2">
-                                    <span className="text-[10px] text-gray-500 flex-shrink-0">{tr("解析度")}</span>
+                                    <span className="text-[0.625rem] text-gray-500 flex-shrink-0">{tr("解析度")}</span>
                                     {(["720p", "1080p"] as const).map(r => {
                                       const sd = perSceneDuration[idx] ?? animDuration;
                                       return (
                                         <button key={r}
                                           onClick={() => setPerSceneResolution(prev => ({ ...prev, [idx]: r }))}
-                                          className={`flex-1 py-1 rounded-lg border text-[11px] font-medium transition-all ${sceneRes === r ? "border-purple-500 bg-purple-100 text-purple-700" : "border-gray-200 text-gray-500 hover:border-purple-300"}`}>
-                                          {r} <span className="text-[9px] opacity-70">{tr("({0}積)", { 0: Math.round(sd * (r === "720p" ? 8 : 15)) })}</span>
+                                          className={`flex-1 py-1 rounded-lg border text-[0.6875rem] font-medium transition-all ${sceneRes === r ? "border-purple-500 bg-purple-100 text-purple-700" : "border-gray-200 text-gray-500 hover:border-purple-300"}`}>
+                                          {r} <span className="text-[0.5625rem] opacity-70">{tr("({0}積)", { 0: Math.round(sd * (r === "720p" ? 8 : 15)) })}</span>
                                         </button>
                                       );
                                     })}
                                     <button
-                                      className={`flex-shrink-0 px-3 py-1.5 rounded-lg text-[11px] font-semibold transition-all flex items-center gap-1 ${
+                                      className={`flex-shrink-0 px-3 py-1.5 rounded-lg text-[0.6875rem] font-semibold transition-all flex items-center gap-1 ${
                                         (singleSceneAnimateMutation.isPending && singleSceneAnimateMutation.variables?.sceneIdx === idx)
                                           ? "bg-purple-200 text-purple-500 cursor-not-allowed"
                                           : vidData?.status === "completed" && videoUrl
@@ -3580,9 +3582,9 @@ export default function Home({ section = "image" }: { section?: "image" | "video
                                       {(singleSceneAnimateMutation.isPending && singleSceneAnimateMutation.variables?.sceneIdx === idx) ? (
                                         <div className="w-3 h-3 border-2 border-purple-400 border-t-transparent rounded-full animate-spin" />
                                       ) : vidData?.status === "completed" && videoUrl ? (
-                                        <><i className="fas fa-redo text-[9px]"></i>{tr("重生")}</>
+                                        <><i className="fas fa-redo text-[0.5625rem]"></i>{tr("重生")}</>
                                       ) : (
-                                        <><i className="fas fa-film text-[9px]"></i>{tr("生成")}</>
+                                        <><i className="fas fa-film text-[0.5625rem]"></i>{tr("生成")}</>
                                       )}
                                     </button>
                                   </div>
@@ -3592,22 +3594,22 @@ export default function Home({ section = "image" }: { section?: "image" | "video
                                       {vidData.status === "completed" && videoUrl ? (
                                         <div className="relative">
                                           <video src={videoUrl} muted autoPlay loop playsInline className={`w-full ${videoPad[vidAspect] || "aspect-video"} object-cover`} />
-                                          <span className="absolute top-1.5 left-1.5 bg-black/60 text-white text-[9px] px-1.5 py-0.5 rounded font-medium">{vidAspect}</span>
+                                          <span className="absolute top-1.5 left-1.5 bg-black/60 text-white text-[0.5625rem] px-1.5 py-0.5 rounded font-medium">{vidAspect}</span>
                                           <a href={videoUrl} download={`scene-anim-${idx + 1}.mp4`} target="_blank"
-                                            className="absolute top-1.5 right-1.5 w-5 h-5 bg-black/60 hover:bg-emerald-600 text-white rounded text-[9px] flex items-center justify-center" title={tr("下載動畫")}>
+                                            className="absolute top-1.5 right-1.5 w-5 h-5 bg-black/60 hover:bg-emerald-600 text-white rounded text-[0.5625rem] flex items-center justify-center" title={tr("下載動畫")}>
                                             <i className="fas fa-download"></i>
                                           </a>
                                         </div>
                                       ) : vidData.status === "failed" ? (
                                         <div className="py-2 flex flex-col items-center gap-1 bg-red-50">
-                                          <span className="text-[10px] text-red-500"><i className="fas fa-times-circle mr-1"></i>{tr("動畫失敗")}</span>
-                                          <button className="text-[9px] px-2 py-0.5 bg-red-100 text-red-600 rounded hover:bg-red-200"
+                                          <span className="text-[0.625rem] text-red-500"><i className="fas fa-times-circle mr-1"></i>{tr("動畫失敗")}</span>
+                                          <button className="text-[0.5625rem] px-2 py-0.5 bg-red-100 text-red-600 rounded hover:bg-red-200"
                                             onClick={() => singleSceneAnimateMutation.mutate({ sceneIdx: idx })}>{tr("重試")}</button>
                                         </div>
                                       ) : (
                                         <div className="py-2 flex items-center justify-center gap-2 bg-purple-50">
                                           <div className="w-4 h-4 border-2 border-purple-400 border-t-transparent rounded-full animate-spin" />
-                                          <span className="text-[10px] text-purple-500">{tr("動畫生成中…")}</span>
+                                          <span className="text-[0.625rem] text-purple-500">{tr("動畫生成中…")}</span>
                                         </div>
                                       )}
                                     </div>

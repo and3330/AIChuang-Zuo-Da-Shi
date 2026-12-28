@@ -50,13 +50,13 @@ export function EnhancePromptButton({ value, onChange, kind, context, disabled, 
   return (
     <span className={`inline-flex items-center gap-2 ${className}`}>
       <button type="button" onClick={run} disabled={disabled || busy || !value.trim()}
-        className="h-8 px-2.5 rounded-lg border border-violet-200 bg-violet-50 text-[11px] font-semibold text-violet-700 hover:bg-violet-100 disabled:opacity-40"
+        className="min-h-8 px-2.5 rounded-lg border border-violet-200 bg-violet-50 text-[0.6875rem] font-semibold text-violet-700 hover:bg-violet-100 disabled:opacity-40"
         data-testid={testId}>
         <i className={`fas ${busy ? "fa-spinner fa-spin" : "fa-wand-magic-sparkles"} mr-1`} />{busy ? tr("強化中…") : tr("強化提示詞")}
       </button>
       {before !== null && !busy && (
         <button type="button" onClick={() => { onChange(before); setBefore(null); }} disabled={disabled}
-          className="text-[11px] text-slate-500 underline">{tr("復原")}</button>
+          className="text-[0.6875rem] text-slate-500 underline">{tr("復原")}</button>
       )}
     </span>
   );

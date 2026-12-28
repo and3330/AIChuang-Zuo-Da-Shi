@@ -70,7 +70,7 @@ function AttrPicker({ attr, value, onPick, onClose }: { attr: ProfileAttr; value
                 <img src={optionImage(attr.key, op.value)} alt="" loading="lazy" className="absolute inset-0 w-full h-full object-cover bg-slate-100"
                   onError={e => { (e.currentTarget as HTMLImageElement).style.visibility = "hidden"; }} />
                 <span className="absolute bottom-0 inset-x-0 bg-gradient-to-t from-black/70 to-transparent text-white text-xs font-semibold px-2 pt-4 pb-1.5">{tr(op.label)}</span>
-                {on && <span className="absolute top-1.5 right-1.5 w-5 h-5 rounded-full bg-indigo-600 text-white text-[10px] flex items-center justify-center"><i className="fas fa-check" /></span>}
+                {on && <span className="absolute top-1.5 right-1.5 w-5 h-5 rounded-full bg-indigo-600 text-white text-[0.625rem] flex items-center justify-center"><i className="fas fa-check" /></span>}
               </button>
             );
           })}
@@ -94,9 +94,9 @@ function AttrChips({ attrs, values, detected, onOpen }: { attrs: ProfileAttr[]; 
               {op && <img src={optionImage(a.key, op.value)} alt="" loading="lazy" className="w-full h-full object-cover" onError={e => { (e.currentTarget as HTMLImageElement).style.visibility = "hidden"; }} />}
             </span>
             <span className="min-w-0">
-              <span className="block text-[10px] text-slate-400 leading-tight">{tr(a.label)}</span>
+              <span className="block text-[0.625rem] text-slate-400 leading-tight">{tr(a.label)}</span>
               <span className="block text-sm font-semibold text-slate-800 truncate">{op ? tr(op.label) : tr("未指定")}</span>
-              {op && detected[a.key] === v && <span className="block text-[10px] text-emerald-600 leading-tight">{tr("AI 判讀")}</span>}
+              {op && detected[a.key] === v && <span className="block text-[0.625rem] text-emerald-600 leading-tight">{tr("AI 判讀")}</span>}
             </span>
           </button>
         );
@@ -291,20 +291,20 @@ export function CharacterWizard({ onClose, onCreated }: { onClose: () => void; o
       <div className="relative rounded-xl overflow-hidden border-2 border-slate-200" style={{ aspectRatio: "3 / 4" }}>
         <img src={url} alt={label} className="w-full h-full object-cover" />
         {lowRes.includes(url)
-          ? <span className="absolute top-0 left-0 bg-amber-500 text-white text-[10px] px-1.5 py-0.5 rounded-br-lg">{tr("解析度低")}</span>
-          : tags[url]?.quality === "poor" && <span className="absolute top-0 left-0 bg-red-500 text-white text-[10px] px-1.5 py-0.5 rounded-br-lg">{tr("不建議")}</span>}
+          ? <span className="absolute top-0 left-0 bg-amber-500 text-white text-[0.625rem] px-1.5 py-0.5 rounded-br-lg">{tr("解析度低")}</span>
+          : tags[url]?.quality === "poor" && <span className="absolute top-0 left-0 bg-red-500 text-white text-[0.625rem] px-1.5 py-0.5 rounded-br-lg">{tr("不建議")}</span>}
         <button onClick={onRemove} className="absolute top-0 right-0 w-6 h-6 bg-red-500 text-white text-sm rounded-bl-lg flex items-center justify-center" aria-label={tr("移除 {0}", { 0: label })}>×</button>
         {extra}
       </div>
       {tags[url] === null
-        ? <p className="text-[10px] text-slate-400 mt-1">{tr("AI 檢查中…")}</p>
-        : tags[url]?.quality === "poor" ? <p className="text-[10px] text-red-600 mt-1 leading-tight">{tags[url]!.issue || tr("品質不佳")}</p>
+        ? <p className="text-[0.625rem] text-slate-400 mt-1">{tr("AI 檢查中…")}</p>
+        : tags[url]?.quality === "poor" ? <p className="text-[0.625rem] text-red-600 mt-1 leading-tight">{tags[url]!.issue || tr("品質不佳")}</p>
         : tags[url] ? (
-          <p className="text-[10px] text-slate-500 mt-1 leading-tight line-clamp-2" data-testid="wizard-photo-tags">
+          <p className="text-[0.625rem] text-slate-500 mt-1 leading-tight line-clamp-2" data-testid="wizard-photo-tags">
             <span className="font-semibold text-indigo-600">{ANGLE_LABEL[tags[url]!.angle] ?? ""}</span>{tags[url]!.tags.length > 0 && `・${tags[url]!.tags.join("・")}`}
           </p>
         )
-        : readFailed.includes(url) ? <button onClick={() => void readPhoto(url)} className="text-[10px] text-indigo-600 mt-1 hover:underline">{tr("AI 判讀失敗")}・{tr("重新判讀")}</button>
+        : readFailed.includes(url) ? <button onClick={() => void readPhoto(url)} className="text-[0.625rem] text-indigo-600 mt-1 hover:underline">{tr("AI 判讀失敗")}・{tr("重新判讀")}</button>
         : null}
     </div>
   );
@@ -334,7 +334,7 @@ export function CharacterWizard({ onClose, onCreated }: { onClose: () => void; o
           {STEPS.map((s, i) => ({ s, i })).filter(({ i }) => !simple || i === 0 || i === LAST_STEP).map(({ s, i }, shown) => (
             <li key={s} className="flex-1">
               <button onClick={() => i < step && setStep(i)} disabled={i >= step} aria-current={i === step ? "step" : undefined}
-                className={`w-full text-left rounded-lg px-2 py-1.5 text-[11px] leading-tight ${i === step ? "bg-indigo-600 text-white font-semibold" : i < step ? "bg-indigo-50 text-indigo-700 hover:bg-indigo-100" : "bg-slate-100 text-slate-400"}`}>
+                className={`w-full text-left rounded-lg px-2 py-1.5 text-[0.6875rem] leading-tight ${i === step ? "bg-indigo-600 text-white font-semibold" : i < step ? "bg-indigo-50 text-indigo-700 hover:bg-indigo-100" : "bg-slate-100 text-slate-400"}`}>
                 <span className="block opacity-70">{shown + 1}</span>{tr(s)}
               </button>
             </li>
@@ -352,18 +352,18 @@ export function CharacterWizard({ onClose, onCreated }: { onClose: () => void; o
               {facePhotos.map((url, i) => photoTile(url, i === 0 ? tr("主照片") : tr("照片 {0}", { 0: i + 1 }),
                 () => setFacePhotos(prev => prev.filter(u => u !== url)),
                 i === 0
-                  ? <span className="absolute bottom-0 inset-x-0 bg-indigo-600/90 text-white text-[10px] text-center py-0.5">{tr("主照片・正面")}</span>
-                  : <button onClick={() => setFacePhotos(prev => [url, ...prev.filter(u => u !== url)])} className="absolute bottom-0 inset-x-0 bg-black/55 text-white text-[10px] py-0.5 hover:bg-black/75">{tr("設為主照片")}</button>))}
+                  ? <span className="absolute bottom-0 inset-x-0 bg-indigo-600/90 text-white text-[0.625rem] text-center py-0.5">{tr("主照片・正面")}</span>
+                  : <button onClick={() => setFacePhotos(prev => [url, ...prev.filter(u => u !== url)])} className="absolute bottom-0 inset-x-0 bg-black/55 text-white text-[0.625rem] py-0.5 hover:bg-black/75">{tr("設為主照片")}</button>))}
               {Array.from({ length: uploading }, (_, i) => (
                 <div key={`u-${i}`} className="rounded-xl border-2 border-dashed border-indigo-300 flex items-center justify-center text-indigo-400" style={{ aspectRatio: "3 / 4" }}><i className="fas fa-spinner fa-spin" /></div>
               ))}
               {facePhotos.length + uploading < MAX_FACE_PHOTOS && (
                 <button onClick={() => faceInput.current?.click()} className="rounded-xl border-2 border-dashed border-slate-300 hover:border-indigo-400 text-slate-400 hover:text-indigo-500 flex flex-col items-center justify-center gap-1" style={{ aspectRatio: "3 / 4" }} data-testid="button-add-face">
-                  <i className="fas fa-plus text-lg" /><span className="text-[11px] font-medium">{facePhotos.length === 0 ? tr("上傳正面照") : tr("再加一張")}</span>
+                  <i className="fas fa-plus text-lg" /><span className="text-[0.6875rem] font-medium">{facePhotos.length === 0 ? tr("上傳正面照") : tr("再加一張")}</span>
                 </button>
               )}
             </div>
-            <div className="mt-3 grid sm:grid-cols-2 gap-2 text-[12px]">
+            <div className="mt-3 grid sm:grid-cols-2 gap-2 text-[0.75rem]">
               <div className="rounded-xl bg-emerald-50 border border-emerald-200 p-3 text-emerald-900">
                 <p className="font-semibold mb-1"><i className="fas fa-check mr-1" />{tr("好的主照片")}</p>
                 <p>{tr("清楚、高解析度；直視鏡頭；光線均勻沒有強烈陰影；背景單純；表情自然。")}</p>
@@ -382,14 +382,14 @@ export function CharacterWizard({ onClose, onCreated }: { onClose: () => void; o
                     <li key={url} className="flex gap-2">
                       <img src={url} alt="" className="w-10 h-12 rounded-md object-cover shrink-0" />
                       <div className="flex-1 min-w-0">
-                        <p className="text-[11px] font-semibold text-slate-800">{tr("第 {0} 張", { 0: i + 1 })}</p>
+                        <p className="text-[0.6875rem] font-semibold text-slate-800">{tr("第 {0} 張", { 0: i + 1 })}</p>
                         <textarea value={tags[url]!.prompt ?? ""} rows={3}
                           onChange={e => { const v = e.target.value.slice(0, 400); setTags(prev => (prev[url] ? { ...prev, [url]: { ...prev[url]!, prompt: v } } : prev)); }}
-                          className="w-full mt-0.5 px-2 py-1 border border-slate-200 rounded-md text-[11px] leading-relaxed text-slate-600 focus:ring-2 focus:ring-indigo-500 focus:border-transparent" />
+                          className="w-full mt-0.5 px-2 py-1 border border-slate-200 rounded-md text-[0.6875rem] leading-relaxed text-slate-600 focus:ring-2 focus:ring-indigo-500 focus:border-transparent" />
                       </div>
                     </li>
                   ) : tags[url] === null ? (
-                    <li key={url} className="text-[11px] text-slate-400">{tr("第 {0} 張", { 0: i + 1 })}　{tr("AI 判讀中…")}</li>
+                    <li key={url} className="text-[0.6875rem] text-slate-400">{tr("第 {0} 張", { 0: i + 1 })}　{tr("AI 判讀中…")}</li>
                   ) : null)}
                 </ul>
               </details>
@@ -411,13 +411,13 @@ export function CharacterWizard({ onClose, onCreated }: { onClose: () => void; o
                     {url ? photoTile(url, label, () => setBodyPhotos(prev => { const next = { ...prev }; delete next[slot]; return next; }))
                       : <button onClick={() => { bodySlot.current = slot; bodyInput.current?.click(); }} disabled={uploading > 0}
                           className="w-full rounded-xl border-2 border-dashed border-slate-300 hover:border-indigo-400 text-slate-400 hover:text-indigo-500 flex flex-col items-center justify-center gap-1 disabled:opacity-50" style={{ aspectRatio: "3 / 4" }} data-testid={`button-add-body-${slot}`}>
-                          <i className={`fas ${uploading > 0 ? "fa-spinner fa-spin" : "fa-person"} text-xl`} /><span className="text-[11px] font-medium">{tr("上傳")}</span>
+                          <i className={`fas ${uploading > 0 ? "fa-spinner fa-spin" : "fa-person"} text-xl`} /><span className="text-[0.6875rem] font-medium">{tr("上傳")}</span>
                         </button>}
                   </div>
                 );
               })}
             </div>
-            <ul className="mt-3 space-y-1 text-[12px] text-slate-600">
+            <ul className="mt-3 space-y-1 text-[0.75rem] text-slate-600">
               <li><i className="fas fa-check text-emerald-500 mr-1.5" />{tr("從頭到腳完整入鏡，自然站立")}</li>
               <li><i className="fas fa-check text-emerald-500 mr-1.5" />{tr("穿合身的衣服（例如運動服），寬鬆衣服會看不出身形")}</li>
               <li><i className="fas fa-check text-emerald-500 mr-1.5" />{tr("光線均勻、清楚不模糊；刺青要完整入鏡")}</li>
@@ -434,25 +434,25 @@ export function CharacterWizard({ onClose, onCreated }: { onClose: () => void; o
               <span className="text-xs text-slate-600">{tr("性別")}</span>
               {(["female", "male"] as const).map(g => (
                 <button key={g} onClick={() => setGender(g)} aria-pressed={gender === g}
-                  className={`h-8 px-3 rounded-full text-sm border ${gender === g ? "bg-indigo-600 text-white border-indigo-600" : "border-slate-300 text-slate-700"}`}>{g === "female" ? tr("女性") : tr("男性")}</button>
+                  className={`min-h-8 px-3 rounded-full text-sm border ${gender === g ? "bg-indigo-600 text-white border-indigo-600" : "border-slate-300 text-slate-700"}`}>{g === "female" ? tr("女性") : tr("男性")}</button>
               ))}
             </div>
             <h4 className="font-semibold text-slate-900 mt-4 mb-2">{tr("臉與頭髮")}</h4>
             <AttrChips attrs={attrsFor("looks", gender)} values={looks} detected={detected} onOpen={setPicker} />
             <h4 className="font-semibold text-slate-900 mt-4 mb-1">{tr("身材比例")}</h4>
-            {bodyPhotos.front && <p className="text-[11px] text-slate-500 mb-2">{tr("有身材照時以照片為準，這裡的設定用來微調。")}</p>}
+            {bodyPhotos.front && <p className="text-[0.6875rem] text-slate-500 mb-2">{tr("有身材照時以照片為準，這裡的設定用來微調。")}</p>}
             <AttrChips attrs={attrsFor("body", gender)} values={body} detected={detected} onOpen={setPicker} />
             <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 mt-3">
               {BODY_NUMBERS.filter(n => !(gender === "male" && n.key === "bustCm")).map(n => (
                 <label key={n.key} className="block">
-                  <span className="text-[11px] text-slate-500">{tr(n.label)}</span>
+                  <span className="text-[0.6875rem] text-slate-500">{tr(n.label)}</span>
                   <input type="number" inputMode="numeric" min={n.min} max={n.max} value={numbers[n.key] ?? ""}
                     onChange={e => { const v = e.target.value === "" ? undefined : Number(e.target.value); setNumbers(prev => ({ ...prev, [n.key]: v })); }}
                     className="mt-0.5 w-full px-2 py-1.5 border border-slate-200 rounded-lg text-sm focus:ring-2 focus:ring-indigo-500 focus:border-transparent" data-testid={`input-${n.key}`} />
                 </label>
               ))}
             </div>
-            <p className="text-[11px] text-slate-400 mt-1">{tr("選填。三圍要三個都填才會用上。")}</p>
+            <p className="text-[0.6875rem] text-slate-400 mt-1">{tr("選填。三圍要三個都填才會用上。")}</p>
           </section>
         )}
 
@@ -501,13 +501,13 @@ export function CharacterWizard({ onClose, onCreated }: { onClose: () => void; o
                 {tr("建立角色需要 {0} 積分，目前剩 {1}。", { 0: FOUR_VIEW_COST, 1: user?.credits ?? 0 })}<Link href="/store"><span className="underline cursor-pointer font-semibold">{tr("前往會員商城")}</span></Link>
               </p>
             )}
-            <p className="text-[11px] text-slate-400 mt-2 text-center">{tr("照片只有你自己看得到。")}</p>
+            <p className="text-[0.6875rem] text-slate-400 mt-2 text-center">{tr("照片只有你自己看得到。")}</p>
           </section>
         )}
 
         {step < 4 && (
           <div className="flex gap-2 mt-5">
-            {step > 0 && <button onClick={() => setStep(s => s - 1)} className="h-11 px-5 rounded-xl border border-slate-300 text-slate-700 text-sm font-semibold">{tr("上一步")}</button>}
+            {step > 0 && <button onClick={() => setStep(s => s - 1)} className="min-h-11 px-5 rounded-xl border border-slate-300 text-slate-700 text-sm font-semibold">{tr("上一步")}</button>}
             <button onClick={() => setStep(s => (simple ? LAST_STEP : s + 1))} disabled={!canNext}
               className="flex-1 h-11 rounded-xl bg-indigo-600 text-white text-sm font-semibold hover:bg-indigo-700 disabled:opacity-40" data-testid="button-wizard-next">
               {reading > 0 || uploading > 0 ? tr("照片檢查中…") : step === 1 && !bodyPhotos.front ? tr("先跳過，下一步") : step === 3 || simple ? tr("下一步：命名與建立") : tr("下一步")}

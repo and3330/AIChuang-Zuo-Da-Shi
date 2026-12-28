@@ -632,15 +632,21 @@ await test("MCP 工具：繞回同一組端點", async () => {
   assert.ok(m.params.length > 0);
   const q: any = await callTool(deps, ctx, "relay_quote", { model: "acme/painter/text-to-image", input: { prompt: "a cat" } });
   assert.equal(q.price.credits, 4.16);
-  await assert.rejects(callTool(deps, ctx, "relay_generate", { model: "acme/painter/text-to-image", input: { prompt: "a cat" } }), (e: any) => e.code === "invalid_arguments", "一定要帶 max_credits");
   await assert.rejects(callTool(deps, ctx, "relay_generate", { model: "acme/painter/text-to-image", input: { prompt: "a cat" }, max_credits: 1 }), (e: any) => e.code === "over_budget");
   const g: any = await callTool(deps, ctx, "relay_generate", { model: "acme/painter/text-to-image", input: { prompt: "a cat" }, max_credits: 10, request_id: "mcp-1" });
   assert.equal(g.status, "processing");
-  const again: any = await callTool(deps, ctx, "relay_generate", { model: "acme/painter/text-to-image", input: { prompt: "a cat" }, max_credits: 10, request_id: "mcp-1" });
+  // max_credits 是選填：不給也能送（同一個 request_id 不會重複扣款）
+  const again: any = await callTool(deps, ctx, "relay_generate", { model: "acme/painter/text-to-image", input: { prompt: "a cat" }, request_id: "mcp-1" });
   assert.equal(again.id, g.id);
   const res: any = await callTool(deps, ctx, "relay_get_result", { job_id: g.id });
   assert.equal(res.id, g.id);
-  await assert.rejects(callTool(deps, { token: "ptk_newbie", tokenId: "t2", userId: "newbie" }, "relay_list_models", {}), (e: any) => e.code === "relay_not_enabled" && /開發者 STUDIO/.test(e.message));
+  await assert.rejects(callTool(deps, { token: "ptk_newbie", tokenId: "t2", userId: "newbie" }, "relay_list_models", {}), (e: any) => e.code === "relay_not_enabled" && /開發者 STUDIO/.test(e.message) && /開通/.test(e.extra?.next ?? ""));
+  // 用量與等待
+  const use: any = await callTool(deps, ctx, "relay_usage", {});
+  assert.ok(use.spent_today && typeof use.open_jobs === "number" && typeof use.daily_cap_credits === "number");
+  const waitedRes: any = await callTool(deps, ctx, "relay_get_result", { job_id: g.id, wait_seconds: 5 });
+  assert.equal(waitedRes.id, g.id);
+  await assert.rejects(callTool(deps, ctx, "relay_get_result", { job_id: g.id, wait_seconds: 99 }), (e: any) => e.code === "invalid_arguments");
 });
 
 server.close();

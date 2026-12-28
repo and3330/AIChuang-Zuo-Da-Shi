@@ -102,7 +102,7 @@ function useReveal() {
 function Cta({ children, big = false, testid }: { children: React.ReactNode; big?: boolean; testid: string }) {
   return (
     <Link href="/login?tab=register">
-      <span className={`lp-cta inline-flex items-center justify-center gap-2 rounded-full font-bold text-white cursor-pointer whitespace-nowrap ${big ? "h-14 px-9 text-base sm:text-lg" : "h-11 px-6 text-sm"}`} data-testid={testid}>
+      <span className={`lp-cta inline-flex items-center justify-center gap-2 rounded-full font-bold text-white cursor-pointer whitespace-nowrap ${big ? "min-h-14 px-9 text-base sm:text-lg" : "min-h-11 px-6 text-sm"}`} data-testid={testid}>
         {children}<i className="fas fa-arrow-right text-xs" aria-hidden="true" />
       </span>
     </Link>
@@ -178,9 +178,9 @@ export default function LandingPage() {
 
         <div className="relative max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 pt-14 sm:pt-24 text-center">
           <a href="#new" className="lp-rise inline-flex items-center gap-2.5 max-w-full pl-1.5 pr-4 py-1.5 rounded-full border border-white/15 bg-white/5 text-xs sm:text-sm text-slate-200 hover:bg-white/10 transition-colors" data-testid="landing-announce">
-            <span className="shrink-0 px-2.5 py-0.5 rounded-full lp-cta text-white text-[11px] font-bold tracking-wider">NEW</span>
+            <span className="shrink-0 px-2.5 py-0.5 rounded-full lp-cta text-white text-[0.6875rem] font-bold tracking-wider">NEW</span>
             <span className="truncate">{tr("數位人、成片模組上線")}</span>
-            <i className="fas fa-arrow-right text-[10px] text-slate-400" aria-hidden="true" />
+            <i className="fas fa-arrow-right text-[0.625rem] text-slate-400" aria-hidden="true" />
           </a>
           <h1 className="lp-rise lp-delay-1 mt-7 font-black tracking-tight leading-[1.05] text-[clamp(2.6rem,8.5vw,5.75rem)] text-white">
             {tr("一站式")}<br className="sm:hidden" /><span className="hp-gradient-text">{tr("AI 創作中心")}</span>
@@ -190,7 +190,7 @@ export default function LandingPage() {
           </p>
           <div className="lp-rise lp-delay-3 mt-9 flex flex-wrap items-center justify-center gap-4">
             <Cta big testid="landing-hero-cta">{tr("免費開始創作")}</Cta>
-            <a href="#center" className="inline-flex items-center gap-2 h-14 px-7 rounded-full border border-white/20 text-base font-semibold text-white hover:bg-white/10 transition-colors" data-testid="landing-hero-center">
+            <a href="#center" className="inline-flex items-center gap-2 min-h-14 px-7 rounded-full border border-white/20 text-base font-semibold text-white hover:bg-white/10 transition-colors" data-testid="landing-hero-center">
               <i className="fas fa-table-cells-large text-sm" aria-hidden="true" />{tr("看創作中心")}
             </a>
           </div>
@@ -226,7 +226,7 @@ export default function LandingPage() {
             {MODELS.map(m => (
               <li key={m.name + m.kind} className="flex items-center gap-2.5 h-12 pl-4 pr-3 rounded-full border border-white/10 bg-white/[0.04]">
                 <span className="text-sm sm:text-base font-bold text-white whitespace-nowrap">{m.name}</span>
-                <span className="px-2.5 py-1 rounded-full bg-white/10 text-[11px] text-slate-300 whitespace-nowrap">{m.kind}</span>
+                <span className="px-2.5 py-1 rounded-full bg-white/10 text-[0.6875rem] text-slate-300 whitespace-nowrap">{m.kind}</span>
               </li>
             ))}
           </ul>
@@ -251,7 +251,7 @@ export default function LandingPage() {
                   <span className="absolute inset-x-0 bottom-0 p-4 sm:p-6 block">
                     <span className="flex items-center gap-2 text-lg sm:text-2xl font-black text-white"><i className={`fas ${m.icon} text-sm sm:text-base text-violet-300`} aria-hidden="true" />{m.title}</span>
                     <span className="mt-1.5 block text-xs sm:text-sm text-slate-300 leading-relaxed">{m.desc}</span>
-                    <span className="mt-3 inline-block px-2.5 py-1 rounded-full bg-white/15 text-[11px] sm:text-xs text-white">{m.meta}</span>
+                    <span className="mt-3 inline-block px-2.5 py-1 rounded-full bg-white/15 text-[0.6875rem] sm:text-xs text-white">{m.meta}</span>
                   </span>
                 </span>
               </Link>
@@ -262,7 +262,7 @@ export default function LandingPage() {
             {TOOL_MODULES.map((m, i) => (
               <Link key={m.title} href="/login?tab=register">
                 <span className="lp-reveal hp-card relative block h-full rounded-3xl border border-white/10 bg-white/[0.04] p-5 sm:p-7 cursor-pointer" style={{ transitionDelay: `${i * 70}ms` }} data-testid={`landing-module-${m.icon}`}>
-                  {m.isNew && <span className="absolute top-4 right-4 px-2.5 py-0.5 rounded-full lp-cta text-white text-[11px] font-bold tracking-wider">NEW</span>}
+                  {m.isNew && <span className="absolute top-4 right-4 px-2.5 py-0.5 rounded-full lp-cta text-white text-[0.6875rem] font-bold tracking-wider">NEW</span>}
                   <span className="w-12 h-12 rounded-2xl bg-white/10 text-violet-200 flex items-center justify-center text-lg"><i className={`fas ${m.icon}`} aria-hidden="true" /></span>
                   <span className="mt-5 block text-xl sm:text-2xl font-black text-white">{m.title}</span>
                   <span className="mt-2 block text-sm text-slate-400 leading-relaxed">{m.desc}</span>
@@ -337,7 +337,7 @@ export default function LandingPage() {
                 <Eyebrow>{tr("作品牆")}</Eyebrow>
                 <h2 id="lp-wall" className="mt-3 text-4xl sm:text-6xl font-black tracking-tight text-white">{tr("大家正在做這些。")}</h2>
               </div>
-              <Link href="/wall"><span className="inline-flex items-center gap-2 h-12 px-6 rounded-full border border-white/20 text-sm font-semibold text-white hover:bg-white/10 transition-colors cursor-pointer">{tr("看全部作品")}<i className="fas fa-arrow-right text-xs" aria-hidden="true" /></span></Link>
+              <Link href="/wall"><span className="inline-flex items-center gap-2 min-h-12 px-6 rounded-full border border-white/20 text-sm font-semibold text-white hover:bg-white/10 transition-colors cursor-pointer">{tr("看全部作品")}<i className="fas fa-arrow-right text-xs" aria-hidden="true" /></span></Link>
             </div>
             <div className="mt-12 columns-2 md:columns-3 lg:columns-4 gap-4">
               {works.slice(0, 12).map((p, i) => (

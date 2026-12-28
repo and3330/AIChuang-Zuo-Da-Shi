@@ -79,6 +79,8 @@ export function createAgentMcpDeps(opts: {
         return {
           id: c.id, name: c.name, description: c.description ?? "", style: c.styleHint ?? "",
           images: Array.from(new Set([...views, ...refs])).slice(0, 4),
+          createdAt: c.createdAt ? new Date(c.createdAt).toISOString() : null,
+          updatedAt: c.updatedAt ? new Date(c.updatedAt).toISOString() : null,
         };
       });
     },
@@ -97,7 +99,8 @@ export function createAgentMcpDeps(opts: {
       const filters = [...base];
       if (category) filters.push(eq(libraryAssets.category, category));
       const q = query?.trim();
-      if (q) filters.push(sql`(${libraryAssets.name} ILIKE ${"%" + q + "%"} OR ${libraryAssets.usage} ILIKE ${"%" + q + "%"} OR ${q} = ANY(${libraryAssets.tags}))`);
+      // 標籤也比對部分字（「男」找得到「男裝」「男士西裝」），不只完全相同
+      if (q) filters.push(sql`(${libraryAssets.name} ILIKE ${"%" + q + "%"} OR ${libraryAssets.usage} ILIKE ${"%" + q + "%"} OR array_to_string(${libraryAssets.tags}, ' ') ILIKE ${"%" + q + "%"})`);
       const where = and(...filters);
       const [{ n }] = await db.select({ n: sql<number>`count(*)::int` }).from(libraryAssets).where(where);
       const rows = await db.select().from(libraryAssets).where(where)
@@ -132,7 +135,8 @@ export function createAgentMcpDeps(opts: {
       return resp.content.filter((b: any) => b.type === "text").map((b: any) => b.text).join("\n");
     },
 
-    maxCreditsPerCall: Number.isFinite(cap) && cap > 0 ? Math.floor(cap) : 300,
+    // 預設不設單次上限（2026-12-28 老闆決定）；要限制時設環境變數 MCP_MAX_CREDITS_PER_CALL。
+    maxCreditsPerCall: Number.isFinite(cap) && cap > 0 ? Math.floor(cap) : Infinity,
 
     // UGC and drama: the website's own routes, as this account (loopback bridge, allow-listed paths).
     site: (userId, req) => callSiteAsUser(port, userId, req),

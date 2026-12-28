@@ -69,7 +69,7 @@ const TYPE_TONE: Record<string, string> = {
 export function FeatureBadge({ type, feature }: { type: string; feature: RelayFeature }) {
   return (
     <span className={`inline-flex items-center gap-1.5 text-xs font-medium px-2 py-0.5 rounded-md border whitespace-nowrap ${TYPE_TONE[type] ?? TYPE_TONE.image}`}>
-      <i className={`fas ${TYPE_ICON[type] ?? "fa-cube"} text-[10px]`} />{FEATURE_LABEL[feature]}
+      <i className={`fas ${TYPE_ICON[type] ?? "fa-cube"} text-[0.625rem]`} />{FEATURE_LABEL[feature]}
     </span>
   );
 }

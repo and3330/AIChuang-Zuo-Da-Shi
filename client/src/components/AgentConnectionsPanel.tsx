@@ -28,7 +28,7 @@ export function AgentConnectionsPanel() {
   });
   const [showCreate, setShowCreate] = useState(false);
   const [name, setName] = useState("");
-  const [credits, setCredits] = useState(100);
+  const [credits, setCredits] = useState(0);
   const [daily, setDaily] = useState(50);
   const [busy, setBusy] = useState(false);
   const [newToken, setNewToken] = useState<string | null>(null);
@@ -97,7 +97,7 @@ export function AgentConnectionsPanel() {
                   <p className="font-medium text-slate-900 truncate">{a.kind === "oauth" ? (a.clientName ?? a.name) : a.name}</p>
                   <p className="text-xs text-slate-500">
                     {a.kind === "oauth" ? tr("授權連線") : tr("權杖 {0}…", { 0: a.tokenPrefix ?? "" })}
-                    {" · "}{tr("每次最多 {0} 積分", { 0: a.maxCreditsPerCall ?? "—" })}
+                    {" · "}{a.maxCreditsPerCall ? tr("每次最多 {0} 積分", { 0: a.maxCreditsPerCall }) : tr("積分不限")}
                     {" · "}{tr("每天最多 {0} 張", { 0: a.dailyImageLimit ?? "—" })}
                   </p>
                   <p className="text-xs text-slate-400">{tr("建立於 {0} · 最後使用 {1}", { 0: fmt(a.createdAt), 1: fmt(a.lastUsedAt) })}</p>
@@ -130,10 +130,10 @@ export function AgentConnectionsPanel() {
             className="w-full px-3 py-2 border border-slate-200 rounded-lg text-sm" data-testid="token-name" />
           <div>
             <p className="text-xs text-slate-600 mb-1">{tr("每次最多花多少積分")}</p>
-            <div className="grid grid-cols-3 gap-2">
+            <div className="grid grid-cols-2 gap-2">
               {data.creditChoices.map(n => (
                 <button key={n} type="button" onClick={() => setCredits(n)} aria-pressed={credits === n}
-                  className={`py-1.5 rounded-lg border-2 text-xs ${credits === n ? "border-indigo-500 bg-indigo-50 text-indigo-700" : "border-slate-200 text-slate-600"}`}>{tr("{0} 積分", { 0: n })}</button>
+                  className={`py-1.5 rounded-lg border-2 text-xs ${credits === n ? "border-indigo-500 bg-indigo-50 text-indigo-700" : "border-slate-200 text-slate-600"}`}>{n === 0 ? tr("不限") : tr("{0} 積分", { 0: n })}</button>
               ))}
             </div>
           </div>
@@ -150,7 +150,7 @@ export function AgentConnectionsPanel() {
             className="w-full py-2.5 rounded-xl bg-indigo-600 text-white text-sm font-medium disabled:opacity-50" data-testid="token-create">
             {busy ? tr("建立中...") : tr("建立權杖")}
           </button>
-          <p className="text-[11px] text-slate-400">{tr("最多 {0} 組。需要先完成 Email 認證或用 Google 登入。", { 0: data.maxPersonalTokens })}</p>
+          <p className="text-[0.6875rem] text-slate-400">{tr("最多 {0} 組。需要先完成 Email 認證或用 Google 登入。", { 0: data.maxPersonalTokens })}</p>
         </div>
       </details>
     </div>

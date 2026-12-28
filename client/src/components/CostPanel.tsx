@@ -66,31 +66,31 @@ export function CostPanel() {
       <div className="flex items-center gap-2 flex-wrap">
         <h3 className="text-lg font-semibold text-gray-900 mr-auto"><i className="fas fa-coins text-purple-500 mr-2"></i>{tr("成本與毛利")}</h3>
         {[7, 30, 90].map(d => (
-          <button key={d} onClick={() => setDays(d)} className={`h-9 px-3 rounded-lg text-xs font-medium ${days === d ? "bg-purple-600 text-white" : "bg-white border border-gray-200 text-gray-600"}`} data-testid={`cost-days-${d}`}>{tr("近 {0} 天", { 0: d })}</button>
+          <button key={d} onClick={() => setDays(d)} className={`min-h-9 px-3 rounded-lg text-xs font-medium ${days === d ? "bg-purple-600 text-white" : "bg-white border border-gray-200 text-gray-600"}`} data-testid={`cost-days-${d}`}>{tr("近 {0} 天", { 0: d })}</button>
         ))}
-        <button onClick={() => refetch()} disabled={isFetching} className="h-9 px-3 rounded-lg text-xs border border-gray-200 bg-white text-gray-600">{isFetching ? tr("更新中…") : tr("重新整理")}</button>
+        <button onClick={() => refetch()} disabled={isFetching} className="min-h-9 px-3 rounded-lg text-xs border border-gray-200 bg-white text-gray-600">{isFetching ? tr("更新中…") : tr("重新整理")}</button>
       </div>
 
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
         <div className={card}>
           <p className="text-xs text-gray-500">{tr("AtlasCloud 餘額（真實）")}</p>
           <p className="text-2xl font-bold text-gray-900 mt-1" data-testid="cost-atlas-balance">{balanceValue !== null ? usd(Number(balanceValue)) : "—"}</p>
-          {data.atlas.balanceError && <p className="text-[11px] text-red-500 mt-1">{data.atlas.balanceError}</p>}
+          {data.atlas.balanceError && <p className="text-[0.6875rem] text-red-500 mt-1">{data.atlas.balanceError}</p>}
         </div>
         <div className={card}>
           <p className="text-xs text-gray-500">{tr("AtlasCloud 花費（真實，近 {0} 天）", { 0: data.days })}</p>
           <p className="text-2xl font-bold text-gray-900 mt-1" data-testid="cost-atlas-total">{data.atlas.costs ? usd(realTotal) : "—"}</p>
-          {data.atlas.costsError && <p className="text-[11px] text-red-500 mt-1">{data.atlas.costsError}</p>}
+          {data.atlas.costsError && <p className="text-[0.6875rem] text-red-500 mt-1">{data.atlas.costsError}</p>}
         </div>
         <div className={card}>
           <p className="text-xs text-gray-500">{tr("本站估算成本（近 {0} 天）", { 0: data.days })}</p>
           <p className="text-2xl font-bold text-gray-900 mt-1" data-testid="cost-ledger-total">{usd(data.ledger.totalUsd)}</p>
-          <p className="text-[11px] text-gray-400 mt-1">{tr("依下方單價計算")}</p>
+          <p className="text-[0.6875rem] text-gray-400 mt-1">{tr("依下方單價計算")}</p>
         </div>
         <div className={card}>
           <p className="text-xs text-gray-500">{tr("估算毛利（近 {0} 天）", { 0: data.days })}</p>
           <p className={`text-2xl font-bold mt-1 ${data.estimatedProfitUsd < 0 ? "text-red-600" : "text-green-600"}`} data-testid="cost-profit">{usd(data.estimatedProfitUsd)}</p>
-          <p className="text-[11px] text-gray-400 mt-1">{tr("用掉 {0} 積分 ≈ {1}（已扣手續費）", { 0: data.credits.net, 1: usd(data.credits.valueUsd) })}</p>
+          <p className="text-[0.6875rem] text-gray-400 mt-1">{tr("用掉 {0} 積分 ≈ {1}（已扣手續費）", { 0: data.credits.net, 1: usd(data.credits.valueUsd) })}</p>
         </div>
       </div>
 
@@ -105,10 +105,10 @@ export function CostPanel() {
             <tbody className="divide-y divide-gray-100">
               {data.economics.rows.map(r => (
                 <tr key={r.name} data-testid={`economics-${r.name}`}>
-                  <td className={td}>{r.name}{r.note && <span className="ml-2 text-[11px] text-amber-600">{r.note}</span>}</td>
+                  <td className={td}>{r.name}{r.note && <span className="ml-2 text-[0.6875rem] text-amber-600">{r.note}</span>}</td>
                   <td className={td}>{r.credits}</td>
                   <td className={td}>{twd(r.revenueUsd)}</td>
-                  <td className={td}>{twd(r.costUsd)} <span className="text-[11px] text-gray-400">({usd(r.costUsd, 3)})</span></td>
+                  <td className={td}>{twd(r.costUsd)} <span className="text-[0.6875rem] text-gray-400">({usd(r.costUsd, 3)})</span></td>
                   <td className={`${td} font-medium ${r.profitUsd < 0 ? "text-red-600" : "text-green-600"}`}>{twd(r.profitUsd)}</td>
                   <td className={`${td} ${r.marginPct < 20 ? "text-red-600 font-semibold" : ""}`}>{r.marginPct}%</td>
                 </tr>
@@ -133,7 +133,7 @@ export function CostPanel() {
               <tbody className="divide-y divide-gray-100">
                 {data.ledger.byModel.map(r => (
                   <tr key={r.model + r.kind}>
-                    <td className={td}><span className="text-[11px] text-gray-400 mr-1">{KIND[r.kind] ?? r.kind}</span><span className="font-mono text-xs break-all">{r.model}</span></td>
+                    <td className={td}><span className="text-[0.6875rem] text-gray-400 mr-1">{KIND[r.kind] ?? r.kind}</span><span className="font-mono text-xs break-all">{r.model}</span></td>
                     <td className={td}>{r.calls}</td>
                     <td className={td}>{Math.round(r.units)}{r.kind === "video" ? tr(" 秒") : tr(" 張")}</td>
                     <td className={td}>{r.inputImages || "—"}</td>
@@ -157,7 +157,7 @@ export function CostPanel() {
               </tbody>
             </table>
           )}
-          <p className="text-[11px] text-gray-400 mt-3">{tr("兩邊數字差很多時，以這一欄為準，並用環境變數修正估算單價。")}</p>
+          <p className="text-[0.6875rem] text-gray-400 mt-3">{tr("兩邊數字差很多時，以這一欄為準，並用環境變數修正估算單價。")}</p>
         </div>
       </div>
 

@@ -7,6 +7,7 @@ import { IMAGE_COST } from "@shared/pricing";
 import { DIALOGUE_MAX_CHARS } from "@shared/dramaMotion";
 import type { DramaScene } from "@shared/schema";
 import { drawQuote, sceneImage, sceneVideo } from "@shared/dramaSimple";
+import { PromptLibraryButton } from "@/components/PromptLibraryButton";
 import { errorText, ErrorNote, MainButton, SHEET, SoftButton, Working, type StepProps } from "./shared";
 
 // 第三步「看漫畫」：往下滑看整集，點一格就能用白話改。改台詞免費；畫面有變才重畫。
@@ -60,10 +61,10 @@ export function ComicStep({ episode, project, scenes, refresh, go }: StepProps) 
                 className="block w-full text-left rounded-3xl overflow-hidden bg-white border border-slate-200 shadow-md disabled:cursor-default" data-testid={`drama-panel-${i}`}>
                 <span className={`relative block ${ratio} bg-slate-100`}>
                   {img && <img src={img} alt={s.title ?? ""} loading="lazy" decoding="async" className={`absolute inset-0 w-full h-full object-cover ${waiting || s.imageStatus !== "completed" ? "opacity-50" : ""}`} />}
-                  <span className="absolute top-3 left-3 min-w-[36px] h-9 px-2 rounded-full bg-slate-900/75 text-white text-base font-bold flex items-center justify-center">{i + 1}</span>
+                  <span className="absolute top-3 left-3 min-w-[36px] min-h-9 px-2 rounded-full bg-slate-900/75 text-white text-base font-bold flex items-center justify-center">{i + 1}</span>
                   {waiting && <span className="absolute inset-0 flex flex-col items-center justify-center gap-2 text-slate-700 text-lg font-bold"><i className="fas fa-spinner fa-spin text-3xl" aria-hidden />{tr("正在畫…")}</span>}
                   {!waiting && s.imageStatus !== "completed" && <span className="absolute inset-x-4 bottom-4 rounded-2xl bg-white/95 text-slate-900 text-base font-bold text-center px-3 py-2">{s.imageStatus === "failed" ? tr("這一格沒畫成功，積分已退回") : tr("這一格要重畫")}</span>}
-                  {!waiting && s.imageStatus === "completed" && !filming && drawing === 0 && <span className="absolute top-3 right-3 h-9 px-3 rounded-full bg-white/90 text-slate-900 text-base font-bold flex items-center gap-1.5"><i className="fas fa-pen text-sm" aria-hidden />{tr("改")}</span>}
+                  {!waiting && s.imageStatus === "completed" && !filming && drawing === 0 && <span className="absolute top-3 right-3 min-h-9 px-3 rounded-full bg-white/90 text-slate-900 text-base font-bold flex items-center gap-1.5"><i className="fas fa-pen text-sm" aria-hidden />{tr("改")}</span>}
                 </span>
                 {s.dialogue && (
                   <span className="block px-5 py-4 text-lg leading-relaxed text-slate-900">
@@ -124,6 +125,7 @@ function PanelEditor({ n, scene, busy, error, onDialogue, onChange, onRedraw }: 
           </div>
           <textarea id="drama-wish" value={wish} onChange={e => setWish(e.target.value)} maxLength={300} rows={2} disabled={!!busy} placeholder={tr("例如：讓她穿紅色外套")}
             className="mt-2 w-full rounded-2xl border border-slate-300 p-4 text-lg leading-relaxed placeholder:text-slate-500" data-testid="drama-wish" />
+          <div className="flex justify-end mt-2"><PromptLibraryButton value={wish} onChange={setWish} use="drama" max={300} disabled={!!busy} className="min-h-11 text-base" testId="library-drama-wish" /></div>
         </div>
         <div className="sticky bottom-0 -mx-6 px-6 pt-3 pb-4 bg-background/95 space-y-2">
         <ErrorNote text={error} />

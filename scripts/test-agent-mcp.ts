@@ -3,7 +3,8 @@
 import assert from "node:assert/strict";
 import express from "express";
 import type { AddressInfo } from "net";
-import { registerAgentMcp, handleRpc, callTool, parsePosts, MCP_TOOLS, McpToolError, type AgentMcpDeps } from "../server/agentMcp";
+import { registerAgentMcp, handleRpc, callTool, parsePosts, MCP_TOOLS, McpToolError, MCP_SERVER_INFO, MCP_CHANGELOG, type AgentMcpDeps } from "../server/agentMcp";
+import { imageCost, videoCostPerSecond, UGC_FINISH_COST, soundFxCost } from "../shared/pricing";
 import { STUDIO_TOOLS } from "../server/agentMcpStudio";
 
 const TOKEN = "ptk_" + "a".repeat(43);
@@ -38,6 +39,8 @@ const deps: AgentMcpDeps = {
 };
 const ctx = { token: TOKEN, tokenId: "tok1", userId: "u1" };
 
+const TOOLS_REQUIRED = (name: string): string[] => ((MCP_TOOLS.find(t => t.name === name) as any)?.inputSchema?.required ?? []);
+
 (async () => {
   // ── protocol ──
   const init: any = await handleRpc(deps, ctx, { jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-03-26" } });
@@ -63,12 +66,27 @@ const ctx = { token: TOKEN, tokenId: "tok1", userId: "u1" };
   const q: any = await callTool(deps, ctx, "quote", { kind: "photoset", count: 6 });
   assert.deepEqual([q.credits, q.balance, q.enough], [36, 100, true]);
   await assert.rejects(() => callTool(deps, ctx, "quote", { kind: "image", count: 6 }), (e: any) => e instanceof McpToolError && e.code === "invalid_arguments");
+  await assert.rejects(() => callTool(deps, ctx, "quote", { kind: "photoset" }), (e: any) => e.code === "invalid_arguments");
+  // UGC 報價：和實際扣款同一張價目表
+  const qk: any = await callTool(deps, ctx, "quote", { kind: "ugc_keyframes", count: 4 });
+  assert.equal(qk.credits, 4 * imageCost(false));
+  const qv: any = await callTool(deps, ctx, "quote", { kind: "ugc_video", seconds: 15, video_model: "kling" });
+  assert.deepEqual([qv.credits, qv.per_second], [15 * videoCostPerSecond("kling", "720p"), videoCostPerSecond("kling", "720p")]);
+  await assert.rejects(() => callTool(deps, ctx, "quote", { kind: "ugc_video", seconds: 3, video_model: "seedance" }), (e: any) => e.code === "invalid_arguments" && /4–30/.test(e.message));
+  const qf: any = await callTool(deps, ctx, "quote", { kind: "ugc_finish", seconds: 12, narration_lines: 0 });
+  assert.deepEqual([qf.credits, qf.credits_min, qf.breakdown.sound_fx_max], [UGC_FINISH_COST.music + soundFxCost(12), UGC_FINISH_COST.music, soundFxCost(12)]);
+  assert.equal(qf.credits, 30); // 回報裡的例子：12 秒的片預收 30、實收 12
+  assert.match(MCP_SERVER_INFO.version, /^\d+\.\d+\.\d+$/);
+  assert.ok(MCP_CHANGELOG[0].startsWith(MCP_SERVER_INFO.version));
 
   // ── photoset: character + costume + poses, budget respected ──
   calls.length = 0;
   const poses = ["stand-relaxed", "stand-hip", "stand-pocket"];
   const ps: any = await callTool(deps, ctx, "create_photoset", { character_id: "c1", costume_ids: ["costume:trench:beige"], poses, theme: "秋天街拍", max_credits: 18, request_id: "req-12345678" });
   assert.equal(ps.job_id, "11111111-2222-3333-4444-555555555555");
+  assert.equal(ps.note, undefined);
+  const plain: any = await callTool(deps, ctx, "create_photoset", { character_id: "c1", count: 2, max_credits: 18 });
+  assert.match(plain.note, /沒有指定服裝/);
   const sent = calls.find(c => c.path === "/photosets")!;
   assert.equal(sent.key, "req-12345678");
   assert.equal(sent.body.mode, "character");
@@ -81,6 +99,10 @@ const ctx = { token: TOKEN, tokenId: "tok1", userId: "u1" };
   await assert.rejects(() => callTool({ ...deps, maxCreditsPerCall: 30 }, ctx, "create_photoset", { character_id: "c1", count: 6, max_credits: 100 }), (e: any) => e.code === "over_call_limit");
   await assert.rejects(() => callTool(deps, ctx, "create_photoset", { character_id: "c1", poses: ["moonwalk", "stand-hip"], max_credits: 100 }), (e: any) => e.code === "invalid_arguments");
   await assert.rejects(() => callTool(deps, ctx, "create_photoset", { max_credits: 100 }), (e: any) => e.code === "invalid_arguments");
+  // 預設不設單次上限，max_credits 也可以不給
+  const freeQ: any = await callTool({ ...deps, maxCreditsPerCall: Infinity }, ctx, "quote", { kind: "image", count: 1 });
+  assert.equal(freeQ.max_credits_per_call, null);
+  assert.equal(TOOLS_REQUIRED("create_image").includes("max_credits"), false);
   await assert.rejects(() => callTool(deps, ctx, "create_photoset", { character_id: "c2", max_credits: 100 }), (e: any) => e.code === "character_not_ready");
   // someone else's character looks missing
   await assert.rejects(() => callTool(deps, { ...ctx, userId: "u2" }, "create_photoset", { character_id: "c1", max_credits: 100 }), (e: any) => e.code === "not_found");
@@ -107,6 +129,7 @@ const ctx = { token: TOKEN, tokenId: "tok1", userId: "u1" };
   const failed: any = await handleRpc(deps, ctx, { jsonrpc: "2.0", id: 6, method: "tools/call", params: { name: "create_image", arguments: { prompt: "x", max_credits: 10 } } });
   assert.equal(failed.result.isError, true);
   assert.equal(failed.result.structuredContent.code, "insufficient_credits");
+  assert.equal(failed.result.structuredContent.retryable, false);
   balance = 100;
 
   // ── job + post ──

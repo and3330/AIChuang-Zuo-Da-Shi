@@ -23,7 +23,16 @@ export class AiChatError extends Error {
 }
 
 export type ChatTurn = { role: "user" | "assistant"; content: string };
-export type ChatAnswer = { reply: string; action: ChatAction | null; suggestions: string[] };
+/** 動作要用到的角色照片：畫面會把它當成「目前那張圖」。 */
+export type ChatAnswer = { reply: string; action: ChatAction | null; suggestions: string[]; image?: { url: string; name: string } };
+
+/** 使用者存在網站上的角色（有照片的才列）。key 是給 AI 用的短代號，不是資料庫 id。 */
+export type ChatCharacter = { key: string; name: string; description: string; imageUrl: string };
+export const CHAT_MAX_CHARACTERS = 12;
+export function chatCharacters(rows: { name: string; description?: string | null; images: string[] }[]): ChatCharacter[] {
+  return rows.filter(r => r.images[0]).slice(0, CHAT_MAX_CHARACTERS)
+    .map((r, i) => ({ key: `c${i + 1}`, name: r.name.trim().slice(0, 30) || `角色 ${i + 1}`, description: (r.description ?? "").replace(/\s+/g, " ").trim().slice(0, 60), imageUrl: r.images[0] }));
+}
 
 export function parseChatInput(body: any): { turns: ChatTurn[]; hasImage: boolean } {
   const hasImage = body?.hasImage === true;
@@ -45,7 +54,16 @@ export function parseChatInput(body: any): { turns: ChatTurn[]; hasImage: boolea
   return { turns, hasImage };
 }
 
-export function chatSystemPrompt(hasImage: boolean, lang: RequestLang = "zh"): string {
+export function chatSystemPrompt(hasImage: boolean, lang: RequestLang = "zh", characters: ChatCharacter[] = []): string {
+  const cast = characters.length
+    ? `他在網站上存好的人物，都有照片：
+${characters.map(c => `  - ${c.key}：${c.name}${c.description ? `，${c.description}` : ""}`).join("\n")}
+- 只有他自己提到要放人物時才用角色：他說「我的角色」「我的照片」「把我加進去」「用${characters[0].name}」這類話，就直接用角色，不要請他上傳照片。
+- 他沒提到自己或角色時（例如只說「做一張早安圖」），不要放 character，prompt 裡也不要寫角色的名字或外貌，照他說的內容做就好；可以在 suggestions 放一句「加上我的角色」讓他點。
+- 用法：在動作裡多放 "character":"${characters[0].key}"（上面的代號）。做圖和做影片時 useImage 也給 true；數位人只要放 character。
+- ${characters.length === 1 ? "他提到要用角色時，他只有這一個，不用再問是哪一個。" : "有好幾個角色、他又沒說是哪一個時，先問要用哪一個，把角色名字放進 suggestions 讓他點，這一次 action 給 null。"}
+- 用角色做圖時，prompt 要寫完整的新畫面（人物在做什麼、場景、光線、風格），並寫明保留參考照片裡人物的臉和髮型。服裝配合新場景來寫，不要照抄上面描述裡的衣服，除非他說要原本的穿著。前面對話已經想好的畫面要沿用，只是把人物加進去。回覆裡要說這次用了哪個角色。`
+    : "沒有。他提到「我的角色」時，告訴他可以按輸入框旁邊的相片按鈕上傳照片，或到「寫真工作室」先建立角色。";
   const pages = Object.entries(CHAT_PAGES).map(([id, p]) => `  - ${id}：${p.label}，${p.about}`).join("\n");
   const videos = Object.entries(VIDEO_MODELS).map(([id, m]) => `  - ${id}：${m.desc}720p 每秒 ${m.perSecond["720p"]} 積分、1080p 每秒 ${m.perSecond["1080p"]} 積分${m.audio ? "" : "，沒有聲音"}。`).join("\n");
   const images = Object.entries(IMAGE_MODELS).map(([id, m]) => `  - ${id}（${m.label}）：${IMAGE_MODEL_NOTES[id as ImageModelKey]}`).join("\n");
@@ -86,6 +104,8 @@ ${videos}
 - 換成別的模型時，在 reply 用一句白話說為什麼。他問哪個模型好，就比較優缺點並給一個建議。只能說上面寫的特點，不要編造。
 - 卡片上可以自己換模型，也會顯示各自的積分。
 
+【使用者的角色】${cast}
+
 【目前那張圖】${hasImage ? "有。使用者剛上傳的，或剛做好的那一張。" : "沒有，useImage 一律給 false。需要用到照片時，請他按輸入框旁邊的相片按鈕上傳。"}
 
 【價格（有人問才說）】1 積分等於新台幣 1 元。文字做圖一張 ${TEXT_IMAGE_COST} 積分起，改圖一張 ${IMAGE_COST} 積分，數位人每秒 ${AVATAR_COST_PER_SECOND} 積分。儲值最低 NT$${MIN_TOPUP}，月費 NT$${SUBSCRIPTION_PLANS[0].twd} 起。對話不用積分，生成失敗會退回。
@@ -114,16 +134,20 @@ function firstJson(text: string): any {
 }
 
 /** null 代表格式壞掉、要再問一次。AI 沒照格式、直接講話時，就把整段當成回覆。 */
-export function parseChatAnswer(raw: string, hasImage: boolean): ChatAnswer | null {
+export function parseChatAnswer(raw: string, hasImage: boolean, characters: ChatCharacter[] = []): ChatAnswer | null {
   const text = raw.trim();
   const json = firstJson(text);
   if (!json) return text && !text.includes("{") ? { reply: text.slice(0, 2000), action: null, suggestions: [] } : null;
-  const action = parseChatAction(json.action, hasImage);
+  // AI 指定了角色：把角色的照片當成這次要用的圖（代號不在清單裡就當作沒指定）。
+  const picked = json.action && typeof json.action === "object" ? characters.find(c => c.key === json.action.character) : undefined;
+  const usesImage = picked && (json.action.type === "image" || json.action.type === "video");
+  const action = parseChatAction(usesImage ? { ...json.action, useImage: true } : json.action, hasImage || !!picked);
   const reply = typeof json.reply === "string" ? json.reply.trim().slice(0, 2000) : "";
   if (!reply) return null;
   const suggestions = (Array.isArray(json.suggestions) ? json.suggestions : [])
     .filter((s: unknown): s is string => typeof s === "string" && !!s.trim()).map((s: string) => s.trim().slice(0, 60)).slice(0, 3);
-  return { reply, action, suggestions };
+  const image = picked && action && action.type !== "open" ? { url: picked.imageUrl, name: picked.name } : undefined;
+  return { reply, action, suggestions, ...(image ? { image } : {}) };
 }
 
 const MINUTE = 60_000, DAY = 24 * 60 * MINUTE;
@@ -153,6 +177,8 @@ export type AiChatDeps = {
   complete?: Complete;
   configured?: () => boolean;
   limit?: (userId: string) => string | null;
+  /** 使用者的角色庫（名稱、描述、照片的 CDN 網址）。沒接就當作沒有角色。 */
+  listCharacters?: (userId: string) => Promise<{ name: string; description?: string | null; images: string[] }[]>;
 };
 
 export function registerAiChatRoutes(app: Express, deps: AiChatDeps) {
@@ -165,11 +191,14 @@ export function registerAiChatRoutes(app: Express, deps: AiChatDeps) {
       if (!configured()) throw new AiChatError(503, "AI 對話暫時無法使用，請稍後再試。");
       const blocked = limit(String(req.session?.userId ?? req.ip));
       if (blocked) throw new AiChatError(429, blocked);
-      const system = chatSystemPrompt(hasImage, requestLang(req));
+      const userId = req.session?.userId ? String(req.session.userId) : "";
+      // 角色讀不到不擋對話，只是當作沒有角色。
+      const characters = userId && deps.listCharacters ? chatCharacters(await deps.listCharacters(userId).catch(() => [])) : [];
+      const system = chatSystemPrompt(hasImage, requestLang(req), characters);
       for (let attempt = 0; attempt < 2; attempt++) {
         const raw = await complete(system, turns);
         if (raw === null) throw new AiChatError(422, "這個內容沒辦法幫忙，請換個說法或主題再試。");
-        const answer = parseChatAnswer(raw, hasImage);
+        const answer = parseChatAnswer(raw, hasImage, characters);
         if (answer) return res.json(answer);
       }
       throw new AiChatError(502, "AI 沒有回覆，請再說一次。");

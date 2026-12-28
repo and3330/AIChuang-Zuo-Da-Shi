@@ -89,6 +89,8 @@ interface UserDetail {
     isAdmin: boolean;
     isMember: boolean;
     isGold: boolean;
+    promptLibrary: boolean;
+    isAiUniversity: boolean;
     birthDate: string | null;
     adultConfirmed: boolean;
     createdAt: string;
@@ -209,6 +211,17 @@ export default function AdminPage() {
       await apiRequest("PATCH", `/api/admin/users/${selectedUserId}/membership`, { tier });
       toast({ title: tr("成功"), description: tr("會員階級已改為{0}", { 0: tier === "gold" ? "黃金會員" : tier === "member" ? "正式會員" : "未開通" }) });
       queryClient.invalidateQueries({ queryKey: ["/api/admin/users"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/admin/users", selectedUserId] });
+    } catch (err: any) {
+      toast({ title: tr("錯誤"), description: err?.message || tr("操作失敗"), variant: "destructive" });
+    }
+  };
+
+  const handleSetAccess = async (patch: { promptLibrary?: boolean; isAiUniversity?: boolean }) => {
+    if (!selectedUserId) return;
+    try {
+      await apiRequest("PATCH", `/api/admin/users/${selectedUserId}/access`, patch);
+      toast({ title: tr("成功"), description: tr("權限已更新") });
       queryClient.invalidateQueries({ queryKey: ["/api/admin/users", selectedUserId] });
     } catch (err: any) {
       toast({ title: tr("錯誤"), description: err?.message || tr("操作失敗"), variant: "destructive" });
@@ -388,7 +401,7 @@ export default function AdminPage() {
           >
             <i className="fas fa-comments mr-2"></i>{tr("客服對話")}
             {chatList && chatList.reduce((sum, c) => sum + c.unreadCount, 0) > 0 && (
-              <span className="absolute -top-1 -right-1 w-5 h-5 bg-red-500 rounded-full text-white text-[10px] flex items-center justify-center font-bold">
+              <span className="absolute -top-1 -right-1 w-5 h-5 bg-red-500 rounded-full text-white text-[0.625rem] flex items-center justify-center font-bold">
                 {chatList.reduce((sum, c) => sum + c.unreadCount, 0)}
               </span>
             )}
@@ -520,7 +533,7 @@ export default function AdminPage() {
                     <div className="flex justify-between"><span className="text-gray-600">{tr("失敗")}</span><span className="font-medium text-red-500">{tr("{0} 次", { 0: stats.failedImages })}</span></div>
                     <div className="flex justify-between"><span className="text-gray-600">{tr("消耗積分")}</span><span className="font-medium">{tr("{0} 積分", { 0: stats.imageCreditsUsed })}</span></div>
                     <div className="flex justify-between border-t pt-1 mt-1"><span className="text-gray-600">{tr("API 成本")}</span><span className="font-bold text-green-700">${stats.imageCost.toFixed(2)} USD</span></div>
-                    <div className="text-[10px] text-gray-400 text-right">{tr("圖片成本以 USD 計算")}</div>
+                    <div className="text-[0.625rem] text-gray-400 text-right">{tr("圖片成本以 USD 計算")}</div>
                   </div>
                 </div>
                 <div className="bg-indigo-50 rounded-lg p-4">
@@ -530,7 +543,7 @@ export default function AdminPage() {
                     <div className="flex justify-between"><span className="text-gray-600">{tr("失敗")}</span><span className="font-medium text-red-500">{tr("{0} 次", { 0: stats.failedVideos })}</span></div>
                     <div className="flex justify-between"><span className="text-gray-600">{tr("消耗積分")}</span><span className="font-medium">{tr("{0} 積分", { 0: stats.videoCreditsUsed })}</span></div>
                     <div className="flex justify-between border-t pt-1 mt-1"><span className="text-gray-600">{tr("API 成本")}</span><span className="font-bold text-green-700">NT${stats.videoCost.toFixed(2)}</span></div>
-                    <div className="text-[10px] text-gray-400 text-right">{tr("影片成本：720P 5.5/秒、1080P 11/秒（TWD）")}</div>
+                    <div className="text-[0.625rem] text-gray-400 text-right">{tr("影片成本：720P 5.5/秒、1080P 11/秒（TWD）")}</div>
                   </div>
                 </div>
               </div>
@@ -699,7 +712,7 @@ export default function AdminPage() {
                               <div className="font-medium text-sm flex items-center gap-2">
                                 {chat.username}
                                 {chat.unreadCount > 0 && (
-                                  <span className="px-1.5 py-0.5 text-[10px] bg-red-500 text-white rounded-full font-bold">
+                                  <span className="px-1.5 py-0.5 text-[0.625rem] bg-red-500 text-white rounded-full font-bold">
                                     {chat.unreadCount}
                                   </span>
                                 )}
@@ -707,7 +720,7 @@ export default function AdminPage() {
                               <div className="text-xs text-gray-400 mt-0.5 truncate">{chat.email}</div>
                               <div className="text-xs text-gray-500 mt-1 truncate">{chat.lastMessage}</div>
                             </div>
-                            <div className="text-[10px] text-gray-400 whitespace-nowrap ml-2">
+                            <div className="text-[0.625rem] text-gray-400 whitespace-nowrap ml-2">
                               {chat.lastMessageAt ? new Date(chat.lastMessageAt).toLocaleString(dateLocale(), { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" }) : ""}
                             </div>
                           </div>
@@ -758,7 +771,7 @@ export default function AdminPage() {
                               : "bg-white text-gray-800 rounded-tl-sm shadow-sm border border-gray-100"
                           }`}>
                             {msg.message}
-                            <div className={`text-[10px] mt-1 ${msg.isAdmin ? "text-white/60" : "text-gray-400"}`}>
+                            <div className={`text-[0.625rem] mt-1 ${msg.isAdmin ? "text-white/60" : "text-gray-400"}`}>
                               {new Date(msg.createdAt).toLocaleString(dateLocale(), { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" })}
                             </div>
                           </div>
@@ -907,7 +920,7 @@ export default function AdminPage() {
                               </td>
                               <td className="px-3 py-2">
                                 <div className="text-sm font-medium">{g.username}</div>
-                                <div className="text-[10px] text-gray-400">{g.email}</div>
+                                <div className="text-[0.625rem] text-gray-400">{g.email}</div>
                               </td>
                               <td className="px-3 py-2">
                                 {g.category === "image" ? (
@@ -1021,12 +1034,12 @@ export default function AdminPage() {
                             <div className="font-medium text-sm flex items-center gap-2">
                               {u.username}
                               {u.isAdmin && (
-                                <span className="px-1.5 py-0.5 text-[10px] bg-red-100 text-red-700 rounded">{tr("管理員")}</span>
+                                <span className="px-1.5 py-0.5 text-[0.625rem] bg-red-100 text-red-700 rounded">{tr("管理員")}</span>
                               )}
                               {u.isGold ? (
-                                <span className="px-1.5 py-0.5 text-[10px] bg-amber-100 text-amber-800 rounded">{tr("黃金")}</span>
+                                <span className="px-1.5 py-0.5 text-[0.625rem] bg-amber-100 text-amber-800 rounded">{tr("黃金")}</span>
                               ) : u.isMember ? (
-                                <span className="px-1.5 py-0.5 text-[10px] bg-indigo-100 text-indigo-700 rounded">{tr("會員")}</span>
+                                <span className="px-1.5 py-0.5 text-[0.625rem] bg-indigo-100 text-indigo-700 rounded">{tr("會員")}</span>
                               ) : null}
                             </div>
                             <div className="text-xs text-gray-400 mt-0.5">{u.email}</div>
@@ -1035,7 +1048,7 @@ export default function AdminPage() {
                             <div className="text-sm font-semibold text-yellow-600">
                               <i className="fas fa-coins mr-1"></i>{u.credits}
                             </div>
-                            <div className="text-[10px] text-gray-400">{tr("{0} 次生成", { 0: u.totalGenerations })}</div>
+                            <div className="text-[0.625rem] text-gray-400">{tr("{0} 次生成", { 0: u.totalGenerations })}</div>
                           </div>
                         </div>
                       </button>
@@ -1117,6 +1130,24 @@ export default function AdminPage() {
                         {tr("生日：{0}・年滿 18 歲並同意條款：{1}。", { 0: userDetail.user.birthDate ?? tr("未設定"), 1: userDetail.user.adultConfirmed ? tr("已確認") : tr("尚未確認") })}
                         {tr("黃金會員要本人在帳戶設定打開「內容審查限制」的開關（Email 認證、真實姓名、同意條款）後，黃金專區才會開啟；手動設定不會收費，也不會增減積分。")}
                       </p>
+                    </div>
+                    <div className="border-t pt-4 mb-4" data-testid="admin-access">
+                      <h4 className="text-sm font-medium mb-3">
+                        <i className="fas fa-book-open mr-1 text-indigo-500"></i>{tr("提示詞模組庫")}
+                      </h4>
+                      <div className="flex flex-wrap gap-2">
+                        <button onClick={() => handleSetAccess({ promptLibrary: !userDetail.user.promptLibrary })} aria-pressed={userDetail.user.promptLibrary}
+                          className={`px-4 py-2 rounded-lg border text-sm ${userDetail.user.promptLibrary ? "border-indigo-500 bg-indigo-50 text-indigo-900 font-semibold" : "border-gray-200 text-gray-600 hover:border-indigo-300"}`}
+                          data-testid="admin-access-prompt-library">
+                          {userDetail.user.promptLibrary ? tr("模組庫：已開通（按一下關閉）") : tr("模組庫：未開通（按一下開通）")}
+                        </button>
+                        <button onClick={() => handleSetAccess({ isAiUniversity: !userDetail.user.isAiUniversity })} aria-pressed={userDetail.user.isAiUniversity}
+                          className={`px-4 py-2 rounded-lg border text-sm ${userDetail.user.isAiUniversity ? "border-indigo-500 bg-indigo-50 text-indigo-900 font-semibold" : "border-gray-200 text-gray-600 hover:border-indigo-300"}`}
+                          data-testid="admin-access-ai-university">
+                          {userDetail.user.isAiUniversity ? tr("AI 大學會員：是（按一下取消）") : tr("AI 大學會員：否（按一下標記）")}
+                        </button>
+                      </div>
+                      <p className="text-xs text-gray-500 mt-2">{tr("開通模組庫或標記為 AI 大學會員後，這個帳號在做圖、做影片、漫劇的輸入框旁會出現「加詞句」，用 MCP 連線時也能查詞庫。")}</p>
                     </div>
                     <div className="border-t pt-4">
                       <h4 className="text-sm font-medium mb-3">

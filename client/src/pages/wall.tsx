@@ -49,11 +49,11 @@ export default function WallPage() {
           </div>
           {user ? (
             <div className="flex items-center gap-2">
-              <Link href={creatorPath(user.username)}><span className="inline-flex items-center h-10 px-4 rounded-full border border-slate-200 bg-white text-sm text-slate-700 cursor-pointer hover:border-indigo-300" data-testid="wall-my-page">{tr("我的主頁")}</span></Link>
-              <Link href="/vault"><span className="inline-flex items-center gap-2 h-10 px-4 rounded-full bg-indigo-600 text-white text-sm font-semibold cursor-pointer" data-testid="wall-publish"><i className="fas fa-upload text-xs" />{tr("公開我的作品")}</span></Link>
+              <Link href={creatorPath(user.username)}><span className="inline-flex items-center min-h-10 px-4 rounded-full border border-slate-200 bg-white text-sm text-slate-700 cursor-pointer hover:border-indigo-300" data-testid="wall-my-page">{tr("我的主頁")}</span></Link>
+              <Link href="/vault"><span className="inline-flex items-center gap-2 min-h-10 px-4 rounded-full bg-indigo-600 text-white text-sm font-semibold cursor-pointer" data-testid="wall-publish"><i className="fas fa-upload text-xs" />{tr("公開我的作品")}</span></Link>
             </div>
           ) : (
-            <Link href="/login"><span className="inline-flex items-center h-10 px-5 rounded-full bg-indigo-600 text-white text-sm font-semibold cursor-pointer">{tr("免費註冊，開始創作")}</span></Link>
+            <Link href="/login"><span className="inline-flex items-center min-h-10 px-5 rounded-full bg-indigo-600 text-white text-sm font-semibold cursor-pointer">{tr("免費註冊，開始創作")}</span></Link>
           )}
         </div>
 

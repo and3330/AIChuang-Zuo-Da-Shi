@@ -6,7 +6,7 @@ process.env.LINE_CHANNEL_ID = "1234567890";
 process.env.LINE_CHANNEL_SECRET = "test-channel-secret-not-real";
 delete process.env.LINE_REDIRECT_URI;
 
-const { lineLoginConfigured, lineAuthorizeUrl, lineCallbackAction, newLineLoginState, lineProfileFromCode, lineRedirectUri } = await import("../server/lineLogin");
+const { lineLoginConfigured, lineAuthorizeUrl, lineCallbackAction, newLineLoginState, lineProfileFromCode, lineProfileFromIdToken, lineLiffId, lineRedirectUri } = await import("../server/lineLogin");
 const { linePlaceholderEmail, realEmail } = await import("../shared/lineAccount");
 
 assert.equal(lineLoginConfigured(), true);
@@ -96,6 +96,24 @@ await fails(fakeLine({ ...good, sub: undefined }));
 await lineProfileFromCode("c", "n1", fakeLine(good, { tokenOk: false }).impl).catch(e => {
   assert.ok(!String(e.message).includes("test-channel-secret") && !String(e.message).includes("id.token.value"));
 });
+
+// LIFF：只打驗證端點，不帶 nonce；別的頻道的權杖、空字串都不收。
+{
+  const f = fakeLine(good);
+  assert.equal((await lineProfileFromIdToken("liff.id.token", f.impl)).lineId, SUB);
+  assert.equal(f.calls.length, 1);
+  assert.equal(f.calls[0].url, "https://api.line.me/oauth2/v2.1/verify");
+  assert.equal(f.calls[0].body.get("id_token"), "liff.id.token");
+  assert.equal(f.calls[0].body.get("client_id"), "1234567890");
+  assert.equal(f.calls[0].body.has("nonce"), false);
+  await assert.rejects(lineProfileFromIdToken("t", fakeLine({ ...good, aud: "9999999999" }).impl));
+  await assert.rejects(lineProfileFromIdToken("t", fakeLine(good, { verifyOk: false }).impl));
+  await assert.rejects(lineProfileFromIdToken("", fakeLine(good).impl));
+  // LIFF 編號要屬於目前的頻道才啟用。
+  assert.equal(lineLiffId(), "");
+  process.env.LINE_LIFF_ID = "1234567890-abc";
+  assert.equal(lineLiffId(), "1234567890-abc");
+}
 
 // 佔位信箱。
 assert.equal(linePlaceholderEmail(SUB), `${SUB.toLowerCase()}@line.invalid`);

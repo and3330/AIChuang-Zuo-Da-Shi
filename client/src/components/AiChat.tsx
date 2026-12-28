@@ -19,7 +19,7 @@ import { IMAGE_MODELS, VIDEO_MODELS } from "@shared/pricing";
 
 type JobKind = "image" | "video" | "avatar";
 type Job = { kind: JobKind; id: string; status: "running" | "done" | "failed"; url?: string; error?: string };
-type Msg = { id: string; role: "user" | "assistant"; text: string; image?: string; action?: ChatAction | null; suggestions?: string[]; job?: Job; failed?: boolean };
+type Msg = { id: string; role: "user" | "assistant"; text: string; image?: string; imageName?: string; action?: ChatAction | null; suggestions?: string[]; job?: Job; failed?: boolean };
 
 const MAX_SAVED = 40;
 const MAX_UPLOAD_BYTES = 20 * 1024 * 1024;
@@ -171,9 +171,11 @@ function ChatDialog({ userId, credits }: { userId: string; credits: number }) {
         hasImage: !!currentImage(history),
         messages: history.filter(m => !m.failed).slice(-CHAT_MAX_TURNS).map(m => ({ role: m.role, text: m.text, action: m.action ?? undefined })),
       });
-      const data = await res.json() as { reply: string; action: unknown; suggestions?: string[] };
+      const data = await res.json() as { reply: string; action: unknown; suggestions?: string[]; image?: { url: string; name: string } };
+      // AI 用了角色庫裡的角色：把角色照片當成這次要用的圖。
+      const cast = data.image && typeof data.image.url === "string" && /^https:\/\//.test(data.image.url) ? data.image : null;
       if (session !== sessionRef.current) return;
-      setMessages(list => [...list, { id: newId(), role: "assistant", text: data.reply, action: parseChatAction(data.action, true), suggestions: data.suggestions ?? [] }]);
+      setMessages(list => [...list, { id: newId(), role: "assistant", text: data.reply, action: parseChatAction(data.action, true), suggestions: data.suggestions ?? [], ...(cast ? { image: cast.url, imageName: String(cast.name ?? "").slice(0, 30) } : {}) }]);
     } catch (e) {
       if (session !== sessionRef.current) return;
       setMessages(list => [...list, { id: newId(), role: "assistant", text: errorText(e), failed: true }]);
@@ -258,11 +260,11 @@ function ChatDialog({ userId, credits }: { userId: string; credits: number }) {
           className="fixed z-[60] inset-0 md:inset-auto md:left-1/2 md:top-1/2 md:-translate-x-1/2 md:-translate-y-1/2 md:w-[min(820px,calc(100vw-48px))] md:h-[min(820px,calc(100dvh-48px))] md:rounded-3xl overflow-hidden bg-[#f7f7ff] flex flex-col shadow-2xl outline-none">
           {/* 標題列 */}
           <header className="shrink-0 bg-[#0b0b16] text-white pt-[env(safe-area-inset-top)]">
-            <div className="h-14 px-3 md:px-4 flex items-center gap-3">
+            <div className="min-h-14 px-3 md:px-4 flex items-center gap-3">
               <span className="ai-plus ai-plus-logo" aria-hidden="true"><span className="ai-plus-face">AI<sup>+</sup></span></span>
-              <Dialog.Title className="flex-1 min-w-0 text-[17px] font-bold truncate">{tr("AI 創作助手")}</Dialog.Title>
+              <Dialog.Title className="flex-1 min-w-0 text-[1.0625rem] font-bold truncate">{tr("AI 創作助手")}</Dialog.Title>
               {messages.length > 0 && (
-                <button type="button" onClick={reset} className="h-10 px-3 rounded-full text-sm font-medium text-white/85 hover:bg-white/10 whitespace-nowrap" data-testid="ai-chat-reset">
+                <button type="button" onClick={reset} className="min-h-10 px-3 rounded-full text-sm font-medium text-white/85 hover:bg-white/10 whitespace-nowrap" data-testid="ai-chat-reset">
                   <i className="fas fa-plus text-xs mr-1.5" />{tr("新對話")}
                 </button>
               )}
@@ -274,7 +276,7 @@ function ChatDialog({ userId, credits }: { userId: string; credits: number }) {
           <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-3 md:px-6 py-4 space-y-4" aria-live="polite">
             {messages.length === 0 && (
               <div className="pt-4 md:pt-10 max-w-xl mx-auto">
-                <h2 className="text-[26px] md:text-3xl font-extrabold text-slate-900 text-center leading-tight">{tr("想做什麼？用說的就好")}</h2>
+                <h2 className="text-[1.625rem] md:text-3xl font-extrabold text-slate-900 text-center leading-tight">{tr("想做什麼？用說的就好")}</h2>
                 <p className="mt-2 text-base text-slate-600 text-center">{tr("圖片、影片、會說話的照片，一句話就能開始。聊天不用積分。")}</p>
                 <div className="mt-6 grid grid-cols-1 sm:grid-cols-2 gap-3">
                   {STARTERS.map(s => (
@@ -294,13 +296,19 @@ function ChatDialog({ userId, credits }: { userId: string; credits: number }) {
             {messages.map((m, i) => (
               <div key={m.id} className={`flex ${m.role === "user" ? "justify-end" : "justify-start"}`}>
                 <div className={`min-w-0 ${m.role === "user" ? "max-w-[85%]" : "w-full max-w-[560px]"}`}>
-                  {m.image && <img src={m.image} alt={tr("你上傳的照片")} onLoad={() => onMediaLoad(i)} className="ml-auto mb-2 max-h-48 rounded-2xl border border-slate-200" />}
+                  {m.image && m.role === "user" && <img src={m.image} alt={tr("你上傳的照片")} onLoad={() => onMediaLoad(i)} className="ml-auto mb-2 max-h-48 rounded-2xl border border-slate-200" />}
                   <div className={`inline-block px-4 py-2.5 rounded-2xl text-base leading-relaxed whitespace-pre-line break-words ${m.role === "user" ? "bg-brand text-white rounded-br-md float-right" : m.failed ? "bg-red-50 text-red-700 border border-red-200 rounded-bl-md" : "bg-white text-slate-800 border border-slate-200 rounded-bl-md"}`}>{m.text}</div>
                   {m.failed && i === messages.length - 1 && !thinking && (
-                    <div className="mt-2"><button type="button" onClick={retry} className="h-11 px-5 rounded-full bg-white border border-slate-300 text-base font-semibold text-slate-700" data-testid="ai-chat-retry">{tr("再試一次")}</button></div>
+                    <div className="mt-2"><button type="button" onClick={retry} className="min-h-11 px-5 rounded-full bg-white border border-slate-300 text-base font-semibold text-slate-700" data-testid="ai-chat-retry">{tr("再試一次")}</button></div>
+                  )}
+                  {m.role === "assistant" && m.image && (
+                    <div className="clear-both pt-2 flex items-center gap-2 text-base text-slate-700" data-testid="ai-chat-character">
+                      <img src={m.image} alt="" onLoad={() => onMediaLoad(i)} className="w-12 h-12 shrink-0 rounded-full object-cover border border-slate-200" />
+                      <span className="min-w-0 break-words">{tr("使用角色：{0}", { 0: m.imageName || tr("我的角色") })}</span>
+                    </div>
                   )}
                   {m.action && (
-                    <ActionCard msg={m} action={m.action} image={currentImage(messages.slice(0, i))} credits={credits} embed={!!embed}
+                    <ActionCard msg={m} action={m.action} image={m.image ?? currentImage(messages.slice(0, i))} credits={credits} embed={!!embed}
                       starting={starting === m.id} locked={starting !== null || thinking}
                       onStart={image => start(m, image)} onGo={goTo} onModel={action => setMessages(list => list.map(x => (x.id === m.id ? { ...x, action } : x)))} onUpload={() => fileRef.current?.click()} onStore={() => setOpen(false)}
                       attached={attached} onMedia={() => onMediaLoad(i)} />
@@ -318,7 +326,7 @@ function ChatDialog({ userId, credits }: { userId: string; credits: number }) {
             {!thinking && last?.role === "assistant" && !!last.suggestions?.length && (
               <div className="flex flex-wrap gap-2">
                 {last.suggestions.map(s => (
-                  <button key={s} type="button" onClick={() => send(s)} className="min-h-[44px] px-4 py-2 rounded-full bg-white border border-indigo-200 text-[15px] font-medium text-indigo-700 active:bg-indigo-50" data-testid="ai-chat-suggestion">{s}</button>
+                  <button key={s} type="button" onClick={() => send(s)} className="min-h-[44px] px-4 py-2 rounded-full bg-white border border-indigo-200 text-[0.9375rem] font-medium text-indigo-700 active:bg-indigo-50" data-testid="ai-chat-suggestion">{s}</button>
                 ))}
               </div>
             )}
@@ -327,11 +335,11 @@ function ChatDialog({ userId, credits }: { userId: string; credits: number }) {
 
           {/* 輸入 */}
           <footer className="shrink-0 bg-white border-t border-slate-200 px-3 md:px-4 pt-3 pb-[calc(12px+env(safe-area-inset-bottom))]">
-            {notice && <p className="mb-2 px-3 py-2 rounded-xl bg-red-50 text-[15px] text-red-700" role="alert" data-testid="ai-chat-notice">{notice}</p>}
+            {notice && <p className="mb-2 px-3 py-2 rounded-xl bg-red-50 text-[0.9375rem] text-red-700" role="alert" data-testid="ai-chat-notice">{notice}</p>}
             {(attached || uploading) && (
               <div className="mb-2 flex items-center gap-3">
                 {attached ? <img src={attached} alt={tr("你上傳的照片")} className="w-14 h-14 rounded-xl object-cover border border-slate-200" /> : <span className="w-14 h-14 rounded-xl bg-slate-100 flex items-center justify-center text-slate-500"><i className="fas fa-spinner fa-spin" /></span>}
-                <span className="flex-1 text-[15px] text-slate-600">{attached ? tr("照片放好了，說說想怎麼做") : tr("照片上傳中…")}</span>
+                <span className="flex-1 text-[0.9375rem] text-slate-600">{attached ? tr("照片放好了，說說想怎麼做") : tr("照片上傳中…")}</span>
                 {attached && <button type="button" onClick={() => setAttached(null)} aria-label={tr("拿掉照片")} className="w-11 h-11 rounded-full text-slate-500 hover:bg-slate-100"><i className="fas fa-xmark" /></button>}
               </div>
             )}
@@ -371,7 +379,7 @@ function ActionCard({ msg, action, image, attached, credits, embed, starting, lo
     const page = CHAT_PAGES[action.page];
     return (
       <div className="mt-2 p-4 rounded-2xl bg-white border border-slate-200" data-testid="ai-chat-card-open">
-        {action.brief && <p className="mb-3 text-[15px] leading-relaxed text-slate-700 whitespace-pre-line">{action.brief}</p>}
+        {action.brief && <p className="mb-3 text-[0.9375rem] leading-relaxed text-slate-700 whitespace-pre-line">{action.brief}</p>}
         <button type="button" onClick={() => onGo(action)} className="w-full h-12 rounded-full bg-brand text-white text-base font-bold shadow-glow" data-testid="ai-chat-go">
           <i className={`fas ${page.icon} mr-2`} />{tr("前往{name}", { name: tr(page.label) })}
         </button>
@@ -405,7 +413,7 @@ function ActionCard({ msg, action, image, attached, credits, embed, starting, lo
             {facts.length > 0 && <p className="text-sm text-slate-600">{facts.join("・")}</p>}
           </div>
           {options.length > 1 && (
-            <button type="button" onClick={() => setPicking(v => !v)} disabled={locked} aria-expanded={picking} className="h-11 px-4 shrink-0 rounded-full border border-slate-300 text-[15px] font-semibold text-slate-700 disabled:opacity-50" data-testid="ai-chat-models">{tr("換模型")}</button>
+            <button type="button" onClick={() => setPicking(v => !v)} disabled={locked} aria-expanded={picking} className="min-h-11 px-4 shrink-0 rounded-full border border-slate-300 text-[0.9375rem] font-semibold text-slate-700 disabled:opacity-50" data-testid="ai-chat-models">{tr("換模型")}</button>
           )}
         </div>
         {picking && options.length > 1 && (
@@ -417,7 +425,7 @@ function ActionCard({ msg, action, image, attached, credits, embed, starting, lo
                   className={`w-full p-3 rounded-xl border text-left disabled:opacity-50 ${on ? "border-indigo-500 bg-indigo-50" : "border-slate-200 bg-white"}`} data-testid={`ai-chat-model-${o.key}`}>
                   <span className="flex items-baseline justify-between gap-3">
                     <span className="text-base font-bold text-slate-900">{o.label}</span>
-                    <span className="text-[15px] font-semibold text-indigo-700">{tr("{n} 積分", { n: o.cost })}</span>
+                    <span className="text-[0.9375rem] font-semibold text-indigo-700">{tr("{n} 積分", { n: o.cost })}</span>
                   </span>
                   <span className="mt-0.5 block text-sm text-slate-600">{tr(o.note)}</span>
                 </button>
@@ -425,7 +433,7 @@ function ActionCard({ msg, action, image, attached, credits, embed, starting, lo
             })}
           </div>
         )}
-        <p className={`mt-2 text-[15px] leading-relaxed text-slate-700 break-words ${full || action.type === "avatar" ? "" : "line-clamp-3"}`}>{text}</p>
+        <p className={`mt-2 text-[0.9375rem] leading-relaxed text-slate-700 break-words ${full || action.type === "avatar" ? "" : "line-clamp-3"}`}>{text}</p>
         {action.type !== "avatar" && text.length > 70 && (
           <button type="button" onClick={() => setFull(v => !v)} className="mt-1 h-8 text-sm font-semibold text-indigo-700">{full ? tr("收起") : tr("看全部")}</button>
         )}
@@ -435,14 +443,14 @@ function ActionCard({ msg, action, image, attached, credits, embed, starting, lo
         ) : (
           <>
             {action.type === "avatar" && (
-              <label className="mt-3 flex items-start gap-3 text-[15px] text-slate-700 cursor-pointer">
+              <label className="mt-3 flex items-start gap-3 text-[0.9375rem] text-slate-700 cursor-pointer">
                 <input type="checkbox" checked={consent} onChange={e => setConsent(e.target.checked)} className="mt-0.5 w-6 h-6 shrink-0 accent-indigo-600" data-testid="ai-chat-consent" />
                 {tr("這是我本人的照片，或已經取得照片中人物的同意。")}
               </label>
             )}
             {credits < cost ? (
               <div className="mt-3">
-                <p className="text-[15px] text-red-700">{tr("需要 {cost} 積分，你目前有 {have} 積分。", { cost, have: credits })}</p>
+                <p className="text-[0.9375rem] text-red-700">{tr("需要 {cost} 積分，你目前有 {have} 積分。", { cost, have: credits })}</p>
                 {!embed && <Link href="/store" replace onClick={onStore} className="mt-2 h-12 rounded-full bg-amber-400 text-amber-950 text-base font-bold flex items-center justify-center" data-testid="ai-chat-topup"><i className="fas fa-coins mr-2" />{tr("去儲值")}</Link>}
               </div>
             ) : (
@@ -454,12 +462,12 @@ function ActionCard({ msg, action, image, attached, credits, embed, starting, lo
         ))}
 
         {job?.status === "running" && (
-          <p className="mt-3 px-4 py-3 rounded-xl bg-indigo-50 text-[15px] text-indigo-800" role="status">
+          <p className="mt-3 px-4 py-3 rounded-xl bg-indigo-50 text-[0.9375rem] text-indigo-800" role="status">
             <i className="fas fa-spinner fa-spin mr-2" />{job.kind === "image" ? tr("正在製作，大約一分鐘。關掉也會繼續做。") : tr("正在製作，要幾分鐘。關掉也會繼續做。")}
           </p>
         )}
-        {job?.status === "failed" && <p className="mt-3 px-4 py-3 rounded-xl bg-red-50 text-[15px] text-red-700">{tr("這次沒有做成功，積分會退回。")}{job.error ? ` ${trServer(job.error)}` : ""}</p>}
-        {job?.status === "done" && <p className="mt-3 text-[15px] text-slate-600"><i className="fas fa-circle-check text-emerald-600 mr-2" />{tr("做好了，也存進作品庫。想改哪裡，直接說。")}</p>}
+        {job?.status === "failed" && <p className="mt-3 px-4 py-3 rounded-xl bg-red-50 text-[0.9375rem] text-red-700">{tr("這次沒有做成功，積分會退回。")}{job.error ? ` ${trServer(job.error)}` : ""}</p>}
+        {job?.status === "done" && <p className="mt-3 text-[0.9375rem] text-slate-600"><i className="fas fa-circle-check text-emerald-600 mr-2" />{tr("做好了，也存進作品庫。想改哪裡，直接說。")}</p>}
       </div>
     </div>
   );
