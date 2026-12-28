@@ -1,9 +1,9 @@
 /** UGC「人物自己開口說」與 HappyWan 模型：提示詞接台詞、模型對應、秒數範圍、價格。 */
 import assert from "node:assert/strict";
-import { ugcSpokenMotion, spokenLines } from "../shared/ugcSpeak";
+import { ugcSpokenMotion, spokenLines, spokenChars, retimeMotion } from "../shared/ugcSpeak";
 import { VIDEO_MODELS, VIDEO_MODEL_KEYS, videoModelKey, videoCostPerSecond, clampVideoSeconds } from "../shared/pricing";
 import { insertImageToVideoSchema } from "../shared/schema";
-import { ugcSpeaks } from "../server/photoset";
+import { ugcSpeaks, finishUgcPlan } from "../server/photoset";
 
 const motion = "Style lock: vertical 9:16. Shot 1 (0–4s): same woman lifts cup. The product keeps its exact shape, color and label in every shot. No text overlay, no subtitles, no speech.";
 
@@ -42,5 +42,38 @@ assert.equal(ugcSpeaks({ speak: true, videoModel: "happywan" }), true);
 assert.equal(ugcSpeaks({ speak: true, videoModel: "kling" }), false);
 assert.equal(ugcSpeaks({ speak: false, videoModel: "happywan" }), false);
 assert.equal(ugcSpeaks({ videoModel: "wan" }), false);
+
+// 台詞字數不算標點；提示詞會要求說話時嘴不被擋住
+assert.equal(spokenChars("這杯拿鐵，我每天都喝！"), 9);
+assert.ok(/does not eat or drink/.test(out));
+
+// 鏡頭秒數改成系統算好的（2026-12-29 實測：AI 寫到 12 秒，實際 15 秒）
+const drifted = "Style lock: x. Shot 1 (0–3s, close-up): a. Shot 2 (3-5s, medium): b. Shot 3 (5–8 s, close-up): c. Shot 4 (8 to 12s, medium): d. No subtitles.";
+assert.equal(
+  retimeMotion(drifted, [4, 2.5, 4, 4.5]),
+  "Style lock: x. Shot 1 (0–4s, close-up): a. Shot 2 (4–6.5s, medium): b. Shot 3 (6.5–10.5s, close-up): c. Shot 4 (10.5–15s, medium): d. No subtitles.",
+);
+// 鏡頭數對不上就不動
+assert.equal(retimeMotion(drifted, [5, 5, 5]), drifted);
+
+// 人物開口說：鏡頭秒數跟著台詞長短走，提示詞的秒數和鏡頭一致
+const line = (narration: string, seconds: number) => ({ title: "鏡", prompt: "畫面", seconds, narration, subtitle: narration });
+const spokenPlan = finishUgcPlan(
+  { analysis: "", shots: [line("這杯拿鐵我真的每天早上都要來一杯", 3), line("點連結看看", 6), line("奶泡綿密到像在喝雲朵一樣真的不誇張", 3), line("香氣一打開整個廚房都是", 3)] },
+  [{ shots: [1, 2, 3, 4], motion: drifted }],
+  { totalSeconds: 15, videoModel: "happywan", speak: true },
+);
+const lens = spokenPlan.shots.map(s => s.seconds ?? 0);
+assert.equal(lens.reduce((a, b) => a + b, 0), 15);
+assert.ok(lens[1] < lens[0] && lens[1] < lens[2], "短台詞的鏡頭比較短");
+assert.ok(lens[1] <= 2, "五個字不該佔到 6 秒");
+assert.ok(spokenPlan.clips?.[0].motion.includes(`Shot 4 (${15 - lens[3]}–15s`));
+// 不是開口說的模式，照 AI 給的秒數比例
+const silent = finishUgcPlan(
+  { analysis: "", shots: [line("這杯拿鐵我真的每天早上都要來一杯", 3), line("點連結看看", 6)] },
+  [{ shots: [1, 2], motion: "m" }],
+  { totalSeconds: 9, videoModel: "kling", speak: true },
+);
+assert.deepEqual(silent.shots.map(s => s.seconds), [3, 6]);
 
 console.log("test-ugc-speak: ok");
