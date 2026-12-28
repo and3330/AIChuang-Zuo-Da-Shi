@@ -270,6 +270,7 @@ export const en: Record<string, string> = {
   "線上付款（Stripe＋Airwallex）": "Online payments (Stripe + Airwallex)",
   "兩種都可以刷信用卡，選你方便的就好。": "Both take credit cards; pick whichever suits you.",
   "使用 LINE 登入": "Sign in with LINE",
+  "在 LINE 裡開啟（免輸入密碼）": "Open in LINE (no password)",
   "LINE 登入": "LINE sign-in",
   "LINE 登入沒有成功": "LINE sign-in did not go through",
   "Google 登入沒有成功": "Google sign-in did not go through",

@@ -63,6 +63,7 @@ import MobileTabBar from "@/components/MobileTabBar";
 import PWAInstallPrompt from "@/components/PWAInstallPrompt";
 import EmbedBar, { useEmbed } from "@/components/EmbedBar";
 import type { User } from "@shared/schema";
+import { openedFromLine } from "@/lib/liff";
 
 // Kept as a re-export so existing imports from "@/App" keep working.
 export { useUser } from "@/hooks/use-user";
@@ -74,7 +75,7 @@ function AuthPage() {
     try { return new URLSearchParams(window.location.search).get("tab") === "register" ? "register" : "login"; } catch { return "login"; }
   });
   // 伺服器有設定 LINE 登入才顯示按鈕。
-  const { data: providers } = useQuery<{ line: boolean }>({ queryKey: ["/api/auth/providers"], staleTime: 5 * 60_000 });
+  const { data: providers } = useQuery<{ line: boolean; liffId?: string | null }>({ queryKey: ["/api/auth/providers"], staleTime: 5 * 60_000 });
   // LINE 授權網址跟著這次的 session，不留快取；還沒拿到之前按鈕走 /api/auth/line。
   const { data: lineUrl } = useQuery<{ url: string }>({ queryKey: ["/api/auth/line/url"], enabled: !!providers?.line, staleTime: 0, gcTime: 0, refetchOnWindowFocus: false });
   const { toast: loginToast } = useToast();
@@ -250,6 +251,20 @@ function AuthPage() {
               <a href={lineUrl?.url || "/api/auth/line"} data-testid="button-line-login">
                 <i className="fab fa-line text-2xl" aria-hidden="true" />
                 <span>{tr("使用 LINE 登入")}</span>
+              </a>
+            </Button>
+          )}
+
+          {/* 手機：改在 LINE 裡打開（LIFF），直接用手機上的 LINE 帳號登入，不用輸入密碼。 */}
+          {providers?.liffId && !openedFromLine() && (
+            <Button
+              asChild
+              variant="outline"
+              className="md:hidden w-full h-auto whitespace-normal flex items-center justify-center gap-3 border-[#06C755] text-[#046c34] py-4 mb-3 text-base font-bold"
+            >
+              <a href={`https://liff.line.me/${providers.liffId}`} data-testid="button-open-in-line">
+                <i className="fab fa-line text-2xl" aria-hidden="true" />
+                <span>{tr("在 LINE 裡開啟（免輸入密碼）")}</span>
               </a>
             </Button>
           )}
