@@ -3818,4 +3818,10 @@ export const en: Record<string, string> = {
   "幫我寫三條": "Write three for me",
   "這次沒有寫成功，請稍後再試。": "That didn't work this time. Please try again shortly.",
   "放進輸入框": "Put in the box",
+  "一格一格各自生成，共 {0} 支。": "Each panel is generated on its own, {0} clips in all.",
+  "整集一次生成，人物和畫面比較連貫。": "The whole episode is generated in one go, so characters and scenes stay consistent.",
+  "分 {0} 段生成，每段最長 30 秒，人物和畫面比較連貫。": "Generated in {0} parts of up to 30 seconds each, so characters and scenes stay consistent.",
+  "把漫畫做成影片": "Turn the comic into a video",
+  "想先看效果：先試第 {0} 格（{1} 積分）": "Want a preview first? Try panel {0} ({1} credits)",
+  "進階：一格一格各自生成（比較慢，格子之間比較不連貫）": "Advanced: generate each panel on its own (slower, and panels connect less smoothly)",
 };

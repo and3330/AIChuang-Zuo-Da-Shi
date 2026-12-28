@@ -3798,7 +3798,13 @@
     "再寫三條": "Viết thêm ba cái",
     "幫我寫三條": "Viết giúp tôi ba cái",
     "這次沒有寫成功，請稍後再試。": "Lần này chưa viết được. Vui lòng thử lại sau.",
-    "放進輸入框": "Đưa vào ô nhập"
+    "放進輸入框": "Đưa vào ô nhập",
+    "一格一格各自生成，共 {0} 支。": "Tạo riêng từng khung, tổng cộng {0} đoạn.",
+    "整集一次生成，人物和畫面比較連貫。": "Cả tập được tạo trong một lần nên nhân vật và hình ảnh liền mạch hơn.",
+    "分 {0} 段生成，每段最長 30 秒，人物和畫面比較連貫。": "Tạo thành {0} đoạn, mỗi đoạn tối đa 30 giây, nhân vật và hình ảnh liền mạch hơn.",
+    "把漫畫做成影片": "Biến truyện tranh thành video",
+    "想先看效果：先試第 {0} 格（{1} 積分）": "Muốn xem thử trước: thử khung {0} ({1} điểm)",
+    "進階：一格一格各自生成（比較慢，格子之間比較不連貫）": "Nâng cao: tạo riêng từng khung (chậm hơn, các khung kém liền mạch hơn)"
   },
   "server": {
     "內容太長了，請縮短一點再送出。": "Nội dung quá dài, vui lòng rút ngắn rồi gửi lại.",

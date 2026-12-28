@@ -4,16 +4,19 @@ import { useQueryClient } from "@tanstack/react-query";
 import { apiRequest } from "@/lib/queryClient";
 import { dramaSceneSeconds, dramaVideoCost } from "@shared/dramaMotion";
 import { filmQuote, sceneImage, sceneVideo, trialScene } from "@shared/dramaSimple";
+import { planTakes } from "@shared/dramaTake";
 import { DRAMA_MUSIC_COST } from "@shared/pricing";
 import { Card, errorText, ErrorNote, MainButton, SoftButton, Working, type StepProps } from "./shared";
 
-// 第四步「出影片」：先讓一格動起來，喜歡再做整集。
+// 第四步「出影片」：整集一次生成（相連的格子合成一段，最長 30 秒一段）；想先看效果也可以先試一格。
 // 整集由伺服器一路做完（動畫 → 配音 → 接片加字幕），關掉頁面也不會停。
 
 export function FilmStep({ episode, scenes, refresh, go }: StepProps) {
   const queryClient = useQueryClient();
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // 進階：一格一格各自生成（比較慢，但每一格可以單獨重做）
+  const [byPanel, setByPanel] = useState(false);
 
   const trial = trialScene(scenes);
   const trialClip = sceneVideo(scenes[trial]);
@@ -36,7 +39,9 @@ export function FilmStep({ episode, scenes, refresh, go }: StepProps) {
     }
   }
   const tryOne = () => run("trial", () => apiRequest("POST", `/api/drama/episodes/${episode.id}/animate-scene/${trial}`, { resolution: "720p", generateAudio: true }));
-  const finish = () => run("finish", () => apiRequest("POST", `/api/drama/episodes/${episode.id}/animate-all`, { resolution: "720p", generateAudio: true, thenFinish: true }));
+  const finish = () => run("finish", () => apiRequest("POST", `/api/drama/episodes/${episode.id}/animate-all`, { resolution: "720p", generateAudio: true, thenFinish: true, oneTake: !byPanel }));
+  const missing = scenes.map((s, i) => (sceneVideo(s) ? -1 : i)).filter(i => i >= 0);
+  const takes = planTakes(scenes, missing, i => dramaSceneSeconds(scenes[i])).length;
 
   if (scenes.some(s => s.imageStatus !== "completed")) {
     return <Card title={tr("漫畫還沒畫完")} hint={tr("先把漫畫畫好，才能做成影片。")}><MainButton onClick={() => go("comic")}>{tr("回去看漫畫")}</MainButton></Card>;
@@ -74,11 +79,16 @@ export function FilmStep({ episode, scenes, refresh, go }: StepProps) {
   const rest = quote.clips > 0
     ? tr("包含 {0} 格動畫（{1} 秒）、{2} 句配音，字幕和接片免費。整集約 {3} 秒。", { 0: quote.clips, 1: quote.seconds, 2: quote.lines, 3: quote.totalSeconds })
     : tr("動畫都做好了，剩下 {0} 句配音，字幕和接片免費。", { 0: quote.lines });
+  const how = byPanel
+    ? tr("一格一格各自生成，共 {0} 支。", { 0: quote.clips })
+    : takes <= 1
+      ? tr("整集一次生成，人物和畫面比較連貫。")
+      : tr("分 {0} 段生成，每段最長 30 秒，人物和畫面比較連貫。", { 0: takes });
 
   return (
     <div className="space-y-4">
       {quote.clips > 0 && (
-        <Card title={trialClip ? tr("喜歡這個效果嗎？") : tr("先試一格")} hint={trialClip ? undefined : tr("先看第 {0} 格動起來的樣子，喜歡再做整集。", { 0: trial + 1 })}>
+        <Card title={trialClip ? tr("喜歡這個效果嗎？") : tr("把漫畫做成影片")} hint={trialClip ? undefined : how}>
           <div className="max-w-[260px] mx-auto">
             {trialClip
               ? <video key={trialClip} src={trialClip} poster={sceneImage(scenes[trial]) ?? undefined} controls playsInline className="w-full rounded-2xl bg-black" data-testid="drama-trial-video" />
@@ -93,16 +103,17 @@ export function FilmStep({ episode, scenes, refresh, go }: StepProps) {
       {!oneRunning && episode.compiledStatus === "failed" && <ErrorNote text={tr("影片沒有接成功，再按一次就會重接，做好的格子不用再付積分。")} />}
       <ErrorNote text={error} />
 
-      {!oneRunning && !trialClip && quote.clips > 0 && <MainButton onClick={() => void tryOne()} busy={busy === "trial"} disabled={!!busy} cost={trialCost} testId="drama-trial">{tr("試一格")}</MainButton>}
-      {!oneRunning && (trialClip || quote.clips === 0
-        ? <div className="space-y-2">
-            <MainButton onClick={() => void finish()} busy={busy === "finish"} disabled={!!busy} cost={quote.credits} testId="drama-finish">{quote.credits ? tr("做完整集") : tr("接成影片（免費）")}</MainButton>
-            <p className="text-base text-slate-600 text-center">{rest}</p>
-          </div>
-        : <div className="space-y-2">
-            <SoftButton onClick={() => void finish()} busy={busy === "finish"} disabled={!!busy} testId="drama-finish-now">{tr("不用試，直接做整集（{0} 積分）", { 0: quote.credits })}</SoftButton>
-            <p className="text-base text-slate-600 text-center">{rest}</p>
-          </div>)}
+      {!oneRunning && (
+        <div className="space-y-2">
+          <MainButton onClick={() => void finish()} busy={busy === "finish"} disabled={!!busy} cost={quote.credits} testId="drama-finish">{quote.credits ? tr("做完整集") : tr("接成影片（免費）")}</MainButton>
+          <p className="text-base text-slate-600 text-center">{rest}</p>
+        </div>)}
+      {!oneRunning && !trialClip && quote.clips > 0 && <SoftButton onClick={() => void tryOne()} busy={busy === "trial"} disabled={!!busy} testId="drama-trial">{tr("想先看效果：先試第 {0} 格（{1} 積分）", { 0: trial + 1, 1: trialCost })}</SoftButton>}
+      {!oneRunning && quote.clips > 1 && (
+        <label className="flex items-start gap-3 rounded-2xl border border-slate-200 p-3 text-base text-slate-600 cursor-pointer" data-testid="drama-by-panel">
+          <input type="checkbox" checked={byPanel} onChange={e => setByPanel(e.target.checked)} disabled={!!busy} className="mt-1 w-5 h-5" />
+          <span>{tr("進階：一格一格各自生成（比較慢，格子之間比較不連貫）")}</span>
+        </label>)}
     </div>
   );
 }
