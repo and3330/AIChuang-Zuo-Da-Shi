@@ -7,6 +7,7 @@ import { IMAGE_COST } from "@shared/pricing";
 import { DIALOGUE_MAX_CHARS } from "@shared/dramaMotion";
 import type { DramaScene } from "@shared/schema";
 import { drawQuote, sceneImage, sceneVideo } from "@shared/dramaSimple";
+import { PromptLibraryButton } from "@/components/PromptLibraryButton";
 import { errorText, ErrorNote, MainButton, SHEET, SoftButton, Working, type StepProps } from "./shared";
 
 // 第三步「看漫畫」：往下滑看整集，點一格就能用白話改。改台詞免費；畫面有變才重畫。
@@ -124,6 +125,7 @@ function PanelEditor({ n, scene, busy, error, onDialogue, onChange, onRedraw }: 
           </div>
           <textarea id="drama-wish" value={wish} onChange={e => setWish(e.target.value)} maxLength={300} rows={2} disabled={!!busy} placeholder={tr("例如：讓她穿紅色外套")}
             className="mt-2 w-full rounded-2xl border border-slate-300 p-4 text-lg leading-relaxed placeholder:text-slate-500" data-testid="drama-wish" />
+          <div className="flex justify-end mt-2"><PromptLibraryButton value={wish} onChange={setWish} use="drama" max={300} disabled={!!busy} className="min-h-11 text-base" testId="library-drama-wish" /></div>
         </div>
         <div className="sticky bottom-0 -mx-6 px-6 pt-3 pb-4 bg-background/95 space-y-2">
         <ErrorNote text={error} />

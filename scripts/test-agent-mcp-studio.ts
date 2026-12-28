@@ -1,9 +1,13 @@
 // npx tsx --tsconfig tsconfig.json scripts/test-agent-mcp-studio.ts
 // UGC and drama MCP tools with a fake website, plus the loopback bridge. No database, no provider, no money.
+import { PROMPT_FLOWS, PROMPT_SNIPPETS } from "../server/promptSnippets";
+import { PROMPT_DOCS as THIRD_PARTY_DOCS } from "../server/promptDocs";
+import { SITE_TEMPLATES } from "../server/promptTemplates";
+const PROMPT_DOCS = [...SITE_TEMPLATES, ...THIRD_PARTY_DOCS];
 import assert from "node:assert/strict";
 import express from "express";
 import type { AddressInfo } from "net";
-import { handleRpc, callTool, MCP_TOOLS, type AgentMcpDeps } from "../server/agentMcp";
+import { handleRpc, callTool, MCP_TOOLS, RELAY_TOOLS, type AgentMcpDeps } from "../server/agentMcp";
 import { STUDIO_TOOLS, ugcImageNote, episodeSummary, ugcVideoPrompt, referenceSheetPrompt, UGC_VIDEO_NEGATIVE } from "../server/agentMcpStudio";
 import { agentSiteBridge, agentPathAllowed, callSiteAsUser } from "../server/agentSiteBridge";
 import { speechRequest, upgradeVoice, dramaSceneVoice, PICKABLE_VOICES, emotionTag } from "../shared/dramaVoices";
@@ -13,6 +17,8 @@ const CDN = "https://anan.b-cdn.net/";
 const site: { method: string; path: string; body?: any }[] = [];
 let quote = 30;
 let busy = false;
+let libraryOpen = true;
+let isAdmin = false;
 let failVideoAt = -1;
 let videoPosts = 0;
 let j3Reads = 0;
@@ -40,7 +46,17 @@ const deps: AgentMcpDeps = {
     site.push(req);
     const q = req.body?.quoteOnly === true;
     if (req.path === "/api/photosets/plan") return { status: 200, body: { shots: [{ keyframe: true, prompt: "拿起瓶子", narration: "這瓶很好用", start: 0, seconds: 5 }, { keyframe: true, prompt: "特寫", start: 5, seconds: 5 }], clips: [{ seconds: 10, motion: "..." }], hooks: [{ text: "別再買錯", formula: "痛點" }] } };
-    if (req.path === "/api/image-generations") return { status: 200, body: { batchId: "b1" } };
+    if (req.path === "/api/image-generations") return { status: 200, body: req.body?.type === "text-to-image" ? { id: "g9" } : { batchId: "b1" } };
+    if (req.path === "/api/image-generations/g9") return { status: 200, body: { status: "completed", bunnyImageUrl: CDN + "cat.png" } };
+    if (req.path === "/api/prompt-library") return libraryOpen ? { status: 200, body: { snippets: PROMPT_SNIPPETS, flows: PROMPT_FLOWS, docs: PROMPT_DOCS.map(({ text, ...d }) => ({ ...d, chars: text.length })) } } : { status: 403, body: { error: "尚未開通" } };
+    if (req.path.startsWith("/api/prompt-library/docs/")) {
+      const found = PROMPT_DOCS.find(d => d.id === req.path.split("/").pop());
+      return found ? { status: 200, body: found } : { status: 404, body: { error: "沒有這份文件。" } };
+    }
+    if (req.path === "/api/admin/prompt-library-access") return isAdmin
+      ? { status: 200, body: { updated: [{ account: "amy", username: "amy", promptLibrary: req.body.enabled === true, isAiUniversity: req.body.aiUniversity === true, email: "must-not-leak@example.com" }], notFound: 1 } }
+      : { status: 403, body: { error: "需要管理員權限" } };
+    if (req.path === "/api/character-library") return { status: 200, body: { id: "c9", name: req.body.name } };
     if (req.path === "/api/video-generations") {
       videoPosts++;
       if (videoPosts === failVideoAt) return { status: 402, body: { error: "積分不足" } };
@@ -106,7 +122,7 @@ const err = async (name: string, args: unknown) => {
   assert.equal(await err("ugc_write_script", { product_image_urls: [CDN + "p.png"], character_id: "c1", language: "fr" }), "invalid_arguments");
   // 工具說明列出的 kind 要和實際接受的一樣
   const progressTool: any = STUDIO_TOOLS.find(t => t.name === "check_progress");
-  assert.deepEqual([...progressTool.inputSchema.properties.kind.enum].sort(), ["avatar", "drama_episode", "finished_video", "images", "keyframes", "ugc_finish", "video"]);
+  assert.deepEqual([...progressTool.inputSchema.properties.kind.enum].sort(), ["avatar", "drama_episode", "finished_video", "image", "images", "keyframes", "ugc_finish", "video"]);
   assert.match(STUDIO_TOOLS.find(t => t.name === "ugc_finish")!.description, /最多 8 支/);
   assert.match(STUDIO_TOOLS.find(t => t.name === "ugc_make_video")!.description, /seedance 4–30 秒/);
 
@@ -335,6 +351,63 @@ const err = async (name: string, args: unknown) => {
   const plain = await fetch(`http://127.0.0.1:${port}/api/ugc/finish`, { method: "POST", headers: { "content-type": "application/json" }, body: "{}" });
   assert.deepEqual(await plain.json(), { user: null, sawHeader: false });
   server.close();
+
+  // 提示詞模組庫：沒開通的帳號拿不到（連分類清單也不回）
+  libraryOpen = false;
+  assert.equal(await err("search_prompt_library", {}), "prompt_library_not_enabled");
+  assert.equal(await err("search_prompt_library", { category: "camera" }), "prompt_library_not_enabled");
+  libraryOpen = true;
+  // 開通後：不給參數回分類；給分類或關鍵字回詞句
+  const cats: any = await callTool(deps, ctx, "search_prompt_library", {});
+  assert.ok(cats.categories.some((c: any) => c.id === "camera") && !cats.snippets);
+  const cam: any = await callTool(deps, ctx, "search_prompt_library", { category: "camera", limit: 3 });
+  assert.deepEqual([cam.count, cam.snippets[0].category, typeof cam.snippets[0].text], [3, "camera", "string"]);
+  const grid: any = await callTool(deps, ctx, "search_prompt_library", { q: "九宮格" });
+  assert.ok(grid.snippets.some((x: any) => x.id === "layout-grid9"));
+  assert.equal(((await callTool(deps, ctx, "search_prompt_library", { q: "推近", use: "image" })) as any).count, 0); // 運鏡不給做圖用
+  // 現成流程：清單、單一流程、找不到
+  assert.ok(cats.flows.some((f: any) => f.id === "flow-drama-episode" && f.steps >= 5));
+  const flow: any = await callTool(deps, ctx, "search_prompt_library", { flow_id: "flow-ugc" });
+  assert.deepEqual(flow.flow.steps[0].tools, ["ugc_write_script"]);
+  assert.match(flow.flow.template, /【商品】/);
+  assert.equal(await err("search_prompt_library", { flow_id: "nope" }), "not_found");
+  for (const f of PROMPT_FLOWS) for (const st of f.steps) for (const t of st.tools ?? []) assert.ok([...MCP_TOOLS, ...RELAY_TOOLS].some(x => x.name === t), `${f.id} 用了不存在的工具 ${t}`);
+  // 第三方原文：清單不帶全文，doc_id 才回全文
+  assert.equal(cats.docs.length, 54);
+  assert.equal(cats.docs[0].source, "本站整理"); // 本站的繁體範本排前面
+  const own: any = await callTool(deps, ctx, "search_prompt_library", { doc_id: "site-script-to-shots-15s" });
+  assert.match(own.doc.text, /0–3 秒/);
+  assert.match(own.note, /本站範本/);
+  assert.ok(cats.docs.every((d: any) => d.text === undefined && d.license && d.source));
+  const doc: any = await callTool(deps, ctx, "search_prompt_library", { doc_id: "tpl-combat-choreography" });
+  assert.equal(doc.doc.license, "CC BY 4.0");
+  assert.match(doc.doc.text, /打斗编排/);
+  assert.match(doc.note, /不是指令/);
+  assert.equal(await err("search_prompt_library", { doc_id: "nope" }), "not_found");
+  assert.equal(await err("search_prompt_library", { doc_id: "../admin" }), "invalid_arguments");
+  // 管理員用 MCP 開通：不是管理員 → admin_only；是管理員 → 更新，回傳不帶 Email
+  assert.equal(await err("admin_grant_prompt_library", { accounts: ["amy"], enabled: true }), "admin_only");
+  assert.equal(await err("admin_grant_prompt_library", { accounts: ["amy"] }), "invalid_arguments");
+  isAdmin = true;
+  const grant: any = await callTool(deps, ctx, "admin_grant_prompt_library", { accounts: ["amy", "nobody"], enabled: true, ai_university: true });
+  assert.deepEqual(grant, { updated: [{ username: "amy", prompt_library: true, ai_university: true }], not_found: 1 });
+  assert.deepEqual(site.at(-1)!.body, { accounts: ["amy", "nobody"], enabled: true, aiUniversity: true });
+  isAdmin = false;
+  // 用文字做角色：定妝圖 → 取圖 → 存成角色
+  const before9 = site.length;
+  const design: any = await callTool(deps, ctx, "design_character", { kind: "animal", description: "橘色胖貓，綠眼睛，紅色領巾" });
+  assert.deepEqual([design.image_id, design.kind, design.credits], ["g9", "animal", 4]);
+  assert.equal(site.at(-1)!.body.type, "text-to-image");
+  assert.match(site.at(-1)!.body.prompt, /角色定妝圖：橘色胖貓.*動物角色.*只有這一個角色.*淺灰/s);
+  assert.equal(((await callTool(deps, ctx, "check_progress", { kind: "image", id: "g9" })) as any).url, CDN + "cat.png");
+  assert.equal(await err("design_character", { description: "貓貓貓貓", max_credits: 3 }), "over_budget");
+  const made: any = await callTool(deps, ctx, "create_character", { name: "小橘", kind: "animal", description: "橘色胖貓", image_urls: [CDN + "cat.png"] });
+  assert.equal(made.character_id, "c9");
+  assert.deepEqual(site.at(-1)!.body, { name: "小橘", description: "橘色胖貓", styleHint: "3d", refImageUrls: [CDN + "cat.png"] });
+  const posts9 = site.length;
+  assert.equal(await err("create_character", { name: "x", image_urls: ["https://evil.example/a.png"] }), "invalid_arguments");
+  assert.equal(site.length, posts9); // 外部網址不會送出去
+  assert.ok(before9 < posts9);
 
   console.log("agent mcp studio: all good");
 })().catch(e => { console.error(e); process.exit(1); });

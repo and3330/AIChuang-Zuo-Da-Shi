@@ -1,5 +1,6 @@
 import { tr } from "@/lib/i18n";
 import { EnhancePromptButton, type EnhanceKind } from "@/components/EnhancePromptButton";
+import { PromptLibraryButton } from "@/components/PromptLibraryButton";
 import { IMAGE_COST } from "@shared/pricing";
 import { DRAMA_SECONDS, DIALOGUE_MAX_CHARS, dialogueChars, dialogueSeconds, dramaSceneSeconds, dramaVideoCost, dramaFinishCost, type DramaQuality } from "@shared/dramaMotion";
 import { PICKABLE_VOICES, DRAMA_VOICE_COST, needsDramaVoice, upgradeVoice } from "@shared/dramaVoices";
@@ -269,7 +270,7 @@ function DarkTextarea({
     />
   );
   if (!enhance) return box;
-  return <div>{box}<div className="flex justify-end mt-1"><EnhancePromptButton value={value} onChange={onChange} kind={enhance} /></div></div>;
+  return <div>{box}<div className="flex flex-wrap justify-end items-center gap-2 mt-1"><PromptLibraryButton value={value} onChange={onChange} use={enhance === "video" ? "video" : "drama"} /><EnhancePromptButton value={value} onChange={onChange} kind={enhance} /></div></div>;
 }
 
 function DarkSelect({

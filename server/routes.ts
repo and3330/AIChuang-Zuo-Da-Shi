@@ -25,6 +25,14 @@ import { ObjectStorageService } from "./objectStorage";
 import { BunnyStorageService, addWatermark } from "./bunnyStorage";
 import { enhanceImagePrompt, enhanceVideoPrompt, plainImagePrompt } from "./promptEnhancer";
 import { GOLD_MEMBERSHIP, IMAGE_COST, MEMBERSHIP, MIN_TOPUP, TRIAL, topupCredits, SIGNUP_CREDITS, VIDEO_COST_PER_SECOND, VIDEO_MODELS, clampVideoSeconds, imageCost, textToImageCost, videoCostPerSecond, videoModelKey, UGC_FINISH_COST, soundFxCost } from "@shared/pricing";
+import { PROMPT_CATEGORIES, canUsePromptLibrary } from "@shared/promptLibrary";
+import { PROMPT_FLOWS, PROMPT_SNIPPETS } from "./promptSnippets";
+import { PROMPT_DOCS as THIRD_PARTY_DOCS } from "./promptDocs";
+import { SITE_TEMPLATES } from "./promptTemplates";
+import { ComposeError, composePrompts, composeTooMany } from "./promptCompose";
+
+/** 模組庫的完整範本：本站自己寫的繁體範本在前，照授權收錄的第三方原文在後。 */
+const PROMPT_DOCS = [...SITE_TEMPLATES, ...THIRD_PARTY_DOCS];
 import { ADULT_AGE, GOLD_ZONE_HEADER, GOLD_ZONE_VALUE, ageFromBirthDate, canUseNsfw, containsMinorTerms, containsNsfw, goldApplicationDone, hasAdultConsent } from "@shared/safety";
 import sharp from "sharp";
 import { registerDramaLibraryRoutes, writeDramaMotionPrompt } from "./dramaLibrary";
@@ -662,6 +670,7 @@ Sitemap: ${CANONICAL_URL}/sitemap.xml`;
       createdAt: user.createdAt,
       isMember: user.isMember || false,
       isGold: user.isGold || false,
+      promptLibrary: canUsePromptLibrary(user),
       trialUsedAt: user.trialUsedAt ?? null,
       freeFourViewUsedAt: user.freeFourViewUsedAt ?? null,
       birthDate: user.birthDate ?? null,
@@ -671,6 +680,40 @@ Sitemap: ${CANONICAL_URL}/sitemap.xml`;
       onboardedAt: user.onboardedAt ?? null,
       embed: req.session.embed ? { returnOrigin: req.session.embed.returnOrigin } : null,
     });
+  });
+
+  // 提示詞模組庫：只給後台開通的帳號（或 AI 大學會員、管理員）。詞句只從這裡給，不打包進前端。
+  app.get("/api/prompt-library", requireAuth, async (req, res) => {
+    const user = await storage.getUser(req.session.userId!);
+    if (!canUsePromptLibrary(user)) return res.status(403).json({ error: "這個帳號還沒開通提示詞模組庫，請聯絡客服開通。", code: "prompt_library_not_enabled" });
+    res.set("Cache-Control", "private, no-store");
+    const docs = PROMPT_DOCS.map(({ text, ...info }) => ({ ...info, chars: text.length }));
+    res.json({ categories: PROMPT_CATEGORIES, snippets: PROMPT_SNIPPETS, flows: PROMPT_FLOWS, docs });
+  });
+
+  // 照使用者的主題，用模組庫當教材請 AI 寫三條提示詞。只給開通的帳號，免費，每人每分鐘 10 次。
+  app.post("/api/prompt-library/compose", requireAuth, async (req, res) => {
+    const user = await storage.getUser(req.session.userId!);
+    if (!canUsePromptLibrary(user)) return res.status(403).json({ error: "這個帳號還沒開通提示詞模組庫，請聯絡客服開通。", code: "prompt_library_not_enabled" });
+    if (composeTooMany(String(req.session.userId))) return res.status(429).json({ error: "用得太頻繁，請稍候一分鐘再試。" });
+    try {
+      res.set("Cache-Control", "private, no-store");
+      res.json({ prompts: await composePrompts(req.body) });
+    } catch (error: any) {
+      if (error instanceof ComposeError) return res.status(error.status).json({ error: error.message });
+      console.error("Prompt compose failed:", error?.message || error);
+      res.status(500).json({ error: "這次沒有寫成功，請稍後再試。" });
+    }
+  });
+
+  // 模組庫裡一份第三方原文的全文（完整範本或參考手冊）。同樣只給開通的帳號。
+  app.get("/api/prompt-library/docs/:id", requireAuth, async (req, res) => {
+    const user = await storage.getUser(req.session.userId!);
+    if (!canUsePromptLibrary(user)) return res.status(403).json({ error: "這個帳號還沒開通提示詞模組庫，請聯絡客服開通。", code: "prompt_library_not_enabled" });
+    const doc = PROMPT_DOCS.find(d => d.id === req.params.id);
+    if (!doc) return res.status(404).json({ error: "沒有這份文件。" });
+    res.set("Cache-Control", "private, no-store");
+    res.json(doc);
   });
 
   // ===== ACCOUNT: SAFETY & PRIVACY =====
@@ -2427,6 +2470,8 @@ Sitemap: ${CANONICAL_URL}/sitemap.xml`;
           goldSince: user.goldSince ?? null,
           birthDate: user.birthDate ?? null,
           adultConfirmed: hasAdultConsent(user),
+          promptLibrary: user.promptLibrary || false,
+          isAiUniversity: user.isAiUniversity || false,
           createdAt: user.createdAt,
         },
         stats,
@@ -2462,6 +2507,58 @@ Sitemap: ${CANONICAL_URL}/sitemap.xml`;
     } catch (error) {
       console.error("Error updating membership:", error);
       res.status(500).json({ error: "調整會員階級失敗" });
+    }
+  });
+
+  // 開通或關閉提示詞模組庫、標記 AI 大學會員（只有管理員）。
+  app.patch("/api/admin/users/:userId/access", requireAuth, requireAdmin, async (req, res) => {
+    try {
+      const { promptLibrary, isAiUniversity } = req.body ?? {};
+      const patch: { promptLibrary?: boolean; isAiUniversity?: boolean } = {};
+      if (typeof promptLibrary === "boolean") patch.promptLibrary = promptLibrary;
+      if (typeof isAiUniversity === "boolean") patch.isAiUniversity = isAiUniversity;
+      if (Object.keys(patch).length === 0) return res.status(400).json({ error: "沒有要更改的項目。" });
+      const user = await storage.getUser(req.params.userId);
+      if (!user) return res.status(404).json({ error: "用戶不存在" });
+      const updated = await storage.updateUserProfile(user.id, patch);
+      console.log(`Admin ${req.session.userId} set user ${user.id} access ${JSON.stringify(patch)}`);
+      res.json({ promptLibrary: updated?.promptLibrary || false, isAiUniversity: updated?.isAiUniversity || false });
+    } catch (error) {
+      console.error("Error updating access:", error);
+      res.status(500).json({ error: "調整權限失敗" });
+    }
+  });
+
+  // 用帳號或 Email 開通／關閉模組庫（給管理員的 MCP 用，一次最多 50 個）。回傳不帶 Email。
+  // 管理員身分直接查資料庫（MCP 橋接的連線沒有 session.isAdmin，其他管理員路徑對 MCP 一律不開）。
+  app.post("/api/admin/prompt-library-access", requireAuth, async (req, res) => {
+    try {
+      const me = await storage.getUser(req.session.userId!);
+      if (!me?.isAdmin) return res.status(403).json({ error: "需要管理員權限" });
+      const accounts: unknown = req.body?.accounts;
+      const enabled = req.body?.enabled;
+      const aiUniversity = req.body?.aiUniversity;
+      if (!Array.isArray(accounts) || accounts.length === 0 || accounts.length > 50 || accounts.some(a => typeof a !== "string" || !a.trim() || a.length > 200)) {
+        return res.status(400).json({ error: "accounts 要是 1 到 50 個帳號或 Email。" });
+      }
+      if (typeof enabled !== "boolean" && typeof aiUniversity !== "boolean") return res.status(400).json({ error: "請指定 enabled 或 aiUniversity。" });
+      const done: { account: string; username: string; promptLibrary: boolean; isAiUniversity: boolean }[] = [];
+      const notFound: string[] = [];
+      for (const raw of accounts as string[]) {
+        const key = raw.trim();
+        const user = key.includes("@") ? await storage.getUserByEmail(key) : await storage.getUserByUsername(key);
+        if (!user) { notFound.push(key); continue; }
+        const patch: { promptLibrary?: boolean; isAiUniversity?: boolean } = {};
+        if (typeof enabled === "boolean") patch.promptLibrary = enabled;
+        if (typeof aiUniversity === "boolean") patch.isAiUniversity = aiUniversity;
+        const updated = await storage.updateUserProfile(user.id, patch);
+        console.log(`Admin ${req.session.userId} set user ${user.id} access ${JSON.stringify(patch)} (bulk)`);
+        done.push({ account: key.includes("@") ? user.username : key, username: user.username, promptLibrary: updated?.promptLibrary || false, isAiUniversity: updated?.isAiUniversity || false });
+      }
+      res.json({ updated: done, notFound: notFound.length });
+    } catch (error) {
+      console.error("Error updating prompt library access:", error);
+      res.status(500).json({ error: "調整權限失敗" });
     }
   });
 

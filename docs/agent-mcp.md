@@ -131,6 +131,7 @@ bearer_token_env_var = "AICHUANG_MCP_TOKEN"
 
 `initialize` 回的 `serverInfo.version` 在工具清單或參數有變動時會調高，`instructions` 最後附最近幾筆變更（`server/agentMcp.ts` 的 `MCP_CHANGELOG`）。串接端可以記住上次的版本，不一樣時再重新檢查工具白名單。
 
+- 1.3.0（2026-12-28）：新增 `search_prompt_library`（提示詞模組庫與現成流程；帳號要由管理員在後台開通，或標記為 AI 大學會員，沒開通回 `prompt_library_not_enabled`）、`design_character`（用文字做角色定妝圖，不限真人）、`create_character`（把圖片存成角色）；`check_progress` 新增 `kind=image`；模組庫另有 34 份第三方原文（`doc_id` 讀全文，來源與授權見 `docs/third-party-prompts.md`）；新增 `admin_grant_prompt_library`（只有網站管理員的連線能用）。
 - 1.2.0（2026-12-28）：積分不再有單次上限，`max_credits` 改選填；查進度的三個工具新增 `wait_seconds` 與 `poll_after_seconds`；新增 `ugc_make_videos`（一次送多段）；`ugc_write_script` 新增 `dialogue_suggestion`；新增 `relay_usage`；開發者 STUDIO 還沒開通時錯誤帶 `next`。
 - 1.1.0（2026-12-27）：`ugc_write_script` 修正語言並新增 `language`；`quote` 新增 UGC 三種；`ugc_finish` 回 `credits_held`／`credits_min`，`check_progress` 回 `progress` 與實際 `credits`；新增 `ugc_make_reference_sheet`；`ugc_make_video` 新增 `reference_sheet_url` 與 `dialogue`、自動補禁止詞，WAN／Seedance 給多張關鍵幀改回錯誤；`ugc_finish` 一次最多 8 支、新增 `clips_have_dialogue`；`create_photoset` 沒選服裝時回 `note`；錯誤一律帶 `retryable`；`list_characters` 新增 `created_at`／`updated_at`；`search_library` 比對標籤的部分字。
 - 1.0.0：新增 `relay_*`、`list_works`、`edit_image`、`avatar_create`、`finish_video`、漫劇演員與配樂工具。

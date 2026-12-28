@@ -29,6 +29,7 @@ import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetTrigger } from "@/co
 import { useToast } from "@/hooks/use-toast";
 import { useSeo } from "@/hooks/use-seo";
 import { EnhancePromptButton } from "@/components/EnhancePromptButton";
+import { PromptLibraryButton } from "@/components/PromptLibraryButton";
 import type { UploadResult } from "@uppy/core";
 import type { ImageGeneration, VideoGeneration, StoryGeneration, StoryScene } from "@shared/schema";
 
@@ -1329,7 +1330,7 @@ export default function Home({ section = "image" }: { section?: "image" | "video
                     value={textPrompt}
                     onChange={(e) => setTextPrompt(e.target.value)}
                   />
-                  <div className="flex justify-end mt-1.5"><EnhancePromptButton value={textPrompt} onChange={setTextPrompt} kind="image" testId="enhance-text-prompt" /></div>
+                  <div className="flex flex-wrap justify-end items-center gap-2 mt-1.5"><PromptLibraryButton value={textPrompt} onChange={setTextPrompt} use="image" testId="library-text-prompt" /><EnhancePromptButton value={textPrompt} onChange={setTextPrompt} kind="image" testId="enhance-text-prompt" /></div>
                   {!isSequentialMode && (
                     <label className="mt-2 flex items-start gap-2.5 text-sm text-slate-600 cursor-pointer">
                       <input type="checkbox" checked={autoEnhance} onChange={e => setAutoEnhance(e.target.checked)} className="mt-0.5 w-5 h-5 shrink-0 accent-indigo-600" data-testid="check-auto-enhance" />
@@ -1488,7 +1489,7 @@ export default function Home({ section = "image" }: { section?: "image" | "video
                         value={prompt}
                         onChange={(e) => setPrompt(e.target.value)}
                       />
-                      <div className="flex justify-end -mt-2"><EnhancePromptButton value={prompt} onChange={setPrompt} kind="edit" testId="enhance-edit-prompt" /></div>
+                      <div className="flex flex-wrap justify-end items-center gap-2 -mt-2"><PromptLibraryButton value={prompt} onChange={setPrompt} use="image" testId="library-edit-prompt" /><EnhancePromptButton value={prompt} onChange={setPrompt} kind="edit" testId="enhance-edit-prompt" /></div>
 
                       {isMultiImageMode && (
                         <div className="p-4 bg-green-50 border border-green-200 rounded-xl">
@@ -1626,6 +1627,7 @@ export default function Home({ section = "image" }: { section?: "image" | "video
                     onChange={(e) => setVideoPrompt(e.target.value)}
                     className="w-full min-h-[100px] px-4 py-3 border border-gray-200 rounded-xl focus:ring-2 focus:ring-purple-500 focus:border-transparent resize-none"
                   />
+                  <div className="flex justify-end mt-1.5"><PromptLibraryButton value={videoPrompt} onChange={setVideoPrompt} use="video" testId="library-video-prompt" /></div>
                   <p className="text-xs text-gray-400 mt-1">{tr("詳細描述您想要的影片畫面和動態效果 ・先①AI優化讓描述更豐富，再②Seed優化轉為英文專業格式")}</p>
                 </div>
 
