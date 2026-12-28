@@ -125,6 +125,8 @@ const finishVideoInput = z.object({
   source_id: id,
   style: z.enum(finishStyleIds).optional().default("variety"),
   title: z.string().trim().max(40).optional(),
+  name: z.string().trim().max(40).optional(),
+  role: z.string().trim().max(60).optional(),
   text: z.string().trim().max(FINISH_TEXT_MAX).optional(),
   subtitles: z.boolean().optional().default(true),
   broll: z.number().int().min(0).max(FINISH_MAX_BROLL).optional().default(0),
@@ -275,7 +277,7 @@ export const STUDIO_TOOLS = [
     inputSchema: obj({
       source_id: str("來源影片的 id（list_works 裡 kind=video 的 id；不能是已經做好的成片）。"),
       style: str(`版型：${FINISH_STYLES.map(s => `${s.id}（${s.label}）`).join("、")}。預設 variety。`, { enum: finishStyleIds }),
-      title: str("畫面上方的大標題。"), text: str(`影片裡說的話（字幕照這段切）。要上字幕就必填，${FINISH_TEXT_MAX} 字以內。`),
+      title: str("畫面上方的大標題。"), name: str("下方人名條的名字（可不填；開頭顯示幾秒）。"), role: str("人名條的頭銜（有填名字才有用）。"), text: str(`影片裡說的話（字幕照這段切）。要上字幕就必填，${FINISH_TEXT_MAX} 字以內。`),
       subtitles: bool("要不要上字幕，預設 true。"), broll: int(`穿插幾張畫面，0–${FINISH_MAX_BROLL}，預設 0。`, 0, FINISH_MAX_BROLL),
       max_credits: MAXC,
     }, ["source_id", "max_credits"]),
@@ -595,7 +597,7 @@ export async function callStudioTool(deps: StudioDeps, ctx: Ctx, name: string, a
       if (v.broll > 0 && !v.text && !v.title) throw new E("invalid_arguments", "要配穿插畫面的話，請至少給 title 或 text。");
       const cost = finishCost(v.broll);
       budget(cost, v.max_credits);
-      const r = await site("POST", "/api/finished-videos", { sourceId: v.source_id, style: v.style, title: v.title ?? "", text: v.text ?? "", subtitles: v.subtitles, broll: v.broll });
+      const r = await site("POST", "/api/finished-videos", { sourceId: v.source_id, style: v.style, title: v.title ?? "", name: v.name ?? "", role: v.role ?? "", text: v.text ?? "", subtitles: v.subtitles, broll: v.broll });
       return { job_id: r?.id ?? null, credits: r?.heldCredits ?? cost, next: "約 2–5 分鐘，用 check_progress kind=finished_video 查。成品是待人工驗收，不會自動發布。" };
     }
 

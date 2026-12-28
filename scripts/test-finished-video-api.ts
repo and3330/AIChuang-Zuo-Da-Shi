@@ -15,7 +15,7 @@ async function main() {
   };
   const ledger: string[] = [];
   let release = () => {}; let gate: Promise<void> = Promise.resolve();
-  let n = 0, failImage = -1, failCompose = false, composed: any = null, planned: string[] = [];
+  let n = 0, failImage = -1, failCompose = false, composed: any = null, planned: string[] = [], failPlan = false; const asked: string[] = [];
   const deps: FinishDeps = {
     requireAuth: (_q, _s, next) => next(),
     getUser: async id => users[id],
@@ -32,6 +32,7 @@ async function main() {
     downloadSource: async () => { await gate; },
     probe: async () => ({ seconds: 9, hasAudio: true }),
     planBroll: async () => planned,
+    planHighlights: async (lines, kind) => { asked.push(kind); if (failPlan) throw new Error("ai down"); return { points: [{ line: 1, text: "重點一" }, { line: 2, text: "重點二" }], quote: { line: 1, text: lines[0] } }; },
     makeImage: async (_p, dest) => { if (dest.endsWith(`b${failImage}.jpg`)) throw new Error("blocked"); },
     fontsDir: async () => undefined,
     upload: async (_f, folder, id) => `https://cdn/users/${folder}/finished/${id}.mp4`,
@@ -86,6 +87,30 @@ async function main() {
     const third = await r.json() as any; await settle(third.id);
     pub = await get(third.id);
     assert.equal(pub.status, "failed"); assert.equal(pub.error, FINISH_FAILED); assert.equal(users.u1.credits, 5); assert.equal(pub.videoUrl, null);
+
+    // 新範本：人名條存得進去、AI 挑的重點放得上去；壞字在名字裡也擋；AI 掛了照樣做，不多扣也不失敗
+    failCompose = false; users.u1.credits = 20;
+    assert.equal((await post({ sourceId: "src", text: "a", broll: 0, name: "壞字" })).status, 400); assert.equal(users.u1.credits, 20);
+    r = await post({ sourceId: "src", text: rows.src.prompt, broll: 0, style: "list", name: "  王{小}美這個名字超過十個字喔喔 ", role: "老闆" });
+    const fourth = await r.json() as any; await settle(fourth.id);
+    assert.equal(composed.style, "list"); assert.deepEqual(asked, ["numbers"]);
+    assert.equal(Array.from(composed.extras.lower.name).length, 10); assert.ok(!/[{}]/.test(composed.extras.lower.name)); assert.equal(composed.extras.lower.role, "老闆");
+    assert.equal(composed.extras.points.length, 2); assert.equal(composed.extras.points[0].text, "重點一");
+    assert.equal(users.u1.credits, 15);
+    failPlan = true;
+    r = await post({ sourceId: "src", text: rows.src.prompt, broll: 0, style: "interview", role: "沒名字的頭銜" });
+    const fifth = await r.json() as any; await settle(fifth.id);
+    pub = await get(fifth.id);
+    assert.equal(pub.status, "completed"); assert.equal(composed.style, "interview"); assert.equal(composed.extras.lower, undefined); assert.ok(!composed.extras.quote);
+    assert.equal(users.u1.credits, 10);
+    failPlan = false;
+    r = await post({ sourceId: "src", text: rows.src.prompt, broll: 0, style: "interview", subtitles: false });
+    const sixth = await r.json() as any; await settle(sixth.id);
+    assert.equal(composed.lines.length, 0); assert.ok(composed.extras.quote?.text, "沒開字幕也放得了金句");
+    // 舊範本不問 AI
+    r = await post({ sourceId: "src", text: rows.src.prompt, broll: 0, style: "hook" });
+    await settle((await r.json() as any).id);
+    assert.deepEqual(asked, ["numbers", "quote", "quote"]);
 
     // 別人的成片查不到
     rows.theirs = { id: "theirs", userId: "u2", type: "finished-video", status: "completed", prompt: "" };
