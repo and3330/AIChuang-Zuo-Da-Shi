@@ -82,7 +82,7 @@ import { setAtlasUsageListener, atlasGenerateSpeech, atlasFinishKlingDraft, atla
 import { partnerStore, embedWalletAccount, createPartnerImageIngestor, createPartnerUploadStore } from "./partnerStore";
 import { atlasSizeDimensions } from "./atlasProvider";
 import { assertAllowedRemoteUrl as ssrfAssertAllowedRemoteUrl, assertPublicHttpsUrl, fetchImageWithLimits } from "./ssrfGuard";
-import { atlasGenerateImage, atlasGenerateVideo, atlasGenerateTextVideo, atlasIsConfigured, ATLAS_EDIT_MODEL, ATLAS_T2I_MODEL, ATLAS_GPT_T2I_MODEL, ATLAS_GEMINI_T2I_MODEL, ATLAS_I2V_MODEL, ATLAS_T2V_MODEL, ATLAS_KLING_I2V_MODEL, ATLAS_KLING_T2V_MODEL, ATLAS_SEEDANCE_I2V_MODEL, ATLAS_SEEDANCE_T2V_MODEL, ATLAS_MAX_REFERENCE_IMAGES, SEEDANCE_MAX_REFERENCES } from "./atlasProvider";
+import { atlasGenerateImage, atlasGenerateVideo, atlasGenerateTextVideo, atlasIsConfigured, ATLAS_EDIT_MODEL, ATLAS_T2I_MODEL, ATLAS_GPT_T2I_MODEL, ATLAS_GEMINI_T2I_MODEL, ATLAS_I2V_MODEL, ATLAS_T2V_MODEL, ATLAS_KLING_I2V_MODEL, ATLAS_KLING_T2V_MODEL, ATLAS_HAPPYWAN_I2V_MODEL, ATLAS_HAPPYWAN_T2V_MODEL, ATLAS_SEEDANCE_I2V_MODEL, ATLAS_SEEDANCE_T2V_MODEL, ATLAS_MAX_REFERENCE_IMAGES, SEEDANCE_MAX_REFERENCES } from "./atlasProvider";
 
 const stripe = new Stripe(process.env.STRIPE_SECRET_KEY || "");
 
@@ -197,6 +197,7 @@ function apiVideoCostTwd(model: string | null | undefined, resolution: string | 
   const hd = (resolution || "1080p") !== "720p";
   const key = videoModelKey(model);
   if (key === "seedance") return hd ? 18.9 : 9.6;
+  if (key === "happywan") return hd ? 5.8 : 2.9;
   return key === "kling" ? (hd ? 6.9 : 4.6) : (hd ? 11 : 5.5);
 }
 
@@ -1840,13 +1841,15 @@ Sitemap: ${CANONICAL_URL}/sitemap.xml`;
       // All video generation runs on AtlasCloud: WAN 3.0 by default, Kling 4.0 when the
       // user picks it (`videoModel`). Legacy `provider` / `model` fields are ignored.
       const provider = "atlas";
-      const engine = validatedData.videoModel === "kling" || validatedData.videoModel === "seedance" ? validatedData.videoModel : "wan";
+      const engine = validatedData.videoModel === "kling" || validatedData.videoModel === "seedance" || validatedData.videoModel === "happywan" ? validatedData.videoModel : "wan";
       const i2v = videoType === "image-to-video";
       const modelId = engine === "kling"
         ? (i2v ? ATLAS_KLING_I2V_MODEL : ATLAS_KLING_T2V_MODEL)
         : engine === "seedance"
           ? (i2v ? ATLAS_SEEDANCE_I2V_MODEL : ATLAS_SEEDANCE_T2V_MODEL)
-          : (i2v ? ATLAS_I2V_MODEL : ATLAS_T2V_MODEL);
+          : engine === "happywan"
+            ? (i2v ? ATLAS_HAPPYWAN_I2V_MODEL : ATLAS_HAPPYWAN_T2V_MODEL)
+            : (i2v ? ATLAS_I2V_MODEL : ATLAS_T2V_MODEL);
       // Text-to-video: the ratio must be one this model can produce (image-to-video follows the first frame).
       if (videoType === "text-to-video" && !(VIDEO_MODELS[engine].ratios as readonly string[]).includes(validatedData.aspectRatio)) {
         return res.status(400).json({ error: `${VIDEO_MODELS[engine].label} 不支援 ${validatedData.aspectRatio} 的畫面比例。` });
@@ -1856,7 +1859,7 @@ Sitemap: ${CANONICAL_URL}/sitemap.xml`;
       const duration = i2v ? clampVideoSeconds(engine, req.body.duration) : Math.max(4, Math.min(12, Number(req.body.duration) || 5));
       if (i2v && (req.body.additionalImageUrls?.length ?? 0) > 0) {
         // Kling：中間的關鍵幀。Seedance：人物參考表這類參考圖（最多 3 張，提示詞裡用 @Image2 起指稱）。
-        if (engine === "wan") return res.status(400).json({ error: `${VIDEO_MODELS[engine].label} 只收一張首幀，不能帶其他圖片。` });
+        if (engine === "wan" || engine === "happywan") return res.status(400).json({ error: `${VIDEO_MODELS[engine].label} 只收一張首幀，不能帶其他圖片。` });
         if (engine === "seedance" && req.body.additionalImageUrls.length > SEEDANCE_MAX_REFERENCES) return res.status(400).json({ error: `${VIDEO_MODELS[engine].label} 最多帶 ${SEEDANCE_MAX_REFERENCES} 張參考圖。` });
         if (!req.body.additionalImageUrls.every((u: unknown) => typeof u === "string" && /^https:\/\//i.test(u))) {
           return res.status(400).json({ error: "關鍵幀必須是 https 網址。" });
@@ -4727,6 +4730,8 @@ ${Array.from({ length: total }, (_, i) => `第 ${i + 1} 幕：${getNarrativeRole
       subtitle: z.string().max(60).optional(), narration: z.string().max(80).optional(),
     })).min(1).max(8),
     voice: z.string().max(20).nullable().optional(),
+    /** 影片裡人物已經自己開口說台詞：不配旁白，配樂壓低讓台詞清楚。 */
+    spoken: z.boolean().optional(),
     music: z.boolean().optional(),
     musicPrompt: z.string().max(300).optional(),
     coverTitle: z.string().max(30).optional(),
@@ -4740,6 +4745,7 @@ ${Array.from({ length: total }, (_, i) => `第 ${i + 1} 幕：${getNarrativeRole
     const body = parsed.data;
     const voice = body.voice && isDramaVoice(body.voice) ? body.voice : null;
     if (body.voice && !voice) return res.status(400).json({ error: "不支援這個配音聲線" });
+    if (body.spoken && voice) return res.status(400).json({ error: "影片裡人物已經開口說台詞，不能再配旁白，兩個聲音會疊在一起。" });
     // 只收自家 CDN 的影片（生成後都會轉存 Bunny）
     if (body.videoUrls.some(u => !/^https:\/\/[^/]+\.(b-cdn\.net|bunnycdn\.com)\//i.test(u))) return res.status(400).json({ error: "影片網址必須是本站轉存後的網址" });
     if (!bunnyStorage.isConfigured()) return res.status(500).json({ error: "Bunny 未設定，無法輸出成片" });
@@ -4789,7 +4795,7 @@ ${Array.from({ length: total }, (_, i) => `第 ${i + 1} 幕：${getNarrativeRole
         const user = await storage.getUser(userId);
         const { finishUgcVideo } = await import("./ugcFinish");
         const result = await finishUgcVideo({
-          videoUrls: body.videoUrls, shots: body.shots, voice, soundFx: !!body.soundFx,
+          videoUrls: body.videoUrls, shots: body.shots, voice, soundFx: !!body.soundFx, spoken: !!body.spoken,
           music: body.music ? { prompt: body.musicPrompt?.trim() || "Light upbeat lifestyle background music, warm acoustic guitar and soft claps, social media product video" } : null,
           coverTitle: body.coverTitle?.trim() || "", userFolder: user?.username || userId, bunny: bunnyStorage,
           onProgress: s => { job.step = s; },

@@ -42,6 +42,8 @@ export function costSettings() {
     /** Kling 4.5 Preview: 480p draft, native 1080p (also the draft-complete price). */
     kling45SecondUsd: { "480p": num("COST_KLING45_480P_SECOND_USD", 0.06), "1080p": num("COST_KLING45_1080P_SECOND_USD", 0.224) } as Record<string, number>,
     seedanceSecondUsd: { "720p": num("COST_SEEDANCE_720P_SECOND_USD", 0.3), "1080p": num("COST_SEEDANCE_1080P_SECOND_USD", 0.744) } as Record<string, number>,
+    /** HappyWan (2–45 s in one take, native speech), quoted 2026-12-28. */
+    happywanSecondUsd: { "720p": num("COST_HAPPYWAN_720P_SECOND_USD", 0.09), "1080p": num("COST_HAPPYWAN_1080P_SECOND_USD", 0.18) } as Record<string, number>,
     /** HeyGen Avatar 6 Turbo (digital human), per second of speech. */
     avatarSecondUsd: num("COST_AVATAR_SECOND_USD", 0.055),
     /** Text-to-speech, one dialogue line (Gemini 3.1 Flash TTS quoted about 0.0026). */
@@ -77,7 +79,7 @@ export function estimateUsd(u: ProviderUsage): number {
   }
   if (u.kind === "video") {
     if (u.model.includes("heygen")) return u.seconds * s.avatarSecondUsd;
-    const table = u.model.includes("kling-v4.5") ? s.kling45SecondUsd : u.model.includes("kling") ? s.klingSecondUsd : u.model.includes("seedance") ? s.seedanceSecondUsd : s.wanSecondUsd;
+    const table = u.model.includes("happywan") ? s.happywanSecondUsd : u.model.includes("kling-v4.5") ? s.kling45SecondUsd : u.model.includes("kling") ? s.klingSecondUsd : u.model.includes("seedance") ? s.seedanceSecondUsd : s.wanSecondUsd;
     return u.seconds * (table[u.resolution] ?? table["1080p"]);
   }
   if (u.kind === "audio") return u.lines * s.ttsLineUsd;
@@ -170,6 +172,8 @@ export function unitEconomics() {
       row("影片 Kling 4.0 1080p 5 秒", 5 * VIDEO_MODELS.kling.perSecond["1080p"], 5 * s.klingSecondUsd["1080p"]),
       row("影片 Seedance 2.5 720p 5 秒", 5 * VIDEO_MODELS.seedance.perSecond["720p"], 5 * s.seedanceSecondUsd["720p"]),
       row("影片 Seedance 2.5 1080p 5 秒", 5 * VIDEO_MODELS.seedance.perSecond["1080p"], 5 * s.seedanceSecondUsd["1080p"]),
+      row("影片 HappyWan 720p 5 秒", 5 * VIDEO_MODELS.happywan.perSecond["720p"], 5 * s.happywanSecondUsd["720p"]),
+      row("影片 HappyWan 1080p 5 秒", 5 * VIDEO_MODELS.happywan.perSecond["1080p"], 5 * s.happywanSecondUsd["1080p"]),
       row("漫劇長鏡頭草稿 Kling 4.5 480p 30 秒", 30 * KLING45.draftPerSecond, 30 * s.kling45SecondUsd["480p"]),
       row("漫劇草稿轉 1080p 30 秒", 30 * KLING45.finalPerSecond, 30 * s.kling45SecondUsd["1080p"]),
       row("配音 1 句（漫劇台詞／UGC 旁白）", DRAMA_VOICE_COST, s.ttsLineUsd),

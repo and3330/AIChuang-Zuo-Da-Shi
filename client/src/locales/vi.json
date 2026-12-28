@@ -3823,7 +3823,11 @@
     "分 {0} 段生成，每段最長 30 秒，人物和畫面比較連貫。": "Tạo thành {0} đoạn, mỗi đoạn tối đa 30 giây, nhân vật và hình ảnh liền mạch hơn.",
     "把漫畫做成影片": "Biến truyện tranh thành video",
     "想先看效果：先試第 {0} 格（{1} 積分）": "Muốn xem thử trước: thử khung {0} ({1} điểm)",
-    "進階：一格一格各自生成（比較慢，格子之間比較不連貫）": "Nâng cao: tạo riêng từng khung (chậm hơn, các khung kém liền mạch hơn)"
+    "進階：一格一格各自生成（比較慢，格子之間比較不連貫）": "Nâng cao: tạo riêng từng khung (chậm hơn, các khung kém liền mạch hơn)",
+    "阿里 HappyWan，一次最長 45 秒、一鏡到底，人物自己開口說話，聲音和嘴型一起生成，最自然；生成比較久。": "Alibaba HappyWan: một cảnh quay liền tối đa 45 giây. Nhân vật tự nói, giọng và khẩu hình được tạo cùng lúc nên tự nhiên nhất. Thời gian tạo lâu hơn.",
+    "影片生成中，片子越長越久，大約 10 到 30 分鐘，可以先離開，做好會在這裡": "Đang tạo video. Video càng dài càng lâu, khoảng 10 đến 30 phút. Bạn có thể rời đi, xong sẽ hiện ở đây",
+    "人物自己開口說（聲音和嘴型由影片模型一起生成，最自然；不另外收配音費）": "Nhân vật tự nói (mô hình video tạo giọng và khẩu hình cùng lúc, tự nhiên nhất; không tính thêm phí lồng tiếng)",
+    "台詞（人物開口說，每秒約 4 個字）": "Lời thoại (nhân vật nói, khoảng 4 chữ mỗi giây)"
   },
   "server": {
     "內容太長了，請縮短一點再送出。": "Nội dung quá dài, vui lòng rút ngắn rồi gửi lại.",

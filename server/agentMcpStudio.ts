@@ -37,7 +37,7 @@ const MAX_PERSON_IMAGES = 6;
 const id = z.string().regex(/^[\w-]{1,80}$/, "代號格式不正確");
 const httpsUrl = z.string().max(2000).refine(u => { try { return new URL(u).protocol === "https:"; } catch { return false; } }, "必須是 https 網址");
 const maxCredits = z.number().int().min(1).max(10_000_000).optional();
-const videoModel = z.enum(["wan", "kling", "seedance"]);
+const videoModel = z.enum(["wan", "kling", "seedance", "happywan"]);
 const voiceIds = PICKABLE_VOICES.map(v => v.id) as [string, ...string[]];
 const voiceHelp = PICKABLE_VOICES.map(v => `${v.id}（${v.label}）`).join("、");
 
@@ -100,7 +100,7 @@ const ugcScriptInput = z.object({
   price: z.string().trim().max(120).optional(),
   reference_notes: z.string().trim().max(2000).optional(),
   extra: z.string().trim().max(300).optional(),
-  seconds: z.number().int().min(8).max(30).optional().default(15),
+  seconds: z.number().int().min(8).max(45).optional().default(15),
   shot_count: z.number().int().min(3).max(6).optional().default(4),
   video_model: videoModel.optional().default("kling"),
   voiceover: z.boolean().optional().default(true),
@@ -161,7 +161,7 @@ const videoInput = z.object({
   motion: z.string().trim().min(1).max(6000),
   dialogue: z.string().trim().max(200).optional(),
   anchors: z.string().trim().max(200).optional(),
-  seconds: z.number().int().min(2).max(30),
+  seconds: z.number().int().min(2).max(45),
   video_model: videoModel.optional().default("kling"),
   resolution: z.enum(["720p", "1080p"]).optional().default("720p"),
   max_credits: maxCredits,
@@ -235,7 +235,7 @@ const videosInput = z.object({
     frame_url: httpsUrl,
     motion: z.string().trim().min(1).max(6000),
     dialogue: z.string().trim().max(200).optional(),
-    seconds: z.number().int().min(2).max(30),
+    seconds: z.number().int().min(2).max(45),
   }).strict()).min(1).max(UGC_FINISH_MAX_CLIPS),
   reference_sheet_url: httpsUrl.optional(),
   anchors: z.string().trim().max(200).optional(),
@@ -307,8 +307,8 @@ export const STUDIO_TOOLS = [
       goal: str("product_sales（帶貨成交，預設）或 lead_gen（名單收集）。", { enum: ["product_sales", "lead_gen"] }),
       audience: str("目標受眾。"), cta: str("結尾要觀眾做的事。"), price: str("價格或優惠（只會照抄）。"),
       reference_notes: str("參考資料：同類爆款腳本、評價、禁用詞（只取語氣與事實）。"), extra: str("其他拍攝要求。"),
-      seconds: int("片長秒數，預設 15。", 8, 30), shot_count: int("鏡頭數，預設 4；每鏡至少 1.5 秒。", 3, 6),
-      video_model: str("kling（每鏡一張關鍵幀，最穩，預設）、wan（便宜、有現場音）、seedance。", { enum: ["kling", "wan", "seedance"] }),
+      seconds: int("片長秒數，預設 15（happywan 可到 45）。", 8, 45), shot_count: int("鏡頭數，預設 4；每鏡至少 1.5 秒。", 3, 6),
+      video_model: str("kling（每鏡一張關鍵幀，最穩，預設）、wan（便宜、有現場音）、seedance、happywan（一次最長 45 秒、一鏡到底，人物自己開口說話最自然，生成較久）。", { enum: ["kling", "wan", "seedance", "happywan"] }),
       voiceover: bool("要不要寫畫外旁白（完片時配音；人物不對嘴）。預設 true。"),
       language: str("腳本的語言：zh-TW（繁體中文，預設）、zh-CN、en、ja、vi。", { enum: SCRIPT_LANGUAGES }),
     }, ["product_image_urls", "character_id"]),
@@ -341,8 +341,8 @@ export const STUDIO_TOOLS = [
       anchors: str("主角全程不變的特徵，和做人物參考表時給的同一串；會寫進這一段的提示詞。"),
       reference_sheet_url: str("人物參考表（ugc_make_reference_sheet 做的圖）。目前只有 seedance 支援：這一段會以 frame_urls 的那一張當 0 秒起始幀，外貌與服裝照參考表。"),
       dialogue: str("這一段人物開口說的台詞（200 字內）。會接在 motion 後面並要求口型對上；只有會出聲音的模型（WAN、Seedance）有用，Kling 做的片沒有聲音。"),
-      seconds: int(`這個 clip 的秒數（clips[].seconds）。${VIDEO_SECONDS_HELP}。`, 2, 30),
-      video_model: str("和寫腳本時同一個模型。", { enum: ["kling", "wan", "seedance"] }),
+      seconds: int(`這個 clip 的秒數（clips[].seconds）。${VIDEO_SECONDS_HELP}。`, 2, 45),
+      video_model: str("和寫腳本時同一個模型。", { enum: ["kling", "wan", "seedance", "happywan"] }),
       resolution: str("720p（預設）或 1080p。", { enum: ["720p", "1080p"] }), max_credits: MAXC,
     }, ["frame_urls", "motion", "seconds"]),
   },
@@ -355,12 +355,12 @@ export const STUDIO_TOOLS = [
         items: obj({
           frame_url: str("這一段的起始幀（關鍵幀的 CDN 網址）。全部段落用同一個長寬比。"), motion: str("這一段的影片提示詞。一段只寫一個清楚的動作加一種運鏡，塞太多動作人物容易走樣。"),
           dialogue: str("這一段人物開口說的台詞（200 字內，選填）。Kling 做的片沒有聲音。"),
-          seconds: int(`這一段的秒數。${VIDEO_SECONDS_HELP}。`, 2, 30),
+          seconds: int(`這一段的秒數。${VIDEO_SECONDS_HELP}。`, 2, 45),
         }, ["frame_url", "motion", "seconds"]),
       },
       reference_sheet_url: str("人物參考表（ugc_make_reference_sheet 做的圖），每一段都會帶上。只有 seedance 支援。"),
       anchors: str("主角全程不變的特徵，和做人物參考表時給的同一串；每一段的提示詞都會帶上。"),
-      video_model: str("預設 seedance。", { enum: ["kling", "wan", "seedance"] }),
+      video_model: str("預設 seedance。", { enum: ["kling", "wan", "seedance", "happywan"] }),
       resolution: str("720p（預設）或 1080p。", { enum: ["720p", "1080p"] }), max_credits: MAXC,
     }, ["clips"]),
   },
@@ -814,7 +814,7 @@ export async function callStudioTool(deps: StudioDeps, ctx: Ctx, name: string, a
       const silent = v.clips.filter(c => !c.dialogue).length;
       return {
         videos, credits: videos.reduce((a, b) => a + b.credits, 0), failed,
-        note: !spec.audio ? `${spec.label} 做的片沒有聲音；要人物開口請改用 wan 或 seedance，或在 ugc_finish 加旁白。`
+        note: !spec.audio ? `${spec.label} 做的片沒有聲音；要人物開口請改用 happywan、wan 或 seedance，或在 ugc_finish 加旁白。`
           : silent ? `有 ${silent} 段沒有給 dialogue，那幾段只有環境音、人物不會說台詞。` : undefined,
         next: failed
           ? `第 ${failed.index + 1} 段之後沒有送出、也沒有扣積分；前面 ${videos.length} 段照常進行。處理好原因後，只重送剩下的段落。`
@@ -837,7 +837,7 @@ export async function callStudioTool(deps: StudioDeps, ctx: Ctx, name: string, a
       budget(cost, v.max_credits);
       const prompt = ugcVideoPrompt({ motion: v.motion, dialogue: spec.audio ? v.dialogue : undefined, sheet: !!v.reference_sheet_url, anchors: v.anchors });
       const note = !spec.audio
-        ? `${spec.label} 做的片沒有聲音${v.dialogue ? "，dialogue 這次沒有用到" : ""}；要人物開口請改用 wan 或 seedance，或在 ugc_finish 加旁白。`
+        ? `${spec.label} 做的片沒有聲音${v.dialogue ? "，dialogue 這次沒有用到" : ""}；要人物開口請改用 happywan、wan 或 seedance，或在 ugc_finish 加旁白。`
         : !v.dialogue ? "這一段沒有給 dialogue，成品只有環境音、人物不會說台詞；要台詞請重送並帶 dialogue（或在 ugc_finish 加旁白）。" : undefined;
       const [first, ...rest] = v.frame_urls;
       const r = await site("POST", "/api/video-generations", {
@@ -853,7 +853,7 @@ export async function callStudioTool(deps: StudioDeps, ctx: Ctx, name: string, a
       if (v.clips_have_dialogue && v.voice) throw new E("invalid_arguments", "voice：影片裡已經有人物台詞（clips_have_dialogue=true）時不能再配旁白，兩個會疊在一起。請拿掉 voice，只上字幕與配樂。");
       const r = await quoted("/api/ugc/finish", {
         videoUrls: v.video_urls, shots: v.shots, voice: v.voice ?? null, music: v.music,
-        musicPrompt: v.music_prompt, coverTitle: v.cover_title, soundFx: v.sound_fx,
+        musicPrompt: v.music_prompt, coverTitle: v.cover_title, soundFx: v.sound_fx, spoken: v.clips_have_dialogue || undefined,
       }, v.max_credits);
       const fixed = ugcFinishCost(v.shots, { voiceover: !!v.voice, music: v.music });
       return {

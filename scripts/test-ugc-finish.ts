@@ -68,7 +68,9 @@ assert.equal(parseDramaScript(longRaw, 1).scenes[0].plannedSeconds, DRAMA_SECOND
 
 // ── 利潤：扣掉金流手續費後，每個收費項目至少是成本的 2.5 倍 ──
 const econ = unitEconomics();
-const KNOWN_LOW = new Set(["寫真 1 張（帶滿 10 張參考圖）", "影片 Kling 4.0 720p 5 秒", "影片 Seedance 2.5 720p 5 秒", "影片 Seedance 2.5 1080p 5 秒"]);
+const KNOWN_LOW = new Set(["寫真 1 張（帶滿 10 張參考圖）", "影片 Kling 4.0 720p 5 秒", "影片 Seedance 2.5 720p 5 秒", "影片 Seedance 2.5 1080p 5 秒",
+  // HappyWan 6／12 積分約成本 1.92 倍：老闆 2026-12-28 決定
+  "影片 HappyWan 720p 5 秒", "影片 HappyWan 1080p 5 秒"]);
 const low: string[] = [];
 for (const r of econ.rows) {
   const x = r.revenueUsd / r.costUsd;

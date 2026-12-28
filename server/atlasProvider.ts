@@ -375,7 +375,13 @@ export const SEEDANCE_MAX_REFERENCES = 3;
  *  to 1080p within 14 days with the draft-complete model, billed again per second at 1080p. */
 export const ATLAS_KLING45_I2V_MODEL = "kwaivgi/kling-v4.5-preview/image-to-video";
 export const ATLAS_KLING45_DRAFT_COMPLETE_MODEL = "kwaivgi/kling-v4.5-preview/draft-complete";
-export type AtlasVideoEngine = "wan" | "kling" | "seedance" | "kling45";
+/** HappyWan: 2–45 s in one take, `generate_audio` for the native track (the person can speak, lip-synced),
+ *  first frame (+ optional last frame), `aspect_ratio` for text-to-video ("auto" follows the first frame).
+ *  Slow: a 45-second clip took about 25 minutes (2026-12-28), so it polls for longer than the others. */
+export const ATLAS_HAPPYWAN_I2V_MODEL = "alibaba/happywan/image-to-video";
+export const ATLAS_HAPPYWAN_T2V_MODEL = "alibaba/happywan/text-to-video";
+const HAPPYWAN_TIMEOUT_MS = 50 * 60 * 1000;
+export type AtlasVideoEngine = "wan" | "kling" | "seedance" | "kling45" | "happywan";
 
 export type AtlasVideoResult = { videoUrl: string; predictionId: string; processingTime: number };
 
@@ -395,13 +401,17 @@ function seedanceDuration(d: number | null | undefined): number {
   return Math.max(4, Math.min(30, Math.round(d || 5)));
 }
 
+function happywanDuration(d: number | null | undefined): number {
+  return Math.max(2, Math.min(45, Math.round(d || 5)));
+}
+
 /** Submit a WAN job, poll until done, return the video URL. */
-async function runWanVideo(payload: Record<string, any>): Promise<AtlasVideoResult> {
+async function runWanVideo(payload: Record<string, any>, timeoutMs = 20 * 60 * 1000): Promise<AtlasVideoResult> {
   const started = Date.now();
   const predictionId = await atlasSubmitJob(payload, "generateVideo");
   console.log(`[Atlas] submitted ${payload.model} prediction ${predictionId} (${payload.resolution}, ${payload.duration}s, ratio=${payload.ratio ?? payload.aspect_ratio ?? "first-frame"}, last_image=${!!payload.last_image}, audio=${payload.audio})`);
-  // Videos take minutes; allow 20 min with a 5 s poll interval.
-  const done = await atlasPollUntilDone(predictionId, { timeoutMs: 20 * 60 * 1000, intervalMs: 5000 });
+  // Videos take minutes; allow 20 min (HappyWan: 50) with a 5 s poll interval.
+  const done = await atlasPollUntilDone(predictionId, { timeoutMs, intervalMs: 5000 });
   const url = extractFirstImageUrl(done);
   if (!url) {
     throw new Error(`AtlasCloud 完成但無法擷取影片 URL：${JSON.stringify(done).slice(0, 400)}`);
@@ -453,6 +463,17 @@ export async function atlasGenerateTextVideo(args: {
       generate_audio: args.audio ?? true,
       watermark: false,
     });
+  }
+  if (args.engine === "happywan") {
+    return runWanVideo({
+      model: ATLAS_HAPPYWAN_T2V_MODEL,
+      prompt: args.prompt,
+      resolution: args.resolution === "720p" ? "720p" : "1080p",
+      duration: happywanDuration(args.duration),
+      aspect_ratio: ["16:9", "9:16", "1:1", "4:3", "3:4", "21:9"].includes(args.aspectRatio || "") ? args.aspectRatio : "16:9",
+      generate_audio: args.audio ?? true,
+      watermark: false,
+    }, HAPPYWAN_TIMEOUT_MS);
   }
   const ratio = ["16:9", "9:16", "1:1", "4:3", "3:4"].includes(args.aspectRatio || "")
     ? args.aspectRatio
@@ -522,6 +543,19 @@ export async function atlasGenerateVideo(args: {
     };
     if (args.lastImage) k45.last_image = args.lastImage;
     return runWanVideo(k45);
+  }
+  if (args.engine === "happywan") {
+    const hw: Record<string, any> = {
+      model: ATLAS_HAPPYWAN_I2V_MODEL,
+      prompt: args.prompt,
+      image: args.image,
+      resolution: args.resolution === "720p" ? "720p" : "1080p",
+      duration: happywanDuration(args.duration),
+      generate_audio: args.audio ?? true,
+      watermark: false,
+    };
+    if (args.lastImage) hw.last_image = args.lastImage;
+    return runWanVideo(hw, HAPPYWAN_TIMEOUT_MS);
   }
   const references = (args.referenceImages ?? []).filter(Boolean).slice(0, SEEDANCE_MAX_REFERENCES);
   if (args.engine === "seedance" && references.length > 0) {

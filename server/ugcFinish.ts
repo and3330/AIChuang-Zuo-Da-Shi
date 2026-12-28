@@ -27,6 +27,8 @@ export type UgcFinishInput = {
   shots: UgcFinishShot[];
   /** Voice id (shared/dramaVoices) for the narration; null = no voiceover. */
   voice: string | null;
+  /** The person already speaks in the clips (the video model made voice and lips together): the music sits lower. */
+  spoken?: boolean;
   /** Give silent clips (Kling) generated ambience and sound effects. */
   soundFx?: boolean;
   music: { prompt: string } | null;
@@ -177,7 +179,7 @@ export async function finishUgcVideo(input: UgcFinishInput): Promise<UgcFinishRe
     if (musicFile) {
       inputs.push("-i", musicFile);
       const idx = voiced.length + 1;
-      af.push(`[${idx}:a]aresample=48000,aformat=channel_layouts=stereo,atrim=0:${total.toFixed(3)},afade=t=out:st=${Math.max(0, Math.min(total, 40) - 1.5).toFixed(2)}:d=1.5,volume=${voiced.length ? 0.16 : 0.35}[mu]`);
+      af.push(`[${idx}:a]aresample=48000,aformat=channel_layouts=stereo,atrim=0:${total.toFixed(3)},afade=t=out:st=${Math.max(0, Math.min(total, 40) - 1.5).toFixed(2)}:d=1.5,volume=${voiced.length ? 0.16 : input.spoken ? 0.18 : 0.35}[mu]`);
       mixLabels.push("[mu]");
     }
     af.push(`${mixLabels.join("")}amix=inputs=${mixLabels.length}:duration=first:dropout_transition=0:normalize=0,loudnorm=I=-14:TP=-1.5:LRA=11[aout]`);
