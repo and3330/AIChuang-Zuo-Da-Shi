@@ -11,7 +11,7 @@ import { randomBytes, randomInt } from "crypto";
 import bcrypt from "bcryptjs";
 import Stripe from "stripe";
 import { airwallexConfigured, createIntent, getIntent, hostedCheckoutUrl, webhookIsGenuine, type AirwallexIntent } from "./airwallex";
-import { lineLoginConfigured, lineAuthorizeUrl, lineProfileFromCode, lineCallbackAction, newLineLoginState, type LineLoginState } from "./lineLogin";
+import { lineLoginConfigured, lineAuthorizeUrl, lineProfileFromCode, lineProfileFromIdToken, lineLiffId, type LineProfile, lineCallbackAction, newLineLoginState, type LineLoginState } from "./lineLogin";
 import { linePlaceholderEmail, realEmail } from "@shared/lineAccount";
 import { newebpayConfigured, buildPaymentForm, readPaidNotice, orderNoFor, userIdFromOrderNo, NEWEBPAY_LIMITS, type NewebpayMethod } from "./newebpay";
 import { ATLAS_SEED_MODEL, createAtlasSeedClient } from "./atlasSeed";
@@ -562,7 +562,7 @@ Sitemap: ${CANONICAL_URL}/sitemap.xml`;
 
   /** 登入頁要顯示哪些第三方登入按鈕。 */
   app.get("/api/auth/providers", (_req, res) => {
-    res.json({ line: lineLoginConfigured() });
+    res.json({ line: lineLoginConfigured(), liffId: lineLiffId() || null });
   });
 
   /** 這個瀏覽器還沒用掉的登入 state；沿用同一組，開兩個分頁才不會互相蓋掉。 */
@@ -583,6 +583,44 @@ Sitemap: ${CANONICAL_URL}/sitemap.xml`;
     res.json({ url: lineAuthorizeUrl(login.state, login.nonce) });
   });
 
+  /** 驗過的 LINE 身分 → 找到或建立帳號並登入。回傳 false 代表不能登入。網頁登入和 LIFF 共用。 */
+  async function signInWithLine(req: Request, profile: LineProfile): Promise<boolean> {
+    let user = await storage.getUserByLineId(profile.lineId);
+    let registrationEventId: string | undefined;
+    // LINE 有給 Email、而且這個 Email 已經有帳號：綁到同一個帳號，不另開一個。
+    if (!user && profile.email) {
+      const existing = await storage.getUserByEmail(profile.email);
+      if (existing) {
+        if (existing.lineId) return false;
+        user = await storage.updateUserLineId(existing.id, profile.lineId, existing.avatarUrl ? undefined : profile.picture);
+      }
+    }
+    if (!user) {
+      const baseUsername = profile.name || "LINE 用戶";
+      let username = baseUsername;
+      for (let suffix = 1; await storage.getUserByUsername(username); suffix++) username = `${baseUsername}_${suffix}`;
+      const created = await storage.createUser({ username, email: profile.email ?? linePlaceholderEmail(profile.lineId), password: "" });
+      registrationEventId = randomBytes(16).toString("hex");
+      await storage.updateUserLineId(created.id, profile.lineId, profile.picture);
+      await storage.updateUserCredits(created.id, SIGNUP_CREDITS);
+      await storage.createCreditTransaction({ userId: created.id, type: "topup", amount: SIGNUP_CREDITS, balance: SIGNUP_CREDITS, description: "LINE 註冊歡迎獎勵" });
+      user = await storage.getUser(created.id);
+    }
+    if (!user) return false;
+
+    // 管理員名單只認 LINE 真的提供的 Email，佔位信箱不算。
+    const adminEmails = (process.env.ADMIN_EMAILS || "").split(",").map(e => e.trim().toLowerCase()).filter(Boolean);
+    if (realEmail(user.email) && adminEmails.includes(user.email.toLowerCase()) && !user.isAdmin) {
+      await storage.setUserAdmin(user.id, true);
+      user = { ...user, isAdmin: true };
+    }
+    req.session.userId = user.id;
+    req.session.username = user.username;
+    req.session.isAdmin = user.isAdmin || false;
+    if (registrationEventId) req.session.pendingMetaRegistration = { userId: user.id, eventId: registrationEventId };
+    return true;
+  }
+
   app.get("/api/auth/line/callback", async (req, res) => {
     try {
       const { code, state } = req.query;
@@ -598,43 +636,28 @@ Sitemap: ${CANONICAL_URL}/sitemap.xml`;
       if (action === "fail" || !saved) return res.redirect("/login?error=line_failed");
       const profile = await lineProfileFromCode(code as string, saved.nonce);
 
-      let user = await storage.getUserByLineId(profile.lineId);
-      let registrationEventId: string | undefined;
-      // LINE 有給 Email、而且這個 Email 已經有帳號：綁到同一個帳號，不另開一個。
-      if (!user && profile.email) {
-        const existing = await storage.getUserByEmail(profile.email);
-        if (existing) {
-          if (existing.lineId) return res.redirect("/login?error=line_failed");
-          user = await storage.updateUserLineId(existing.id, profile.lineId, existing.avatarUrl ? undefined : profile.picture);
-        }
-      }
-      if (!user) {
-        const baseUsername = profile.name || "LINE 用戶";
-        let username = baseUsername;
-        for (let suffix = 1; await storage.getUserByUsername(username); suffix++) username = `${baseUsername}_${suffix}`;
-        const created = await storage.createUser({ username, email: profile.email ?? linePlaceholderEmail(profile.lineId), password: "" });
-        registrationEventId = randomBytes(16).toString("hex");
-        await storage.updateUserLineId(created.id, profile.lineId, profile.picture);
-        await storage.updateUserCredits(created.id, SIGNUP_CREDITS);
-        await storage.createCreditTransaction({ userId: created.id, type: "topup", amount: SIGNUP_CREDITS, balance: SIGNUP_CREDITS, description: "LINE 註冊歡迎獎勵" });
-        user = await storage.getUser(created.id);
-      }
-      if (!user) return res.redirect("/login?error=line_failed");
-
-      // 管理員名單只認 LINE 真的提供的 Email，佔位信箱不算。
-      const adminEmails = (process.env.ADMIN_EMAILS || "").split(",").map(e => e.trim().toLowerCase()).filter(Boolean);
-      if (realEmail(user.email) && adminEmails.includes(user.email.toLowerCase()) && !user.isAdmin) {
-        await storage.setUserAdmin(user.id, true);
-        user = { ...user, isAdmin: true };
-      }
-      req.session.userId = user.id;
-      req.session.username = user.username;
-      req.session.isAdmin = user.isAdmin || false;
-      if (registrationEventId) req.session.pendingMetaRegistration = { userId: user.id, eventId: registrationEventId };
+      if (!(await signInWithLine(req, profile))) return res.redirect("/login?error=line_failed");
       res.redirect("/");
     } catch (error: any) {
       console.error("LINE login error:", error?.message || error);
       res.redirect("/login?error=line_failed");
+    }
+  });
+
+  // 從 LINE 裡打開網站（LIFF）：瀏覽器交來 LINE 的 id_token，驗過就直接登入。
+  app.post("/api/auth/line/liff", async (req, res) => {
+    res.set("Cache-Control", "no-store");
+    // 只收本站頁面送的 JSON，別的網站沒辦法偷偷幫訪客登入成別人。
+    const origin = req.headers.origin;
+    if (!req.is("application/json") || (origin && origin.replace(/^https?:\/\//, "") !== req.get("host"))) return res.status(403).json({ error: "不接受這個請求" });
+    if (!lineLiffId()) return res.status(404).json({ error: "LINE 登入尚未啟用" });
+    try {
+      const profile = await lineProfileFromIdToken(typeof req.body?.idToken === "string" ? req.body.idToken : "");
+      if (!(await signInWithLine(req, profile))) return res.status(401).json({ error: "LINE 登入沒有成功" });
+      res.json({ success: true });
+    } catch (error: any) {
+      console.error("LINE LIFF login error:", error?.message || error);
+      res.status(401).json({ error: "LINE 登入沒有成功" });
     }
   });
 

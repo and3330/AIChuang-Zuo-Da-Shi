@@ -29,6 +29,15 @@ export function lineLoginConfigured(): boolean {
   return !!(channelId() && channelSecret());
 }
 
+/**
+ * LIFF app 的編號（公開值）。從 LINE 裡打開 https://liff.line.me/<編號> 會直接用 LINE 身分登入。
+ * LINE_LIFF_ID 選填。編號開頭就是所屬的頻道，和目前的頻道對不上就不啟用。
+ */
+export function lineLiffId(): string {
+  const id = process.env.LINE_LIFF_ID || "2013390605-nnIsB9jH";
+  return lineLoginConfigured() && id.startsWith(`${channelId()}-`) ? id : "";
+}
+
 export type LineLoginState = { state: string; nonce: string };
 
 // 重試的 state 有固定開頭，這樣就算瀏覽器不收 cookie，也看得出已經重試過，不會一直繞圈。
@@ -80,15 +89,26 @@ export async function lineProfileFromCode(code: string, nonce: string, fetchImpl
   const token = await tokenRes.json().catch(() => null) as { id_token?: unknown } | null;
   if (!tokenRes.ok || typeof token?.id_token !== "string") throw new Error(`LINE token exchange failed (${tokenRes.status})`);
 
+  return verifyIdToken(token.id_token, nonce, fetchImpl);
+}
+
+/** LIFF 給的 id_token（沒有 nonce）。一樣交給 LINE 驗，只接受發給本頻道的。 */
+export async function lineProfileFromIdToken(idToken: string, fetchImpl: FetchLike = fetch as unknown as FetchLike): Promise<LineProfile> {
+  if (!lineLoginConfigured()) throw new Error("LINE 登入尚未設定");
+  if (!idToken || idToken.length > 4000) throw new Error("LINE id_token is missing or too long");
+  return verifyIdToken(idToken, undefined, fetchImpl);
+}
+
+async function verifyIdToken(idToken: string, nonce: string | undefined, fetchImpl: FetchLike): Promise<LineProfile> {
   // 交給 LINE 驗：簽章、是不是發給本頻道、有沒有過期、nonce 是不是這次登入的。
   const verifyRes = await fetchImpl("https://api.line.me/oauth2/v2.1/verify", {
     method: "POST", headers: form,
-    body: new URLSearchParams({ id_token: token.id_token, client_id: channelId(), nonce }),
+    body: new URLSearchParams({ id_token: idToken, client_id: channelId(), ...(nonce ? { nonce } : {}) }),
   });
   const v = await verifyRes.json().catch(() => null) as Record<string, unknown> | null;
   if (!verifyRes.ok || !v) throw new Error(`LINE id_token rejected (${verifyRes.status})`);
   // 驗證端點已經檢查過；這裡再比一次，回應格式改了也不會放行別的頻道或別次登入的權杖。
-  if (v.aud !== channelId() || v.nonce !== nonce) throw new Error("LINE id_token is for another login");
+  if (v.aud !== channelId() || (nonce !== undefined && v.nonce !== nonce)) throw new Error("LINE id_token is for another login");
   if (typeof v.sub !== "string" || !/^U[0-9a-f]{32}$/.test(v.sub)) throw new Error("LINE id_token has no user id");
   const email = typeof v.email === "string" && /^[^\s@]{1,64}@[^\s@]{1,190}\.[^\s@]{2,}$/.test(v.email) ? v.email : undefined;
   return {
