@@ -45,11 +45,16 @@ export function ugcSpokenMotion(motion: string, lines: SpokenLine[]): string {
   const said = spokenLines(lines);
   if (said.length === 0) return base;
   // 腳本的結尾固定有「no speech」，人物要說話時拿掉。
-  const body = base.replace(/,?\s*no speech\b/gi, "").replace(/\s+\./g, ".").trim();
+  // 「Shot」「cut to」會讓影片模型在鏡頭交界硬切、聲音也跟著停（2026-12-29 實測），改成同一鏡裡的段落。
+  const body = base.replace(/,?\s*no speech\b/gi, "").replace(/\s+\./g, ".")
+    .replace(/\bShot\s*(\d+)\s*\(/gi, "Beat $1 (")
+    .replace(/\b(?:hard |match |jump )?cuts? to\b/gi, "camera moves to")
+    .trim();
   return [
     body,
-    "Dialogue: the same person talks straight to the camera in natural, casual Taiwanese Mandarin, like chatting with a friend. One voice from start to finish, lips in sync with every word, small natural pauses between lines. While a line is being said the mouth stays clearly visible: the person does not eat or drink, and the product, cup or hand never covers the mouth. Each line fills its time slot at a relaxed pace, no long silent gaps. The person says only these lines, in this order:",
-    ...said.map(l => `${t(l.start)}–${t(l.start + l.seconds)}s：「${l.text}」`),
+    "One continuous unbroken take from the first frame to the last, filmed in a single shot: no cuts, no jump cuts, no scene changes, no fades. The beats above happen one after another inside the same take; the framing changes only by the camera moving smoothly (push in, pull back, pan, follow the hand).",
+    "Dialogue: the same person talks straight to the camera in natural, casual Taiwanese Mandarin, like chatting with a friend. One voice from start to finish, lips in sync with every word, the speech flows from one line straight into the next with only a short breath in between, never a stop. When the camera is on the product, the same voice keeps talking. While a line is being said the mouth stays clearly visible: the person does not eat or drink, and the product, cup or hand never covers the mouth. Each line fills its time slot at a relaxed pace, no long silent gaps. The person says only these lines, in this order:",
+    ...said.map(l => `about ${t(l.start)}–${t(l.start + l.seconds)}s：「${l.text}」`),
     "No other speech, no narrator, no voice-over. No on-screen text or subtitles.",
   ].join("\n");
 }

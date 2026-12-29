@@ -76,4 +76,14 @@ const silent = finishUgcPlan(
 );
 assert.deepEqual(silent.shots.map(s => s.seconds), [3, 6]);
 
+// 一鏡到底：送給影片模型的提示詞不留 Shot／cut to（實測會在鏡頭交界硬切、聲音停頓）
+const oneTake = ugcSpokenMotion("Style lock: x. Shot 1 (0–4s, close-up): a. Shot 2 (4–8s, medium): hard cut to same woman. No subtitles, no speech.", [
+  { start: 0, seconds: 4, text: "第一句" }, { start: 4, seconds: 4, text: "第二句" },
+]);
+assert.ok(!/\bShot \d/.test(oneTake) && !/cut to/.test(oneTake));
+assert.ok(oneTake.includes("Beat 2 (4–8s, medium): camera moves to same woman"));
+assert.ok(/One continuous unbroken take/.test(oneTake) && /never a stop/.test(oneTake));
+// 沒有台詞時原樣不動
+assert.equal(ugcSpokenMotion("Shot 1 (0–4s): a. hard cut to b.", []), "Shot 1 (0–4s): a. hard cut to b.");
+
 console.log("test-ugc-speak: ok");
