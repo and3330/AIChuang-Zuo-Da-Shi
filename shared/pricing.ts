@@ -114,7 +114,19 @@ export const VIDEO_MODELS = {
     perSecond: { "720p": 6, "1080p": 12 }, ratios: ["16:9", "9:16", "1:1", "4:3", "3:4", "21:9"], audio: true,
     minSeconds: 2, maxSeconds: 45, keyframes: 1,
   },
+  // 老闆 2026-12-29 定價每秒 6 積分。AtlasCloud 目錄報價（2026-12-29）720p 每秒 US$0.056，約成本 3.1 倍；
+  // 模型說明另寫每秒 US$0.08（那樣約 2.2 倍），實際扣哪一個要等第一次真實生成確認。只有 720p，所以兩個畫質同價。
+  muse: {
+    label: "Muse Video 2", desc: "Meta Muse Video 2，可以同時帶好幾張角色和場景的參考圖，自帶聲音，適合有劇情、多個角色的短片；一次最長 30 秒，只有 720p。",
+    perSecond: { "720p": 6, "1080p": 6 }, ratios: ["16:9", "9:16", "1:1", "4:3", "3:4", "21:9"], audio: true,
+    minSeconds: 4, maxSeconds: 30, keyframes: 1,
+  },
 } as const;
+
+/** 只出 720p 的模型：選 1080p 也照 720p 做、照 720p 收。 */
+export function videoResolutionFor(model: string | null | undefined, resolution: string | null | undefined): "720p" | "1080p" {
+  return videoModelKey(model) === "muse" || resolution === "720p" ? "720p" : "1080p";
+}
 
 /** Seconds one generation of this model may run, clamped to what the model accepts. */
 export function clampVideoSeconds(model: string | null | undefined, seconds: unknown): number {
@@ -131,7 +143,7 @@ export const VIDEO_RATIOS = ["16:9", "9:16", "1:1", "4:3", "3:4", "21:9"] as con
  *  ("happywan" is checked first: its name contains "wan"). */
 export function videoModelKey(model: string | null | undefined): VideoModelKey {
   const m = (model ?? "").toLowerCase();
-  return m.includes("happywan") ? "happywan" : m.includes("kling") ? "kling" : m.includes("seedance") ? "seedance" : "wan";
+  return m.includes("happywan") ? "happywan" : m.includes("muse") ? "muse" : m.includes("kling") ? "kling" : m.includes("seedance") ? "seedance" : "wan";
 }
 
 export function videoCostPerSecond(model: string | null | undefined, resolution: string | null | undefined): number {

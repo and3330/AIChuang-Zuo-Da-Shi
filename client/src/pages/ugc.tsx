@@ -627,7 +627,8 @@ export default function UgcPage() {
           {!simple && (<>
           <span className="block text-xs text-slate-600 mb-1.5">{tr("影片模型（整支片用同一個）")}</span>
           <div className="grid gap-2 sm:grid-cols-2">
-            {VIDEO_MODEL_KEYS.map(k => {
+            {/* Muse 沒有首幀、只吃參考圖，UGC 的關鍵幀流程還沒實測過，先不列 */}
+            {VIDEO_MODEL_KEYS.filter(k => k !== "muse").map(k => {
               const m = VIDEO_MODELS[k];
               return (
                 <button key={k} onClick={() => { setModel(k); if (seconds > 30 && seconds > m.maxSeconds) setSeconds(30); resetPlan(); }} disabled={busy} className={`p-3 ${chip(model === k)}`} data-testid={`ugc-model-${k}`}>

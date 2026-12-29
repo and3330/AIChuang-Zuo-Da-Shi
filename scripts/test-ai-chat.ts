@@ -3,7 +3,7 @@
 import express from "express";
 import type { AddressInfo } from "node:net";
 import assert from "node:assert/strict";
-import { chatSystemPrompt, createChatLimiter, parseChatAnswer, parseChatInput, registerAiChatRoutes } from "../server/aiChat";
+import { chatSystemPrompt, createChatLimiter, parseChatAnswer, parseChatInput, registerAiChatRoutes, wantsStory } from "../server/aiChat";
 import { CHAT_MAX_CHARS, CHAT_MAX_TURNS, chatActionCost, chatActionRequest, chatModelOptions, parseChatAction } from "../shared/aiChat";
 import { AVATAR_MAX_CHARS, avatarHoldCost } from "../shared/avatarVideo";
 import { IMAGE_COST, TEXT_IMAGE_COST, VIDEO_MODELS } from "../shared/pricing";
@@ -36,7 +36,7 @@ async function main() {
   assert.deepEqual(chatModelOptions(parseChatAction({ type: "avatar", text: "嗨" }, true)!), []);
   assert.equal(chatModelOptions(parseChatAction({ type: "video", prompt: "動", useImage: true }, true)!).every(o => (o.action as any).useImage), true);
   assert.equal((parseChatAction({ type: "open", page: "developer" }, false) as any).page, "developer");
-  for (const k of ["seedream", "gpt", "gemini", "wan", "kling", "seedance"]) assert.ok(chatSystemPrompt(false).includes(`  - ${k}`), k);
+  for (const k of ["seedream", "gpt", "gemini", "wan", "kling", "seedance", "happywan", "muse"]) assert.ok(chatSystemPrompt(false).includes(`  - ${k}`), k);
 
   // 價格與送出的內容：每一種都通過網站原本路由的驗證。
   const t2i = parseChatAction({ type: "image", prompt: "貓", ratio: "3:4", model: "gpt" }, false) as any;
@@ -122,6 +122,23 @@ async function main() {
     replies = ['{"reply":"來畫","action":{"type":"image","prompt":"貓"}}'];
     const ok = await post(hi);
     assert.equal(ok.status, 200); assert.equal(ok.body.action.type, "image");
+    // 要劇情卻回數位人：提醒後再問一次，第二次給漫劇就用漫劇。
+    const tale = { messages: [{ role: "user", text: "我想要變成一個修仙的劇情" }], hasImage: true };
+    calls = 0;
+    replies = ['{"reply":"說話","action":{"type":"avatar","text":"我叫安安"}}', '{"reply":"修仙短劇","action":{"type":"open","page":"drama","brief":"片名：竹林古籍\\n0–5 秒：安安撿到發光的書"}}'];
+    const drama = await post(tale);
+    assert.equal(calls, 2); assert.match(lastSystem, /【提醒】使用者這次要的是劇情/);
+    assert.equal(drama.body.action.page, "drama"); assert.match(drama.body.action.brief, /0–5 秒/);
+    // 第二次還是數位人就照給，不卡住；沒提到劇情的不重問。
+    replies = ['{"reply":"說話","action":{"type":"avatar","text":"我叫安安"}}', '{"reply":"說話","action":{"type":"avatar","text":"我叫安安"}}'];
+    assert.equal((await post(tale)).body.action.type, "avatar");
+    calls = 0; replies = ['{"reply":"說話","action":{"type":"avatar","text":"大家好"}}'];
+    assert.equal((await post({ messages: [{ role: "user", text: "讓照片說大家好" }], hasImage: true })).body.action.type, "avatar");
+    assert.equal(calls, 1);
+    assert.ok(wantsStory([{ role: "user", content: "做一部短劇" }]) && !wantsStory([{ role: "user", content: "畫貓" }]));
+    assert.ok(!wantsStory([{ role: "user", content: "漫劇" }, { role: "assistant", content: "x" }, { role: "user", content: "改成藍色" }]));
+    assert.match(chatSystemPrompt(true), /【劇情與劇本】/); assert.match(chatSystemPrompt(true), /1\. 幕名（4s）/);
+    assert.ok(wantsStory([{ role: "user", content: "我要做劇本" }]));
     // 角色庫：AI 知道有哪些角色，說「我的角色」就直接用，不用再上傳
     assert.match(lastSystem, /【使用者的角色】沒有/);
     cast = [{ name: "安安", description: "咖啡師", images: ["https://cdn.example/an.jpg"] }, { name: "沒照片", images: [] }];

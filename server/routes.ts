@@ -24,7 +24,7 @@ import { byLang, outputLanguageNote, requestLang } from "./lang";
 import { ObjectStorageService } from "./objectStorage";
 import { BunnyStorageService, addWatermark } from "./bunnyStorage";
 import { enhanceImagePrompt, enhanceVideoPrompt, plainImagePrompt } from "./promptEnhancer";
-import { GOLD_MEMBERSHIP, IMAGE_COST, MEMBERSHIP, MIN_TOPUP, TRIAL, topupCredits, SIGNUP_CREDITS, VIDEO_COST_PER_SECOND, VIDEO_MODELS, clampVideoSeconds, imageCost, textToImageCost, videoCostPerSecond, videoModelKey, UGC_FINISH_COST, soundFxCost } from "@shared/pricing";
+import { GOLD_MEMBERSHIP, IMAGE_COST, MEMBERSHIP, MIN_TOPUP, TRIAL, topupCredits, SIGNUP_CREDITS, VIDEO_COST_PER_SECOND, VIDEO_MODELS, clampVideoSeconds, imageCost, textToImageCost, videoCostPerSecond, videoModelKey, videoResolutionFor, UGC_FINISH_COST, soundFxCost } from "@shared/pricing";
 import { PROMPT_CATEGORIES, canUsePromptLibrary, promptCatalog } from "@shared/promptLibrary";
 import { PROMPT_FLOWS, PROMPT_SNIPPETS } from "./promptSnippets";
 import { PROMPT_DOCS as THIRD_PARTY_DOCS } from "./promptDocs";
@@ -82,7 +82,7 @@ import { setAtlasUsageListener, atlasGenerateSpeech, atlasFinishKlingDraft, atla
 import { partnerStore, embedWalletAccount, createPartnerImageIngestor, createPartnerUploadStore } from "./partnerStore";
 import { atlasSizeDimensions } from "./atlasProvider";
 import { assertAllowedRemoteUrl as ssrfAssertAllowedRemoteUrl, assertPublicHttpsUrl, fetchImageWithLimits } from "./ssrfGuard";
-import { atlasGenerateImage, atlasGenerateVideo, atlasGenerateTextVideo, atlasIsConfigured, ATLAS_EDIT_MODEL, ATLAS_T2I_MODEL, ATLAS_GPT_T2I_MODEL, ATLAS_GEMINI_T2I_MODEL, ATLAS_I2V_MODEL, ATLAS_T2V_MODEL, ATLAS_KLING_I2V_MODEL, ATLAS_KLING_T2V_MODEL, ATLAS_HAPPYWAN_I2V_MODEL, ATLAS_HAPPYWAN_T2V_MODEL, ATLAS_SEEDANCE_I2V_MODEL, ATLAS_SEEDANCE_T2V_MODEL, ATLAS_MAX_REFERENCE_IMAGES, SEEDANCE_MAX_REFERENCES } from "./atlasProvider";
+import { atlasGenerateImage, atlasGenerateVideo, atlasGenerateTextVideo, atlasIsConfigured, ATLAS_EDIT_MODEL, ATLAS_T2I_MODEL, ATLAS_GPT_T2I_MODEL, ATLAS_GEMINI_T2I_MODEL, ATLAS_I2V_MODEL, ATLAS_T2V_MODEL, ATLAS_KLING_I2V_MODEL, ATLAS_KLING_T2V_MODEL, ATLAS_HAPPYWAN_I2V_MODEL, ATLAS_HAPPYWAN_T2V_MODEL, ATLAS_MUSE_R2V_MODEL, ATLAS_MUSE_T2V_MODEL, MUSE_MAX_REFERENCES, ATLAS_SEEDANCE_I2V_MODEL, ATLAS_SEEDANCE_T2V_MODEL, ATLAS_MAX_REFERENCE_IMAGES, SEEDANCE_MAX_REFERENCES } from "./atlasProvider";
 
 const stripe = new Stripe(process.env.STRIPE_SECRET_KEY || "");
 
@@ -198,6 +198,7 @@ function apiVideoCostTwd(model: string | null | undefined, resolution: string | 
   const key = videoModelKey(model);
   if (key === "seedance") return hd ? 18.9 : 9.6;
   if (key === "happywan") return hd ? 5.8 : 2.9;
+  if (key === "muse") return 1.8;
   return key === "kling" ? (hd ? 6.9 : 4.6) : (hd ? 11 : 5.5);
 }
 
@@ -1854,7 +1855,7 @@ Sitemap: ${CANONICAL_URL}/sitemap.xml`;
       // All video generation runs on AtlasCloud: WAN 3.0 by default, Kling 4.0 when the
       // user picks it (`videoModel`). Legacy `provider` / `model` fields are ignored.
       const provider = "atlas";
-      const engine = validatedData.videoModel === "kling" || validatedData.videoModel === "seedance" || validatedData.videoModel === "happywan" ? validatedData.videoModel : "wan";
+      const engine = validatedData.videoModel === "kling" || validatedData.videoModel === "seedance" || validatedData.videoModel === "happywan" || validatedData.videoModel === "muse" ? validatedData.videoModel : "wan";
       const i2v = videoType === "image-to-video";
       const modelId = engine === "kling"
         ? (i2v ? ATLAS_KLING_I2V_MODEL : ATLAS_KLING_T2V_MODEL)
@@ -1862,6 +1863,8 @@ Sitemap: ${CANONICAL_URL}/sitemap.xml`;
           ? (i2v ? ATLAS_SEEDANCE_I2V_MODEL : ATLAS_SEEDANCE_T2V_MODEL)
           : engine === "happywan"
             ? (i2v ? ATLAS_HAPPYWAN_I2V_MODEL : ATLAS_HAPPYWAN_T2V_MODEL)
+            : engine === "muse"
+              ? (i2v ? ATLAS_MUSE_R2V_MODEL : ATLAS_MUSE_T2V_MODEL)
             : (i2v ? ATLAS_I2V_MODEL : ATLAS_T2V_MODEL);
       // Text-to-video: the ratio must be one this model can produce (image-to-video follows the first frame).
       if (videoType === "text-to-video" && !(VIDEO_MODELS[engine].ratios as readonly string[]).includes(validatedData.aspectRatio)) {
@@ -1873,12 +1876,15 @@ Sitemap: ${CANONICAL_URL}/sitemap.xml`;
       if (i2v && (req.body.additionalImageUrls?.length ?? 0) > 0) {
         // Kling：中間的關鍵幀。Seedance：人物參考表這類參考圖（最多 3 張，提示詞裡用 @Image2 起指稱）。
         if (engine === "wan" || engine === "happywan") return res.status(400).json({ error: `${VIDEO_MODELS[engine].label} 只收一張首幀，不能帶其他圖片。` });
+        if (engine === "muse" && req.body.additionalImageUrls.length > MUSE_MAX_REFERENCES) return res.status(400).json({ error: `${VIDEO_MODELS[engine].label} 最多帶 ${MUSE_MAX_REFERENCES} 張參考圖。` });
         if (engine === "seedance" && req.body.additionalImageUrls.length > SEEDANCE_MAX_REFERENCES) return res.status(400).json({ error: `${VIDEO_MODELS[engine].label} 最多帶 ${SEEDANCE_MAX_REFERENCES} 張參考圖。` });
         if (!req.body.additionalImageUrls.every((u: unknown) => typeof u === "string" && /^https:\/\//i.test(u))) {
           return res.status(400).json({ error: "關鍵幀必須是 https 網址。" });
         }
       }
-      const resolution = req.body.resolution === "720p" ? "720p" : "1080p";
+      // 只出 720p 的模型（Muse）：照 720p 記、照 720p 收。
+      const resolution = videoResolutionFor(engine, req.body.resolution);
+      validatedData.resolution = resolution;
       const VIDEO_CREDITS_PER_SECOND = videoCostPerSecond(engine, resolution);
       const videoRefusal = promptRefusal(String(req.body.prompt ?? ""), inGoldZone(req, user), !!user.isAdmin);
       if (videoRefusal) return res.status(videoRefusal.status).json(videoRefusal.body);
@@ -2184,8 +2190,8 @@ Sitemap: ${CANONICAL_URL}/sitemap.xml`;
         );
         const middleImages = await Promise.all(keyframes.map((u, i) => toPublicImageUrl(u, objectStorageService, `users/${userFolder}/video-inputs/${generationId}-k${i + 2}.jpg`)));
         // Seedance：其餘的圖是參考圖（人物參考表），走參考圖生影片
-        const referenceImages = engineKey === "seedance"
-          ? await Promise.all((generation.additionalImageUrls ?? []).slice(0, SEEDANCE_MAX_REFERENCES).map((u, i) => toPublicImageUrl(u, objectStorageService, `users/${userFolder}/video-inputs/${generationId}-r${i + 1}.jpg`)))
+        const referenceImages = engineKey === "seedance" || engineKey === "muse"
+          ? await Promise.all((generation.additionalImageUrls ?? []).slice(0, engineKey === "muse" ? MUSE_MAX_REFERENCES : SEEDANCE_MAX_REFERENCES).map((u, i) => toPublicImageUrl(u, objectStorageService, `users/${userFolder}/video-inputs/${generationId}-r${i + 1}.jpg`)))
           : [];
         const { videoUrl, predictionId, processingTime } = await atlasGenerateVideo({
           prompt: opts.rawPrompt || !containsNsfw(generation.prompt) ? generation.prompt : enhanceVideoPrompt(generation.prompt),
@@ -2194,6 +2200,7 @@ Sitemap: ${CANONICAL_URL}/sitemap.xml`;
           referenceImages,
           resolution: generation.resolution || "1080p",
           duration: generation.duration || 5,
+          aspectRatio: generation.aspectRatio,
           engine: videoModelKey(generation.model),
         });
         await storage.updateVideoGeneration(generationId, { taskId: predictionId });

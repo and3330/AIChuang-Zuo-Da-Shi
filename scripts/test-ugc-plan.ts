@@ -2,7 +2,8 @@
 import assert from "node:assert/strict";
 import { finishUgcPlan, parsePlan, PhotosetPlanError } from "../server/photoset";
 import { cleanEnhanced } from "../server/enhancePrompt";
-import { clampVideoSeconds } from "../shared/pricing";
+import { VIDEO_MODELS, clampVideoSeconds, videoCostPerSecond, videoModelKey, videoResolutionFor } from "../shared/pricing";
+import { museReferencePrompt } from "../server/atlasProvider";
 import { dramaSceneSeconds, dramaResolution, dramaVideoCost, sceneShotNote, dialogueChars, dialogueSeconds } from "../shared/dramaMotion";
 import { parseDramaScript } from "../server/dramaScript";
 
@@ -47,6 +48,17 @@ assert.equal(clampVideoSeconds("kling", 30), 30);
 assert.equal(clampVideoSeconds("kling", 45), 30);
 assert.equal(clampVideoSeconds("seedance", 2), 4);
 assert.equal(clampVideoSeconds("wan", 2), 2);
+// Muse Video 2：每秒 6 積分、只有 720p、4 到 30 秒；模型代號裡有 muse 就認得
+assert.equal(videoModelKey("meta/muse-video-2/reference-to-video"), "muse");
+assert.equal(videoModelKey("alibaba/happywan/image-to-video"), "happywan");
+assert.equal(videoCostPerSecond("muse", "720p"), 6); assert.equal(videoCostPerSecond("muse", "1080p"), 6);
+assert.equal(videoResolutionFor("muse", "1080p"), "720p"); assert.equal(videoResolutionFor("wan", "1080p"), "1080p"); assert.equal(videoResolutionFor("wan", "720p"), "720p");
+assert.equal(clampVideoSeconds("muse", 2), 4); assert.equal(clampVideoSeconds("muse", 45), 30);
+assert.equal(VIDEO_MODELS.muse.audio, true);
+// 沒寫 @Image 的提示詞補上每張參考圖是什麼；已經寫了就不動
+assert.match(museReferencePrompt("她走進竹林", 1), /@Image1/); assert.doesNotMatch(museReferencePrompt("她走進竹林", 1), /@Image2/);
+assert.match(museReferencePrompt("她走進竹林", 3), /@Image2–@Image3/);
+assert.equal(museReferencePrompt("@Image1 的女孩走進竹林", 3), "@Image1 的女孩走進竹林");
 
 // enhancer output cleanup
 assert.equal(cleanEnhanced("「這瓶精華我用了三週」"), "這瓶精華我用了三週");
