@@ -27,7 +27,7 @@ export const CHAT_PAGES = {
   photoset: { href: "/photoset?mode=scene", label: "寫真工作室", icon: "fa-camera-retro", about: "用同一個人物做一組多張的寫真套圖" },
   product: { href: "/product", label: "商品帶貨", icon: "fa-bag-shopping", about: "上傳商品照，做一組商品情境圖或電商詳情圖" },
   ugc: { href: "/ugc", label: "UGC 實拍短片", icon: "fa-mobile-screen", about: "有人物拿著商品的帶貨短片，含分鏡、配音、字幕" },
-  drama: { href: "/drama/new", label: "漫劇工作室", icon: "fa-film", about: "給一個故事，網站的編劇會寫成完整劇本和分鏡，再做成漫畫或會動的短劇；brief 照下面【劇情與劇本】的寫法" },
+  drama: { href: "/drama/new", label: "漫劇工作室", icon: "fa-film", about: "把劇本做成漫畫，或自己一格一格改分鏡的長篇短劇；一般的劇情直接在對話裡拍，見【劇情與劇本】" },
   finish: { href: "/finish", label: "成片", icon: "fa-scissors", about: "替做好的口播或數位人影片加標題、字幕、插圖" },
   library: { href: "/library", label: "素材圖庫", icon: "fa-images", about: "找現成的造型、姿勢、場景參考圖" },
   vault: { href: "/vault", label: "作品庫", icon: "fa-photo-film", about: "看自己做過的所有圖片與影片、下載" },
@@ -74,7 +74,9 @@ export function parseChatAction(raw: unknown, hasImage: boolean): ChatAction | n
     const [w, h] = typeof a.ratio === "string" ? a.ratio.split(":").map(Number) : [];
     const ratio = typeof a.ratio === "string" && ratios.includes(a.ratio) ? a.ratio : w > h ? "16:9" : "9:16";
     const asked = Math.round(Number(a.seconds)) || VIDEO_SECONDS.default;
-    const seconds = Math.max(VIDEO_SECONDS.min, Math.min(VIDEO_SECONDS.max, asked));
+    // 劇本（Muse）一次拍完一整集，可以到模型的上限；其他影片維持短片長度。
+    const longest = model === "muse" ? VIDEO_MODELS.muse.maxSeconds : VIDEO_SECONDS.max;
+    const seconds = Math.max(VIDEO_SECONDS.min, Math.min(longest, asked));
     return { type: "video", prompt, ratio, seconds, model, resolution: a.resolution === "1080p" ? "1080p" : "720p", useImage };
   }
   if (a.type === "avatar") {
@@ -86,11 +88,17 @@ export function parseChatAction(raw: unknown, hasImage: boolean): ChatAction | n
   return null;
 }
 
+/** 這張卡片是不是「一整集劇本」：用 Muse、比一般短片長。卡片會把劇本完整列出來。 */
+export function isChatScript(a: ChatAction): boolean {
+  return a.type === "video" && a.model === "muse" && a.seconds > VIDEO_SECONDS.max;
+}
+
 export type ChatModelOption = { key: string; label: string; note: string; action: ChatAction; cost: number };
 
 /** 卡片上可以換的模型與各自的積分；只有一種能用時（改圖、數位人）回空陣列。 */
 export function chatModelOptions(a: ChatAction): ChatModelOption[] {
   if (a.type !== "video" && (a.type !== "image" || a.useImage)) return [];
+  if (isChatScript(a)) return []; // 整集劇本只有 Muse 拍得完
   const models: [string, string, string][] = a.type === "image"
     ? Object.entries(IMAGE_MODELS).map(([k, m]) => [k, m.label, IMAGE_MODEL_NOTES[k as ImageModelKey]])
     : Object.entries(VIDEO_MODELS).map(([k, m]) => [k, m.label, m.desc]);

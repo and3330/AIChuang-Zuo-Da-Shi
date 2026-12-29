@@ -4,7 +4,7 @@ import express from "express";
 import type { AddressInfo } from "node:net";
 import assert from "node:assert/strict";
 import { chatSystemPrompt, createChatLimiter, parseChatAnswer, parseChatInput, registerAiChatRoutes, wantsStory } from "../server/aiChat";
-import { CHAT_MAX_CHARS, CHAT_MAX_TURNS, chatActionCost, chatActionRequest, chatModelOptions, parseChatAction } from "../shared/aiChat";
+import { CHAT_MAX_CHARS, CHAT_MAX_TURNS, chatActionCost, chatActionRequest, chatModelOptions, isChatScript, parseChatAction } from "../shared/aiChat";
 import { AVATAR_MAX_CHARS, avatarHoldCost } from "../shared/avatarVideo";
 import { IMAGE_COST, TEXT_IMAGE_COST, VIDEO_MODELS } from "../shared/pricing";
 import { insertImageToImageSchema, insertImageToVideoSchema, insertTextToImageSchema, insertTextToVideoSchema } from "../shared/schema";
@@ -125,10 +125,15 @@ async function main() {
     // 要劇情卻回數位人：提醒後再問一次，第二次給漫劇就用漫劇。
     const tale = { messages: [{ role: "user", text: "我想要變成一個修仙的劇情" }], hasImage: true };
     calls = 0;
-    replies = ['{"reply":"說話","action":{"type":"avatar","text":"我叫安安"}}', '{"reply":"修仙短劇","action":{"type":"open","page":"drama","brief":"片名：竹林古籍\\n0–5 秒：安安撿到發光的書"}}'];
+    replies = ['{"reply":"說話","action":{"type":"avatar","text":"我叫安安"}}', '{"reply":"修仙短劇","action":{"type":"video","model":"muse","seconds":28,"ratio":"9:16","prompt":"片名：《竹林古籍》\\n1. 撿書（4s）安安撿到發光的書。安安：「這是什麼？」"}}'];
     const drama = await post(tale);
     assert.equal(calls, 2); assert.match(lastSystem, /【提醒】使用者這次要的是劇情/);
-    assert.equal(drama.body.action.page, "drama"); assert.match(drama.body.action.brief, /0–5 秒/);
+    assert.equal(drama.body.action.model, "muse"); assert.equal(drama.body.action.seconds, 28); assert.match(drama.body.action.prompt, /1\. 撿書（4s）/);
+    // 一次就給 Muse 劇本的不重問；給別的模型短片的要重問
+    calls = 0; replies = ['{"reply":"修仙短劇","action":{"type":"video","model":"muse","seconds":20,"prompt":"1. 開場（4s）竹林"}}'];
+    assert.equal((await post(tale)).body.action.model, "muse"); assert.equal(calls, 1);
+    calls = 0; replies = ['{"reply":"動起來","action":{"type":"video","model":"wan","seconds":5,"prompt":"竹林"}}', '{"reply":"修仙短劇","action":{"type":"video","model":"muse","seconds":20,"prompt":"1. 開場（4s）竹林"}}'];
+    assert.equal((await post(tale)).body.action.model, "muse"); assert.equal(calls, 2);
     // 第二次還是數位人就照給，不卡住；沒提到劇情的不重問。
     replies = ['{"reply":"說話","action":{"type":"avatar","text":"我叫安安"}}', '{"reply":"說話","action":{"type":"avatar","text":"我叫安安"}}'];
     assert.equal((await post(tale)).body.action.type, "avatar");
@@ -137,7 +142,14 @@ async function main() {
     assert.equal(calls, 1);
     assert.ok(wantsStory([{ role: "user", content: "做一部短劇" }]) && !wantsStory([{ role: "user", content: "畫貓" }]));
     assert.ok(!wantsStory([{ role: "user", content: "漫劇" }, { role: "assistant", content: "x" }, { role: "user", content: "改成藍色" }]));
-    assert.match(chatSystemPrompt(true), /【劇情與劇本】/); assert.match(chatSystemPrompt(true), /1\. 幕名（4s）/);
+    assert.match(chatSystemPrompt(true), /【劇情與劇本】/); assert.match(chatSystemPrompt(true), /1\. 幕名（4s）/); assert.match(chatSystemPrompt(true), /"model":"muse"/);
+    // 劇本卡片：Muse 可以到 30 秒、不能換模型；其他模型仍是短片長度
+    const script = parseChatAction({ type: "video", model: "muse", seconds: 99, prompt: "1. 開場（4s）" }, false)!;
+    assert.equal((script as any).seconds, 30); assert.ok(isChatScript(script)); assert.deepEqual(chatModelOptions(script), []);
+    assert.equal(chatActionCost(script), 180);
+    assert.equal((parseChatAction({ type: "video", model: "wan", seconds: 99, prompt: "x" }, false) as any).seconds, 12);
+    assert.ok(!isChatScript(parseChatAction({ type: "video", model: "muse", seconds: 8, prompt: "x" }, false)!));
+    assert.equal(chatActionRequest(script as any, null).body.duration, 30);
     assert.ok(wantsStory([{ role: "user", content: "我要做劇本" }]));
     // 角色庫：AI 知道有哪些角色，說「我的角色」就直接用，不用再上傳
     assert.match(lastSystem, /【使用者的角色】沒有/);

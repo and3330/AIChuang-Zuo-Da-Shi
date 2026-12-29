@@ -10,7 +10,7 @@ import { trackGenerationSubmission } from "@/lib/metaPixel";
 import { uploadToObjectStorage } from "@/lib/uploadImage";
 import { leaveBrief, onOpenAiChat, openAiChat } from "@/lib/aiChat";
 import { readStored, writeStored } from "@/lib/stored";
-import { CHAT_MAX_CHARS, CHAT_MAX_TURNS, CHAT_PAGES, chatActionCost, chatActionRequest, chatModelOptions, parseChatAction, type ChatAction } from "@shared/aiChat";
+import { CHAT_MAX_CHARS, CHAT_MAX_TURNS, CHAT_PAGES, chatActionCost, chatActionRequest, chatModelOptions, isChatScript, parseChatAction, type ChatAction } from "@shared/aiChat";
 import { IMAGE_MODELS, VIDEO_MODELS } from "@shared/pricing";
 
 // AI+ 對話框：喜歡用講的人，在這裡一句話就能做圖、做影片、做數位人，或被帶到對的頁面。
@@ -433,8 +433,9 @@ function ActionCard({ msg, action, image, attached, credits, embed, starting, lo
             })}
           </div>
         )}
-        <p className={`mt-2 text-[0.9375rem] leading-relaxed text-slate-700 break-words ${full || action.type === "avatar" ? "" : "line-clamp-3"}`}>{text}</p>
-        {action.type !== "avatar" && text.length > 70 && (
+        {/* 劇本整份列出來（一幕一行），拍之前看得到每一幕要做什麼 */}
+        <p className={`mt-2 text-[0.9375rem] leading-relaxed text-slate-700 break-words ${isChatScript(action) ? "whitespace-pre-line" : full || action.type === "avatar" ? "" : "line-clamp-3"}`} data-testid={isChatScript(action) ? "ai-chat-script" : undefined}>{text}</p>
+        {action.type !== "avatar" && !isChatScript(action) && text.length > 70 && (
           <button type="button" onClick={() => setFull(v => !v)} className="mt-1 h-8 text-sm font-semibold text-indigo-700">{full ? tr("收起") : tr("看全部")}</button>
         )}
 

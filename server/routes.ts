@@ -1872,7 +1872,7 @@ Sitemap: ${CANONICAL_URL}/sitemap.xml`;
       }
       // Text-to-video keeps the video page's 4–12 s; image-to-video may use the model's full range
       // (the UGC page makes a whole 30-second film in one generation).
-      const duration = i2v ? clampVideoSeconds(engine, req.body.duration) : Math.max(4, Math.min(12, Number(req.body.duration) || 5));
+      const duration = i2v || engine === "muse" ? clampVideoSeconds(engine, req.body.duration) : Math.max(4, Math.min(12, Number(req.body.duration) || 5));
       if (i2v && (req.body.additionalImageUrls?.length ?? 0) > 0) {
         // Kling：中間的關鍵幀。Seedance：人物參考表這類參考圖（最多 3 張，提示詞裡用 @Image2 起指稱）。
         if (engine === "wan" || engine === "happywan") return res.status(400).json({ error: `${VIDEO_MODELS[engine].label} 只收一張首幀，不能帶其他圖片。` });
