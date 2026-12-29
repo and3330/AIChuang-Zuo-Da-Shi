@@ -25,7 +25,7 @@ import { ObjectStorageService } from "./objectStorage";
 import { BunnyStorageService, addWatermark } from "./bunnyStorage";
 import { enhanceImagePrompt, enhanceVideoPrompt, plainImagePrompt } from "./promptEnhancer";
 import { GOLD_MEMBERSHIP, IMAGE_COST, MEMBERSHIP, MIN_TOPUP, TRIAL, topupCredits, SIGNUP_CREDITS, VIDEO_COST_PER_SECOND, VIDEO_MODELS, clampVideoSeconds, imageCost, textToImageCost, videoCostPerSecond, videoModelKey, UGC_FINISH_COST, soundFxCost } from "@shared/pricing";
-import { PROMPT_CATEGORIES, canUsePromptLibrary } from "@shared/promptLibrary";
+import { PROMPT_CATEGORIES, canUsePromptLibrary, promptCatalog } from "@shared/promptLibrary";
 import { PROMPT_FLOWS, PROMPT_SNIPPETS } from "./promptSnippets";
 import { PROMPT_DOCS as THIRD_PARTY_DOCS } from "./promptDocs";
 import { SITE_TEMPLATES } from "./promptTemplates";
@@ -715,6 +715,19 @@ Sitemap: ${CANONICAL_URL}/sitemap.xml`;
     res.set("Cache-Control", "private, no-store");
     const docs = PROMPT_DOCS.map(({ text, ...info }) => ({ ...info, chars: text.length }));
     res.json({ categories: PROMPT_CATEGORIES, snippets: PROMPT_SNIPPETS, flows: PROMPT_FLOWS, docs });
+  });
+
+  // 模板庫頁面的目錄：所有會員都看得到有哪些分類、哪些詞句（名稱與開頭幾個字）和流程名稱；
+  // 全文、流程步驟、範本只走上面那支，要開通。
+  app.get("/api/prompt-library/catalog", requireAuth, async (req, res) => {
+    const user = await storage.getUser(req.session.userId!);
+    res.set("Cache-Control", "private, no-store");
+    res.json({
+      enabled: canUsePromptLibrary(user),
+      categories: PROMPT_CATEGORIES,
+      items: promptCatalog(PROMPT_SNIPPETS),
+      flows: PROMPT_FLOWS.map(f => ({ id: f.id, label: f.label, hint: f.hint, uses: f.uses, steps: f.steps.length })),
+    });
   });
 
   // 照使用者的主題，用模組庫當教材請 AI 寫三條提示詞。只給開通的帳號，免費，每人每分鐘 10 次。

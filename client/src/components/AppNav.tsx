@@ -86,6 +86,7 @@ const SUBPAGES: Destination[] = [
   { href: "/ugc", label: tr("UGC 實拍短片"), icon: "fa-mobile-screen", group: "main" },
   { href: "/create/image", label: tr("圖片生成"), icon: "fa-image", group: "main" },
   { href: "/create/video", label: tr("影片生成"), icon: "fa-clapperboard", group: "main" },
+  { href: "/prompts", label: tr("提示詞模板庫"), icon: "fa-book-open", group: "main" },
   ...GOLD_PAGES.map(g => ({ href: g.href, label: tr("黃金・{name}", { name: g.label }), icon: g.icon, group: "admin" as Group })),
 ];
 
@@ -93,6 +94,7 @@ const SUBPAGES: Destination[] = [
 const SHEET_EXTRA: Destination[] = [
   { href: "/ugc", label: tr("UGC 實拍短片"), icon: "fa-mobile-screen", group: "main" },
   { href: "/finish", label: tr("成片"), icon: "fa-clapperboard", group: "main" },
+  { href: "/prompts", label: tr("提示詞模板庫"), icon: "fa-book-open", group: "main" },
 ];
 const SHEET_ACCOUNT = ["/store", "/account", "/transactions"];
 

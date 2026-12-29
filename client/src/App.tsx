@@ -41,6 +41,7 @@ const CreatorPage = lazy(() => import("@/pages/creator"));
 const PhotosetPage = lazy(() => import("@/pages/photoset"));
 const ProductPage = lazy(() => import("@/pages/product"));
 const UgcPage = lazy(() => import("@/pages/ugc"));
+const PromptLibraryPage = lazy(() => import("@/pages/prompt-library"));
 const LibraryPage = lazy(() => import("@/pages/library"));
 const VaultPage = lazy(() => import("@/pages/vault"));
 const EditPage = lazy(() => import("@/pages/edit"));
@@ -475,6 +476,7 @@ function Router() {
       <Route path="/photoset">{() => <PhotosetPage />}</Route>
       <Route path="/product" component={ProductPage} />
       <Route path="/ugc" component={UgcPage} />
+      <Route path="/prompts" component={PromptLibraryPage} />
       <Route path="/avatar" component={AvatarPage} />
       <Route path="/finish" component={FinishPage} />
       <Route path="/library" component={LibraryPage} />
