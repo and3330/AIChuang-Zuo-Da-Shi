@@ -412,6 +412,15 @@ function museDuration(d: number | null | undefined): number {
   return Math.max(4, Math.min(30, Math.round(d || 5)));
 }
 
+/**
+ * 老闆 2026-12-29：劇情片的字幕讓 Muse 直接畫。提示詞裡放在「」的台詞，照原字配音並畫成字幕；沒有台詞就不加。
+ */
+export function museSubtitlePrompt(prompt: string): string {
+  const lines = (prompt.match(/「[^「」]{1,60}」/g) ?? []).map(l => l.slice(1, -1).trim()).filter(Boolean);
+  if (!lines.length) return prompt;
+  return `${prompt}\n\n拍攝要求：照編號依序拍完每一幕，幕與幕之間直接切換，秒數照括號裡寫的；每個角色的臉、髮型、服裝從頭到尾一致。「」裡的台詞由該角色開口說，用台灣口音的中文，一字不改。\n字幕：每句台詞說出口的同時，在畫面下方中央顯示同一句的繁體中文字幕，白字黑邊、字體清楚、一次一行，說完就消失。字幕只能是下面這些字，不可以多字、少字或改字，其他地方不要出現任何文字：\n${lines.map((l, i) => `${i + 1}. ${l}`).join("\n")}`;
+}
+
 /** Muse has no first frame: say what each reference is, unless the prompt already names them. */
 export function museReferencePrompt(prompt: string, count: number): string {
   if (/@Image\d/i.test(prompt)) return prompt;
@@ -485,7 +494,7 @@ export async function atlasGenerateTextVideo(args: {
   if (args.engine === "muse") {
     return runWanVideo({
       model: ATLAS_MUSE_T2V_MODEL,
-      prompt: args.prompt,
+      prompt: museSubtitlePrompt(args.prompt),
       duration: museDuration(args.duration),
       aspect_ratio: MUSE_RATIOS.includes(args.aspectRatio || "") ? args.aspectRatio : "16:9",
     });
@@ -576,7 +585,7 @@ export async function atlasGenerateVideo(args: {
     const images = [args.image, ...(args.referenceImages ?? []).filter(Boolean).slice(0, MUSE_MAX_REFERENCES)];
     return runWanVideo({
       model: ATLAS_MUSE_R2V_MODEL,
-      prompt: museReferencePrompt(args.prompt, images.length),
+      prompt: museReferencePrompt(museSubtitlePrompt(args.prompt), images.length),
       reference_images: images,
       duration: museDuration(args.duration),
       aspect_ratio: MUSE_RATIOS.includes(args.aspectRatio || "") ? args.aspectRatio : "9:16",

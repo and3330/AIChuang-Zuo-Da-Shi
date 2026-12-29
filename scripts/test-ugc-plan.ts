@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { finishUgcPlan, parsePlan, PhotosetPlanError } from "../server/photoset";
 import { cleanEnhanced } from "../server/enhancePrompt";
 import { VIDEO_MODELS, clampVideoSeconds, videoCostPerSecond, videoModelKey, videoResolutionFor } from "../shared/pricing";
-import { museReferencePrompt } from "../server/atlasProvider";
+import { museReferencePrompt, museSubtitlePrompt } from "../server/atlasProvider";
 import { dramaSceneSeconds, dramaResolution, dramaVideoCost, sceneShotNote, dialogueChars, dialogueSeconds } from "../shared/dramaMotion";
 import { parseDramaScript } from "../server/dramaScript";
 
@@ -59,6 +59,10 @@ assert.equal(VIDEO_MODELS.muse.audio, true);
 assert.match(museReferencePrompt("她走進竹林", 1), /@Image1/); assert.doesNotMatch(museReferencePrompt("她走進竹林", 1), /@Image2/);
 assert.match(museReferencePrompt("她走進竹林", 3), /@Image2–@Image3/);
 assert.equal(museReferencePrompt("@Image1 的女孩走進竹林", 3), "@Image1 的女孩走進竹林");
+// 字幕讓 Muse 直接畫：「」裡的台詞逐句列出；沒有台詞就不加
+assert.equal(museSubtitlePrompt("她走進竹林"), "她走進竹林");
+const subbed = museSubtitlePrompt("1. 開場（4s）安安：「這是哪裡？」\n2. 凌風（5s）凌風：「來者何人？」");
+assert.match(subbed, /繁體中文字幕/); assert.match(subbed, /1\. 這是哪裡？\n2\. 來者何人？/); assert.match(subbed, /其他地方不要出現任何文字/);
 
 // enhancer output cleanup
 assert.equal(cleanEnhanced("「這瓶精華我用了三週」"), "這瓶精華我用了三週");

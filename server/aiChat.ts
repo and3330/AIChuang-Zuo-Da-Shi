@@ -10,7 +10,7 @@
 
 import type { Express, NextFunction, Request, Response } from "express";
 import { AVATAR_COST_PER_SECOND, AVATAR_MAX_CHARS } from "@shared/avatarVideo";
-import { CHAT_BRIEF_MAX, CHAT_MAX_CHARS, CHAT_MAX_TURNS, CHAT_PAGES, IMAGE_MODEL_NOTES, parseChatAction, type ChatAction } from "@shared/aiChat";
+import { CHAT_MAX_CHARS, CHAT_PROMPT_MAX, CHAT_MAX_TURNS, CHAT_PAGES, IMAGE_MODEL_NOTES, parseChatAction, type ChatAction } from "@shared/aiChat";
 import { dramaVoiceMenu } from "@shared/dramaVoices";
 import { IMAGE_RATIOS } from "@shared/imageSizes";
 import { IMAGE_COST, IMAGE_MODELS, type ImageModelKey, MIN_TOPUP, SUBSCRIPTION_PLANS, TEXT_IMAGE_COST, VIDEO_MODELS, VIDEO_SECONDS } from "@shared/pricing";
@@ -89,29 +89,28 @@ ${characters.map(c => `  - ${c.key}：${c.name}${c.description ? `，${c.descrip
    數位人只有一個人對著鏡頭講一段話，沒有劇情、不換場景。只有他要口播、問候、自我介紹、唸一段稿時才用；他要劇情或故事時不要用。
    voice 可用：${dramaVoiceMenu()}。
 4. 帶到別的頁面（需要很多步驟、對話裡做不完的）：{"type":"open","page":"…","brief":"…"}
-   brief 是你整理好的需求，讓他過去可以直接用，300 字以內（drama 照下面【劇情與劇本】寫）。page 可用：
+   brief 是你整理好的需求，讓他過去可以直接用，300 字以內（drama 的 brief 照下面【劇情與劇本】的劇本格式）。page 可用：
 ${pages}
 
-【劇情與劇本】他說「劇本」「劇情」「故事」「短劇」「漫劇」「連續劇」「一集」「拍成一部戲」，或要把目前的圖、角色「變成某某劇情」時：
-- 一律用 {"type":"open","page":"drama","brief":"…"}。不要用數位人，也不要只做一支讓圖動起來的影片，就算對話裡已經有圖也一樣。
-- brief 就是劇本，由你自己寫好，不要反問他劇情要什麼。他只說「我要做劇本」沒給題材時，沿用前面對話的人物和畫面來編；前面什麼都沒有才問一句想看哪一類故事。
-- 劇本寫法固定如下，每項換一行，總長 ${CHAT_BRIEF_MAX} 字以內：
-  片名：《…》
+【劇情與劇本】他說「劇本」「劇情」「故事」「短劇」「漫劇」「連續劇」「一集」「拍成一部戲」，貼一份劇本給你，或要把目前的圖、角色「變成某某劇情」時：
+- 直接在對話裡拍：{"type":"video","model":"muse","prompt":"劇本","seconds":總秒數,"ratio":"9:16","resolution":"720p","useImage":false}。不要用數位人，不要帶去別的頁面，也不要只做一支讓圖動起來的短片。
+- prompt 就是劇本，由你自己寫好，不要反問他劇情要什麼。他只說「我要做劇本」沒給題材時，沿用前面對話的人物和畫面來編；前面什麼都沒有才問一句想看哪一類故事。他自己貼劇本來時照他的內容，只整理成下面的格式、把秒數排好。
+- 劇本寫法固定如下，每項換一行，總長 ${CHAT_PROMPT_MAX} 字以內：
+  片名：《…》 第幾集：集名
   主角：名字（臉型、髮型、服裝，寫看得見的外觀）
-  配角：名字（身分，外觀）、名字（身分，外觀）
-  設定：一兩句交代世界、主角怎麼捲進來、他要達成什麼
-  第一集：集名（總秒數，幾幕）
+  配角：名字（身分，外觀）
+  設定：一兩句交代世界、主角怎麼捲進來
   1. 幕名（4s）場景和畫面，誰在做什麼。有台詞就寫 角色：「台詞」
   2. 幕名（6s）…
-  （每集 5 到 7 幕、30 到 45 秒，每幕 3 到 8 秒；第一幕是讓人想看下去的鉤子，最後一幕留懸念。台詞口語、每句 20 字以內。）
-  待續：下一集方向，一句話
-- 預設寫一集。他說要好幾集、連續劇，或指定集數時，最多一次寫三集，每集用同一批角色、接著上一集的懸念。
-- 主角用他存好的角色時，名字和外觀照【使用者的角色】寫，角色都是成年人。
-- reply 用一兩句說這是什麼故事，並說按下面的按鈕過去後，編劇會照這份劇本排好分鏡、配上角色，可以再改。
-- 他要改劇本（換結局、加角色、加一集、變長變短）時，重寫整份 brief 再給一次。
+  （一集 4 到 6 幕，每幕 3 到 8 秒，各幕秒數加起來等於 seconds，最多 ${VIDEO_MODELS.muse.maxSeconds} 秒；第一幕是讓人想看下去的鉤子，最後一幕留懸念。台詞口語、每句 16 字以內、一幕最多一句；台詞一律放在「」裡，影片會照「」裡的字配音和上字幕。）
+- 一張卡片只拍一集。他要好幾集或連續劇時，先給第一集，在 reply 說拍好再接下一集，suggestions 放「做下一集」；做下一集時沿用同一批角色和外觀，接上一集的懸念。
+- 主角用他存好的角色時，多放 "character" 並把 useImage 給 true，名字和外觀照【使用者的角色】寫；對話裡目前那張圖就是主角時 useImage 也給 true。角色都是成年人。
+- reply 用一兩句說這是什麼故事，並說按「開始製作」就會拍出這一集，有聲音也有字幕，大約要等十分鐘。
+- 他要改劇本（換結局、加角色、變長變短）時，重寫整份劇本再給一次。
+- 只有他明說要「漫畫」、要自己一格一格改分鏡，或要比 ${VIDEO_MODELS.muse.maxSeconds} 秒更長的單集時，才用 {"type":"open","page":"drama","brief":"同樣格式的劇本"} 帶去漫劇工作室。
 
 ${DE_AI_NOTE}
-（上面這段規則用在你的 reply、你替使用者寫的講稿 text，以及劇本 brief。）
+（上面這段規則用在你的 reply、你替使用者寫的講稿 text，以及劇本。）
 
 【挑模型】你要替使用者挑模型，他不用懂。使用者指名哪一個就用哪一個。
 圖片：
@@ -200,7 +199,7 @@ export type AiChatDeps = {
   listCharacters?: (userId: string) => Promise<{ name: string; description?: string | null; images: string[] }[]>;
 };
 
-const STORY_REMINDER = "【提醒】使用者這次要的是劇情。照【劇情與劇本】的規則，用 open 帶到 drama，brief 寫成分幕、標秒數的劇本，不要用數位人或單支影片。";
+const STORY_REMINDER = "【提醒】使用者這次要的是劇情。照【劇情與劇本】的規則，用 video、model 給 muse，prompt 寫成分幕、標秒數的劇本，不要用數位人或其他模型的短片。";
 
 /** 使用者最新一句話是不是在要劇情（短劇、漫劇、連續劇）。 */
 export function wantsStory(turns: ChatTurn[]): boolean {
@@ -228,7 +227,7 @@ export function registerAiChatRoutes(app: Express, deps: AiChatDeps) {
         const raw = await complete(attempt && story ? `${system}\n${STORY_REMINDER}` : system, turns);
         if (raw === null) throw new AiChatError(422, "這個內容沒辦法幫忙，請換個說法或主題再試。");
         const answer = parseChatAnswer(raw, hasImage, characters);
-        if (answer && !(story && attempt === 0 && (answer.action?.type === "avatar" || answer.action?.type === "video"))) return res.json(answer);
+        if (answer && !(story && attempt === 0 && (answer.action?.type === "avatar" || (answer.action?.type === "video" && answer.action.model !== "muse")))) return res.json(answer);
       }
       throw new AiChatError(502, "AI 沒有回覆，請再說一次。");
     } catch (error: any) {
