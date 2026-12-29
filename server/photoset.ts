@@ -506,7 +506,8 @@ ${goal === "lead_gen" ? `1. 鉤子（前 3 秒內）：點名目標受眾的一�
 - 鏡頭時長參考：簡單動作 2–3 秒、展示或使用 3–5 秒、反應或表情 1.5–2.5 秒、細節特寫 1.5–2 秒、收尾定格 2–3 秒。每個鏡頭至少 ${UGC_MIN_SHOT_SECONDS} 秒，以 0.5 秒為單位，全部鏡頭加起來剛好 ${total} 秒。
 ${speak ? `- 人物對著鏡頭開口說話，影片模型會把聲音和嘴型一起生成：每個鏡頭的 narration 就是人物在這個鏡頭說的那一句台詞。人物說話的鏡頭用近景或中景，臉和嘴要清楚看得到；商品或手部特寫的鏡頭，人物邊做邊繼續說。
 - 人物說台詞的時候嘴不能被擋住：不喝、不吃、不把商品或手舉到嘴前。要喝一口或吃一口，只能放在這個鏡頭台詞說完之後的最後不到 1 秒，不然改成聞一下、看一眼、舉起來給鏡頭看。最後一個鏡頭（行動呼籲）人物拿著商品看向鏡頭把話說完，不喝不吃。
-- 整支片像同一個人一口氣拍完：同一個地點、同一套服裝、同一個光線，鏡頭之間優先用運鏡銜接（推近商品、拉回人物、跟著手移動），少用硬切。
+- 整支片像同一個人一口氣拍完：同一個地點、同一套服裝、同一個光線，整支是一鏡到底，鏡頭之間只用運鏡銜接（推近商品、拉回人物、跟著手移動），不可以硬切。
+- 景別的遠近變化靠鏡頭移動做出來：中段至少一個鏡頭把鏡頭推近到商品（商品佔畫面一半以上），人物的聲音繼續說，下一個鏡頭再拉回人物。
 - ` : voice ? "- 人物不開口說話（不對嘴）；說明用 narration（畫外旁白）帶，後製配音疊上去。" : "- 不要自編台詞或旁白；人物不開口說話。"}${speak ? "除了台詞，" : ""}聲音只用非語言的現場音（例如 soft room tone, cap click, fabric rustle, pouring sound）${spec.audio ? "" : `；${spec.label} 不輸出聲音，sound 欄仍寫建議的後製音效`}。
 - 畫面裡不出現文字；字幕另外由 subtitle 欄位提供，後製再疊上去。
 
@@ -530,6 +531,7 @@ ${SHOT_RULES}
 - 風格是手機實拍：手持或自拍視角、現場自然光、構圖隨性、背景是真實的居家或日常環境。
 - 每個鏡頭都要用同一句話重複寫出：人物的服裝、商品的外觀（品類、形狀、顏色、材質）、拍攝地點，讓每個鏡頭看起來是同一次拍攝。
 - 商品必須清楚可辨識，不要變形，不要出現第二種商品。
+- 畫面最下方四分之一是後製字幕的位置：商品和手放在畫面中段，不要放在最下面。
 
 【subtitle（字幕）的規則】
 - 繁體中文，每句 8–18 字，第一人稱口語。${speak ? "這是後製疊在畫面上的字幕，內容是人物那句台詞的精簡版。" : "這是後製疊在畫面上的字幕，不是人物說的話。"}
@@ -543,7 +545,7 @@ ${SHOT_RULES}
 【clips：影片提示詞】共 ${clipCount} 個 Clip。每個 Clip 給 shots（屬於這個 Clip 的鏡頭編號，從 1 開始、依序、連續，所有 Clip 合起來剛好涵蓋全部鏡頭${clipCount === 1 ? "，所以就是全部鏡頭" : `，每個 Clip 的秒數加總不超過 ${spec.maxSeconds} 秒`}）與 motion。motion 的寫法：
 - 英文、電報式（省略冠詞與繫動詞），一整段，${Math.min(2500, 400 + req.count * 260)} 個字元以內。
 - 開頭先寫兩行鎖定，之後每個鏡頭都沿用、不改字：Style lock: vertical 9:16 handheld smartphone UGC footage, natural light, realistic skin and fabric, no filters. Subject lock: （人物的髮型、服裝、體型，一句英文）; （商品的品類、形狀、顏色、材質、包裝，一句英文）.
-- 接著依序寫每個鏡頭：Shot N (起–迄秒，以 Clip 起點從 0 計算, framing, camera)${perShotFrames ? ", opens on @image_N" : ""}: 主體動作 + 鏡頭運動 + 光線或氛圍的細微變化。${speak ? "第二個鏡頭起，優先用連續運鏡銜接（camera pushes in to、pulls back to、pans to、follows the hand to），真的要換景別才寫 cut to。" : "第二個鏡頭起，開頭寫 hard cut to 或 match cut to。"}每個鏡頭的動作開頭先用半句話回引人物或商品（例如 same woman, same bottle）。Shot 的起迄秒要和 shots 裡每個鏡頭的 seconds 依序累加完全一致，最後一個鏡頭結束在這個 Clip 的總秒數。
+- 接著依序寫每個鏡頭：Shot N (起–迄秒，以 Clip 起點從 0 計算, framing, camera)${perShotFrames ? ", opens on @image_N" : ""}: 主體動作 + 鏡頭運動 + 光線或氛圍的細微變化。${speak ? "第二個鏡頭起，一律用連續運鏡銜接（camera pushes in to、pulls back to、pans to、follows the hand to），不要寫 cut to：整支是同一鏡，景別只靠鏡頭移動改變。" : "第二個鏡頭起，開頭寫 hard cut to 或 match cut to。"}每個鏡頭的動作開頭先用半句話回引人物或商品（例如 same woman, same bottle）。Shot 的起迄秒要和 shots 裡每個鏡頭的 seconds 依序累加完全一致，最後一個鏡頭結束在這個 Clip 的總秒數。
 - 只寫非語言聲音（Sound: …）${spec.audio ? "" : "，可以省略"}；${speak ? "台詞的字不要寫進 motion（系統會把每個鏡頭的 narration 自動接在後面），但人物說話的鏡頭要寫出她正在對鏡頭說話（talks to camera, lips moving naturally, small hand gestures）；不寫旁白、配樂。" : "不寫台詞、旁白、配樂。"}
 - 結尾固定加上：The product keeps its exact shape, color and label in every shot. No text overlay, no subtitles${speak ? "" : ", no speech"}.${userExtras(req)}
 
