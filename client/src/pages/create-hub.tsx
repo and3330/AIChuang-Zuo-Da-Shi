@@ -45,6 +45,7 @@ const TILES: Tile[] = [
   { href: "/avatar", label: tr("數位人區"), icon: "fa-user-tie", short: tr("讓你的分身開口說話"), meta: tr("{n} 積分／秒", { n: AVATAR_COST_PER_SECOND }), tile: "from-amber-400 to-orange-500" },
   { href: "/finish", label: tr("成片"), icon: "fa-film", short: tr("加標題、字幕和穿插畫面"), meta: tr("{n} 積分起", { n: FINISH_BASE_COST }), tile: "from-rose-500 to-fuchsia-600" },
   { href: "/vault", label: tr("作品庫"), icon: "fa-photo-film", short: tr("看我做過的圖片和影片"), meta: tr("圖片與影片"), tile: "from-sky-500 to-teal-500" },
+  { href: "/prompts", label: tr("提示詞模板庫"), icon: "fa-book-open", short: tr("不會寫提示詞？填空就好"), meta: tr("AI 幫你寫"), tile: "from-emerald-500 to-teal-600" },
 ];
 
 const LIBRARY_TABS = [

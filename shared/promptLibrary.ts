@@ -82,6 +82,27 @@ export function canUsePromptLibrary(u: { isAdmin?: boolean | null; promptLibrary
   return !!u && (u.isAdmin === true || u.promptLibrary === true || u.isAiUniversity === true);
 }
 
+/** 模板庫頁面給「還沒開通」的人看的目錄：只有名稱和開頭幾個字，全文要開通才拿得到。 */
+export type PromptCatalogItem = { id: string; cat: string; label: string; preview: string };
+export const PROMPT_PREVIEW_CHARS = 24;
+
+export function promptCatalog(list: PromptSnippet[]): PromptCatalogItem[] {
+  return list.map(p => ({
+    id: p.id, cat: p.cat, label: p.label,
+    preview: p.text.length > PROMPT_PREVIEW_CHARS ? `${p.text.slice(0, PROMPT_PREVIEW_CHARS)}…` : p.text,
+  }));
+}
+
+/** 「提示詞撰寫機」：把幾個填空欄位組成一句給 AI 的主題。空的欄位不寫。 */
+export type PromptBrief = { subject?: string; place?: string; action?: string; feel?: string; extra?: string };
+
+export function briefTopic(use: PromptUse, b: PromptBrief): string {
+  const part = (label: string, v: string | undefined) => (v?.trim() ? `${label}：${v.trim()}` : "");
+  const kind = use === "image" ? "一張圖片" : use === "video" ? "一支短影片" : "一段漫劇鏡頭";
+  const lines = [part("主角或商品", b.subject), part("地點", b.place), part("在做什麼", b.action), part("想要的感覺", b.feel), part("其他要求", b.extra)].filter(Boolean);
+  return lines.length ? `我要做${kind}。${lines.join("；")}` : "";
+}
+
 /** 把一條詞句接到現有的提示詞後面（中間補一個逗號；超過上限就不加）。 */
 export function appendSnippet(current: string, text: string, max = Infinity): string {
   const base = current.trim().replace(/[，,、。.\s]+$/, "");

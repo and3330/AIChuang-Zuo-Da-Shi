@@ -1,7 +1,7 @@
 // npx tsx --tsconfig tsconfig.json scripts/test-prompt-library.ts
 // 提示詞模組庫與「用文字生成角色」的純函式。No database, no provider, no money.
 import assert from "node:assert/strict";
-import { PROMPT_CATEGORIES, appendSnippet, canUsePromptLibrary, filterPromptSnippets, promptCategory, CHARACTER_KINDS, characterDesignPrompt, characterKind, CHARACTER_DESIGN_MAX_CHARS } from "../shared/promptLibrary";
+import { PROMPT_CATEGORIES, appendSnippet, canUsePromptLibrary, filterPromptSnippets, promptCategory, CHARACTER_KINDS, characterDesignPrompt, characterKind, CHARACTER_DESIGN_MAX_CHARS, promptCatalog, briefTopic, PROMPT_PREVIEW_CHARS } from "../shared/promptLibrary";
 import { PROMPT_FLOWS, PROMPT_SNIPPETS, searchPromptFlows, searchPromptLibrary } from "../server/promptSnippets";
 import { readFileSync } from "node:fs";
 import { PROMPT_DOCS } from "../server/promptDocs";
@@ -140,5 +140,20 @@ assert.match(d, /動物角色/);
 assert.match(d, /只有這一個角色/);
 assert.ok(characterDesignPrompt("anime", "字".repeat(900)).length < CHARACTER_DESIGN_MAX_CHARS + 300);
 for (const k of CHARACTER_KINDS) assert.ok(["auto", "anime", "realistic", "3d", "manga"].includes(k.styleHint), k.id);
+
+// 模板庫頁面的目錄：大家都看得到，但只有名稱和開頭幾個字，沒有全文
+const cat0 = promptCatalog([
+  { id: "a", cat: "camera", label: "推近", text: "鏡頭緩慢推近主角的臉，背景逐漸虛化，最後停在眼神的特寫，光線由冷轉暖" },
+  { id: "b", cat: "shot", label: "短句", text: "近景" },
+]);
+assert.equal(cat0[0].preview.length, PROMPT_PREVIEW_CHARS + 1);
+assert.ok(cat0[0].preview.endsWith("…") && !cat0[0].preview.includes("光線由冷轉暖"));
+assert.equal(cat0[1].preview, "近景");
+assert.ok(!("text" in cat0[0]));
+
+// 提示詞撰寫機：填空組成給 AI 的主題，空的欄位不寫
+assert.equal(briefTopic("image", {}), "");
+assert.equal(briefTopic("video", { subject: " 手工皂 ", place: "", feel: "清爽明亮" }), "我要做一支短影片。主角或商品：手工皂；想要的感覺：清爽明亮");
+assert.ok(briefTopic("drama", { subject: "阿明", action: "轉身" }).startsWith("我要做一段漫劇鏡頭。"));
 
 console.log("prompt library: all good");
