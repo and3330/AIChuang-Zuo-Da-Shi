@@ -381,7 +381,14 @@ export const ATLAS_KLING45_DRAFT_COMPLETE_MODEL = "kwaivgi/kling-v4.5-preview/dr
 export const ATLAS_HAPPYWAN_I2V_MODEL = "alibaba/happywan/image-to-video";
 export const ATLAS_HAPPYWAN_T2V_MODEL = "alibaba/happywan/text-to-video";
 const HAPPYWAN_TIMEOUT_MS = 50 * 60 * 1000;
-export type AtlasVideoEngine = "wan" | "kling" | "seedance" | "kling45" | "happywan";
+/** Muse Video 2 (Meta): 4–30 s, 720p only (no resolution field), native audio. Reference-to-video takes up to
+ *  20 reference images that the prompt names @Image1, @Image2 …; there is no first-frame input. */
+export const ATLAS_MUSE_T2V_MODEL = "meta/muse-video-2/text-to-video";
+export const ATLAS_MUSE_R2V_MODEL = "meta/muse-video-2/reference-to-video";
+/** The first image plus this many more. Kept well under the model's 20 so the prompt stays readable. */
+export const MUSE_MAX_REFERENCES = 8;
+const MUSE_RATIOS = ["16:9", "9:16", "1:1", "4:3", "3:4", "21:9"];
+export type AtlasVideoEngine = "wan" | "kling" | "seedance" | "kling45" | "happywan" | "muse";
 
 export type AtlasVideoResult = { videoUrl: string; predictionId: string; processingTime: number };
 
@@ -399,6 +406,17 @@ function klingDuration(d: number | null | undefined): number {
 
 function seedanceDuration(d: number | null | undefined): number {
   return Math.max(4, Math.min(30, Math.round(d || 5)));
+}
+
+function museDuration(d: number | null | undefined): number {
+  return Math.max(4, Math.min(30, Math.round(d || 5)));
+}
+
+/** Muse has no first frame: say what each reference is, unless the prompt already names them. */
+export function museReferencePrompt(prompt: string, count: number): string {
+  if (/@Image\d/i.test(prompt)) return prompt;
+  const rest = count > 1 ? ` @Image2${count > 2 ? `–@Image${count}` : ""} are further references for the other characters, outfits or the scene.` : "";
+  return `${prompt}\n\nThe video opens on the scene and the person shown in @Image1, keeping the same face, hair, outfit and art style throughout.${rest}`;
 }
 
 function happywanDuration(d: number | null | undefined): number {
@@ -464,6 +482,14 @@ export async function atlasGenerateTextVideo(args: {
       watermark: false,
     });
   }
+  if (args.engine === "muse") {
+    return runWanVideo({
+      model: ATLAS_MUSE_T2V_MODEL,
+      prompt: args.prompt,
+      duration: museDuration(args.duration),
+      aspect_ratio: MUSE_RATIOS.includes(args.aspectRatio || "") ? args.aspectRatio : "16:9",
+    });
+  }
   if (args.engine === "happywan") {
     return runWanVideo({
       model: ATLAS_HAPPYWAN_T2V_MODEL,
@@ -515,6 +541,8 @@ export async function atlasGenerateVideo(args: {
   duration?: number | null;
   /** Native audio track. Same price either way; defaults to true. */
   audio?: boolean;
+  /** Muse only: the output ratio (the other models follow the first frame). */
+  aspectRatio?: string | null;
   /** Defaults to WAN. */
   engine?: AtlasVideoEngine;
 }): Promise<AtlasVideoResult> {
@@ -543,6 +571,16 @@ export async function atlasGenerateVideo(args: {
     };
     if (args.lastImage) k45.last_image = args.lastImage;
     return runWanVideo(k45);
+  }
+  if (args.engine === "muse") {
+    const images = [args.image, ...(args.referenceImages ?? []).filter(Boolean).slice(0, MUSE_MAX_REFERENCES)];
+    return runWanVideo({
+      model: ATLAS_MUSE_R2V_MODEL,
+      prompt: museReferencePrompt(args.prompt, images.length),
+      reference_images: images,
+      duration: museDuration(args.duration),
+      aspect_ratio: MUSE_RATIOS.includes(args.aspectRatio || "") ? args.aspectRatio : "9:16",
+    });
   }
   if (args.engine === "happywan") {
     const hw: Record<string, any> = {

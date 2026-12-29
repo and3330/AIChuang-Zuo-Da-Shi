@@ -112,6 +112,7 @@ export default function AccountPage() {
     ["fa-clapperboard", tr("影片生成 {0} 1080p", { 0: VIDEO_MODELS.seedance.label }), tr("{0} 積分／秒", { 0: VIDEO_MODELS.seedance.perSecond["1080p"] })],
     ["fa-clapperboard", tr("影片生成 {0} 720p", { 0: VIDEO_MODELS.happywan.label }), tr("{0} 積分／秒", { 0: VIDEO_MODELS.happywan.perSecond["720p"] })],
     ["fa-clapperboard", tr("影片生成 {0} 1080p", { 0: VIDEO_MODELS.happywan.label }), tr("{0} 積分／秒", { 0: VIDEO_MODELS.happywan.perSecond["1080p"] })],
+    ["fa-clapperboard", tr("影片生成 {0} 720p", { 0: VIDEO_MODELS.muse.label }), tr("{0} 積分／秒", { 0: VIDEO_MODELS.muse.perSecond["720p"] })],
   ];
 
   return (

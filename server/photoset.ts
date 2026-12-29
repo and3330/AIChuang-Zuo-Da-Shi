@@ -116,7 +116,7 @@ export const planRequestSchema = z.object({
   photoReading: z.string().trim().max(3000).optional(),
   /** ugc mode: the whole film's length, and the video model that will make it. */
   totalSeconds: z.number().int().min(UGC_MIN_SECONDS).max(UGC_MAX_SECONDS).optional(),
-  videoModel: z.enum(["wan", "kling", "seedance", "happywan"]).optional(),
+  videoModel: z.enum(["wan", "kling", "seedance", "happywan", "muse"]).optional(),
   /** ugc mode: what the film is for. product_sales = 帶貨成交；lead_gen = 名單收集（留言、私訊、領資料）。 */
   ugcGoal: z.enum(["product_sales", "lead_gen"]).optional(),
   /** ugc mode: who it speaks to, what the viewer should do at the end, and the offer/price (only these may be quoted). */

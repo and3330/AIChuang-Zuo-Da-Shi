@@ -3887,4 +3887,5 @@ export const en: Record<string, string> = {
   "共 {0} 條，照分類找，或用搜尋。": "{0} in total. Browse by category or search.",
   "搜尋詞句": "Search phrases",
   "共 {0} 個步驟": "{0} steps",
+  "Meta Muse Video 2，可以同時帶好幾張角色和場景的參考圖，自帶聲音，適合有劇情、多個角色的短片；一次最長 30 秒，只有 720p。": "Meta Muse Video 2. Takes several reference images for characters and scenes at once and makes its own audio, so it suits story clips with more than one character. Up to 30 seconds per run, 720p only.",
 };

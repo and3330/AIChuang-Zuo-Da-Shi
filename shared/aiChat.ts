@@ -19,14 +19,15 @@ export const CHAT_MAX_CHARS = 1000;
 /** 送給 AI 的最近幾則訊息。 */
 export const CHAT_MAX_TURNS = 16;
 export const CHAT_PROMPT_MAX = 1500;
-export const CHAT_BRIEF_MAX = 500;
+/** 劇本（一到三集）要放得下；不超過漫劇頁「長篇小說」的門檻。 */
+export const CHAT_BRIEF_MAX = 1800;
 
 /** 可以帶過去的頁面。label 用 tr() 顯示；about 只給 AI 看。 */
 export const CHAT_PAGES = {
   photoset: { href: "/photoset?mode=scene", label: "寫真工作室", icon: "fa-camera-retro", about: "用同一個人物做一組多張的寫真套圖" },
   product: { href: "/product", label: "商品帶貨", icon: "fa-bag-shopping", about: "上傳商品照，做一組商品情境圖或電商詳情圖" },
   ugc: { href: "/ugc", label: "UGC 實拍短片", icon: "fa-mobile-screen", about: "有人物拿著商品的帶貨短片，含分鏡、配音、字幕" },
-  drama: { href: "/drama/new", label: "漫劇工作室", icon: "fa-film", about: "給一個故事，四個步驟做成漫畫或會動的短劇；brief 寫成故事大綱" },
+  drama: { href: "/drama/new", label: "漫劇工作室", icon: "fa-film", about: "給一個故事，網站的編劇會寫成完整劇本和分鏡，再做成漫畫或會動的短劇；brief 照下面【劇情與劇本】的寫法" },
   finish: { href: "/finish", label: "成片", icon: "fa-scissors", about: "替做好的口播或數位人影片加標題、字幕、插圖" },
   library: { href: "/library", label: "素材圖庫", icon: "fa-images", about: "找現成的造型、姿勢、場景參考圖" },
   vault: { href: "/vault", label: "作品庫", icon: "fa-photo-film", about: "看自己做過的所有圖片與影片、下載" },

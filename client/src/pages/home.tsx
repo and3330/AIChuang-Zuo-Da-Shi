@@ -207,6 +207,7 @@ export default function Home({ section = "image" }: { section?: "image" | "video
     setSelectedI2VModelRaw(id);
     const next = I2V_MODELS.find(m => m.id === id);
     if (next && !next.ratios.includes(videoAspectRatio)) setVideoAspectRatio("16:9");
+    if (id === "muse") setVideoResolution("720p"); // Muse 只有 720p
   };
   const EXTRA_RATIO_LABEL: Record<string, string> = { "4:3": tr("橫向（傳統）"), "3:4": tr("直向（傳統）"), "21:9": tr("超寬螢幕") };
   const extraRatios = selectedI2VMeta.ratios.filter(r => !["16:9", "9:16", "1:1"].includes(r));

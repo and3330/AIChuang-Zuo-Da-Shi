@@ -633,7 +633,7 @@ export class DatabaseStorage implements IStorage {
       else if (aspectRatio === "9:16") { width = 1080; height = 1920; }
       else { width = 1080; height = 1080; }
     }
-    const costPerSec = model.includes("happywan") ? (resolution === "720p" ? 2.9 : 5.8)
+    const costPerSec = model.includes("muse") ? 1.8 : model.includes("happywan") ? (resolution === "720p" ? 2.9 : 5.8)
       : model.includes("seedance") ? (resolution === "720p" ? 9.6 : 18.9)
       : model.includes("kling") ? (resolution === "720p" ? 4.6 : 6.9) : (resolution === "720p" ? 5.5 : 11);
     const videoCost = duration * costPerSec;
