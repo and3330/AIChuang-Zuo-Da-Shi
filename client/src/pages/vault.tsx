@@ -1,4 +1,5 @@
 import { dateLocale, tr } from "@/lib/i18n";
+import { saveImage } from "@/lib/saveImage";
 import { SensitiveGate } from "@/components/SensitiveGate";
 import { useEffect, useRef, useState } from "react";
 import { Link } from "wouter";
@@ -384,6 +385,7 @@ export default function VaultPage() {
                   );
                 })()}
                 <a href={`/api/vault/download?url=${encodeURIComponent(open.url)}`} download data-testid="button-vault-download"
+                  onClick={e => { if (open.kind === "image") { e.preventDefault(); saveImage(open.url, `aichuang-${open.id}.jpg`); } }}
                   className="flex items-center justify-center gap-2 h-11 rounded-xl border border-slate-200 text-slate-700 text-sm font-medium hover:border-indigo-300">
                   <i className="fas fa-download text-xs" />{tr("下載")}
                 </a>
