@@ -3,6 +3,8 @@
 // 對話本身不收費。AI 每次回覆可以附一個「動作」：
 //   image / video / avatar  在對話裡直接做。先顯示一張卡片寫明內容與積分，使用者按「開始製作」才送出，
 //                           送到網站原本的生成路由，所以驗證、扣款、退款、內容審查都和按按鈕做的一樣。
+//   model                   直接用模型市集（開發者 STUDIO）裡的模型做圖或影片（老闆 2026-12-30）。積分由伺服器報價後寫在 cost：
+//                           帳號開通了開發者 STUDIO 就和開發者專區同價，沒開通用網站標準價。見 server/aiChatModels.ts。
 //   open                    帶到需要多個步驟的頁面（寫真、漫劇、UGC…），brief 是 AI 整理好的需求。
 // AI 寫的東西一律當成不可信的輸入：parseChatAction 只留下看得懂、範圍內的欄位。
 
@@ -32,7 +34,7 @@ export const CHAT_PAGES = {
   library: { href: "/library", label: "素材圖庫", icon: "fa-images", about: "找現成的造型、姿勢、場景參考圖" },
   vault: { href: "/vault", label: "作品庫", icon: "fa-photo-film", about: "看自己做過的所有圖片與影片、下載" },
   store: { href: "/store", label: "儲值積分", icon: "fa-coins", about: "儲值積分或訂月費" },
-  developer: { href: "/developer", label: "開發者 STUDIO", icon: "fa-code", about: "各廠牌 AI 模型的市集，可以搜尋、比價、試用；指名要用下面沒有的模型，或要用 API 串接時帶他去。要先開通，限正式會員" },
+  developer: { href: "/developer", label: "開發者 STUDIO", icon: "fa-code", about: "各廠牌 AI 模型的市集，可以搜尋、比價、自己調參數；他要自己逛模型、調細部設定，或要用 API 串接時帶他去。要先開通，限正式會員" },
 } as const;
 export type ChatPageId = keyof typeof CHAT_PAGES;
 
@@ -47,6 +49,8 @@ export type ChatAction =
   | { type: "image"; prompt: string; ratio: ImageRatioId; model: ImageModelKey; useImage: boolean }
   | { type: "video"; prompt: string; ratio: string; seconds: number; model: VideoModelKey; resolution: "720p" | "1080p"; useImage: boolean }
   | { type: "avatar"; text: string; voice: string }
+  /** name、kind、cost 由伺服器填（AI 只給代號）；cost 是這個帳號按下去最多會扣的積分。 */
+  | { type: "model"; model: string; name: string; kind: "image" | "video"; prompt: string; ratio: string; seconds: number; useImage: boolean; cost: number }
   | { type: "open"; page: ChatPageId; brief: string };
 
 const str = (v: unknown, max: number) => (typeof v === "string" ? v.trim().slice(0, max) : "");
@@ -84,6 +88,16 @@ export function parseChatAction(raw: unknown, hasImage: boolean): ChatAction | n
     if (!text || containsNsfw(text)) return null;
     return { type: "avatar", text, voice: PICKABLE_VOICES.find(v => v.id === a.voice)?.id ?? PICKABLE_VOICES[0].id };
   }
+  if (a.type === "model") {
+    const model = typeof a.model === "string" && /^[\w.:/-]{2,160}$/.test(a.model) ? a.model : "";
+    const prompt = str(a.prompt, CHAT_PROMPT_MAX);
+    if (!model || !prompt || containsNsfw(prompt)) return null;
+    const kind = a.kind === "video" ? "video" : "image";
+    const ratio = typeof a.ratio === "string" && /^\d{1,2}:\d{1,2}$/.test(a.ratio) ? a.ratio : kind === "video" ? "9:16" : "1:1";
+    const seconds = Math.max(1, Math.min(60, Math.round(Number(a.seconds)) || VIDEO_SECONDS.default));
+    const cost = Number(a.cost) > 0 && Number.isFinite(Number(a.cost)) ? Math.min(100000, Number(Number(a.cost).toFixed(3))) : 0;
+    return { type: "model", model, name: str(a.name, 60) || model, kind, prompt, ratio, seconds, useImage, cost };
+  }
   if (a.type === "open" && has(CHAT_PAGES, a.page)) return { type: "open", page: a.page, brief: str(a.brief, CHAT_BRIEF_MAX) };
   return null;
 }
@@ -114,6 +128,7 @@ export function chatActionCost(a: ChatAction): number {
     case "image": return a.useImage ? imageCost(true) : textToImageCost(true, false, a.model, chatImageSize(a));
     case "video": return Math.round(a.seconds * videoCostPerSecond(a.model, a.resolution));
     case "avatar": return avatarHoldCost(a.text);
+    case "model": return a.cost;
     case "open": return 0;
   }
 }
@@ -123,8 +138,14 @@ export function chatImageSize(a: { ratio: ImageRatioId; model: ImageModelKey }):
   return imageSizeFor(a.ratio, a.model === "seedream" ? "2k" : "1.5k");
 }
 
-/** 動作 → 要送的路由與內容。image 是對話裡目前那張圖。 */
-export function chatActionRequest(a: Exclude<ChatAction, { type: "open" }>, image: string | null): { url: string; body: Record<string, unknown> } {
+/** 動作 → 要送的路由與內容。image 是對話裡目前那張圖；requestId 是這張卡片的代號（連點只會做一次）。 */
+export function chatActionRequest(a: Exclude<ChatAction, { type: "open" }>, image: string | null, requestId = ""): { url: string; body: Record<string, unknown> } {
+  if (a.type === "model") {
+    return { url: "/api/ai-chat/model", body: {
+      model: a.model, kind: a.kind, prompt: a.prompt, ratio: a.ratio, seconds: a.seconds, useImage: a.useImage,
+      image: a.useImage ? image : null, max_credits: a.cost, request_id: requestId,
+    } };
+  }
   if (a.type === "avatar") return { url: "/api/avatar-videos", body: { image, text: a.text, voice: a.voice, consent: true } };
   const source = a.useImage && image ? { originalImageUrl: image } : {};
   if (a.type === "image") {

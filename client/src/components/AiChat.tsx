@@ -5,6 +5,8 @@ import { Link, useLocation } from "wouter";
 import { useQueryClient } from "@tanstack/react-query";
 import { useUser } from "@/hooks/use-user";
 import { useVoiceInput } from "@/hooks/use-voice-input";
+import { canSpeak, speak, stopSpeaking } from "@/lib/speak";
+import { saveImage } from "@/lib/saveImage";
 import { useEmbed } from "@/components/EmbedBar";
 import { apiRequest } from "@/lib/queryClient";
 import { trackGenerationSubmission } from "@/lib/metaPixel";
@@ -18,13 +20,18 @@ import { IMAGE_MODELS, VIDEO_MODELS } from "@shared/pricing";
 // 對話免費；AI 提議的動作先顯示成一張卡片（內容＋積分），使用者按「開始製作」才送出、才扣積分。
 // 對話與進行中的工作留在這台裝置上（每個帳號分開），關掉再打開接得上。
 
-type JobKind = "image" | "video" | "avatar";
-type Job = { kind: JobKind; id: string; status: "running" | "done" | "failed"; url?: string; error?: string };
+type JobKind = "image" | "video" | "avatar" | "model";
+/** media：模型市集的模型（kind＝model）做出來的是圖片還是影片。 */
+type Job = { kind: JobKind; id: string; status: "running" | "done" | "failed"; url?: string; error?: string; media?: "image" | "video" };
+const isImageJob = (job: Job) => job.kind === "image" || (job.kind === "model" && job.media === "image");
 type Msg = { id: string; role: "user" | "assistant"; text: string; image?: string; imageName?: string; action?: ChatAction | null; suggestions?: string[]; job?: Job; failed?: boolean };
 
 const MAX_SAVED = 40;
+/** 用說的講完後，倒數幾秒自動送出（可以取消）。 */
+const AUTO_SEND_SECONDS = 3;
+const READ_ALOUD_KEY = "ai-chat-read-aloud";
 const MAX_UPLOAD_BYTES = 20 * 1024 * 1024;
-const JOB_URL: Record<JobKind, string> = { image: "/api/image-generations/", video: "/api/video-generations/", avatar: "/api/avatar-videos/" };
+const JOB_URL: Record<JobKind, string> = { image: "/api/image-generations/", video: "/api/video-generations/", avatar: "/api/avatar-videos/", model: "/api/ai-chat/model/" };
 const newId = () => `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 
 const STARTERS = [
@@ -63,7 +70,7 @@ function loadMessages(key: string): Msg[] {
 function currentImage(messages: Msg[]): string | null {
   for (let i = messages.length - 1; i >= 0; i--) {
     const m = messages[i];
-    if (m.job?.kind === "image" && m.job.status === "done" && m.job.url) return m.job.url;
+    if (m.job && isImageJob(m.job) && m.job.status === "done" && m.job.url) return m.job.url;
     if (m.image) return m.image;
   }
   return null;
@@ -102,8 +109,38 @@ function ChatDialog({ userId, credits }: { userId: string; credits: number }) {
   const inputValueRef = useRef("");
   inputValueRef.current = input;
   // 語音輸入：按麥克風說話，字會填進輸入框，看過沒問題再按送出。
-  const voice = useVoiceInput({ lang: getLang(), max: CHAT_MAX_CHARS, getBase: () => inputValueRef.current, onText: setInput });
-  useEffect(() => { if (!open) voice.stop(); }, [open, voice.stop]);
+  // 說完（自己停下來或按停止）就倒數幾秒自動送出，少按一次；倒數時可以取消。
+  const [autoSend, setAutoSend] = useState(0);
+  const voice = useVoiceInput({
+    lang: getLang(), max: CHAT_MAX_CHARS, getBase: () => inputValueRef.current, onText: setInput,
+    onEnd: ({ heard, reason }) => { if (heard && reason !== "error" && inputValueRef.current.trim()) setAutoSend(AUTO_SEND_SECONDS); },
+  });
+  /** 這個瀏覽器不能直接聽（多半是 LINE、FB 內建的）：提示改按手機鍵盤上的麥克風。 */
+  const [keyboardHint, setKeyboardHint] = useState(false);
+  const touch = typeof navigator !== "undefined" && navigator.maxTouchPoints > 0;
+  // 把 AI 的回覆唸出來：每則訊息可以單獨按，也可以打開「自動唸」。
+  const speakable = canSpeak();
+  const [speakingId, setSpeakingId] = useState<string | null>(null);
+  const [readAloud, setReadAloud] = useState(() => readStored(READ_ALOUD_KEY) === "1");
+  const readAloudRef = useRef(readAloud);
+  readAloudRef.current = readAloud;
+  const openRef = useRef(open);
+  openRef.current = open;
+  const quiet = () => { stopSpeaking(); setSpeakingId(null); };
+  const readOut = (id: string, text: string) => {
+    voice.stop();
+    setSpeakingId(id);
+    speak(text, getLang(), () => setSpeakingId(cur => (cur === id ? null : cur)));
+  };
+  const toggleReadAloud = () => {
+    const next = !readAloud;
+    setReadAloud(next);
+    writeStored(READ_ALOUD_KEY, next ? "1" : "");
+    // 打開時先唸一句：使用者聽得到有開，手機也要先由按鈕觸發一次才會出聲。
+    if (next) readOut("toggle", tr("好，之後我會把回覆唸給你聽。")); else quiet();
+  };
+  useEffect(() => { if (!open) { voice.stop(); stopSpeaking(); setSpeakingId(null); setAutoSend(0); } }, [open, voice.stop]);
+  useEffect(() => () => stopSpeaking(), []);
   const [starting, setStarting] = useState<string | null>(null);
   const busyRef = useRef(false);
   /** 已經按過「開始製作」的卡片。用 ref 當場擋下連點，不等畫面更新，才不會送出兩次、扣兩次積分。 */
@@ -148,7 +185,7 @@ function ChatDialog({ userId, credits }: { userId: string; credits: number }) {
         try {
           const row = await (await apiRequest("GET", JOB_URL[kind] + jobId)).json();
           if (stopped) return;
-          const url: string | undefined = kind === "image" ? row.generatedImageUrl ?? row.generatedImageUrls?.[0] : kind === "video" ? row.generatedVideoUrl : row.videoUrl;
+          const url: string | undefined = kind === "model" ? row.url ?? undefined : kind === "image" ? row.generatedImageUrl ?? row.generatedImageUrls?.[0] : kind === "video" ? row.generatedVideoUrl : row.videoUrl;
           const status = row.status === "completed" && url ? "done" : row.status === "failed" ? "failed" : null;
           if (!status) continue;
           setMessages(list => list.map(m => (m.id === msgId && m.job ? { ...m, job: { ...m.job, status, url, error: status === "failed" ? row.error ?? row.errorMessage ?? undefined : undefined } } : m)));
@@ -182,7 +219,9 @@ function ChatDialog({ userId, credits }: { userId: string; credits: number }) {
       // AI 用了角色庫裡的角色：把角色照片當成這次要用的圖。
       const cast = data.image && typeof data.image.url === "string" && /^(https:\/\/|\/objects\/)/.test(data.image.url) ? data.image : null;
       if (session !== sessionRef.current) return;
-      setMessages(list => [...list, { id: newId(), role: "assistant", text: data.reply, action: parseChatAction(data.action, true), suggestions: data.suggestions ?? [], ...(cast ? { image: cast.url, imageName: String(cast.name ?? "").slice(0, 30) } : {}) }]);
+      const replyId = newId();
+      if (readAloudRef.current && openRef.current && data.reply) readOut(replyId, data.reply);
+      setMessages(list => [...list, { id: replyId, role: "assistant", text: data.reply, action: parseChatAction(data.action, true), suggestions: data.suggestions ?? [], ...(cast ? { image: cast.url, imageName: String(cast.name ?? "").slice(0, 30) } : {}) }]);
     } catch (e) {
       if (session !== sessionRef.current) return;
       setMessages(list => [...list, { id: newId(), role: "assistant", text: errorText(e), failed: true }]);
@@ -195,11 +234,34 @@ function ChatDialog({ userId, credits }: { userId: string; credits: number }) {
   function send(raw: string) {
     const text = raw.trim().slice(0, CHAT_MAX_CHARS) || (attached ? tr("我上傳了一張照片。") : "");
     if (!text || busyRef.current || uploading) return;
+    setAutoSend(0);
+    quiet();
     const next: Msg[] = [...messages, { id: newId(), role: "user", text, image: attached ?? undefined }];
     setMessages(next);
     setInput("");
     setAttached(null);
     void ask(next);
+  }
+
+  const sendRef = useRef(send);
+  sendRef.current = send;
+  useEffect(() => {
+    if (autoSend <= 0) return;
+    const timer = window.setTimeout(() => {
+      if (autoSend > 1) { setAutoSend(autoSend - 1); return; }
+      setAutoSend(0);
+      sendRef.current(inputValueRef.current);
+    }, 1000);
+    return () => window.clearTimeout(timer);
+  }, [autoSend]);
+
+  /** 麥克風按鈕：能聽就開始／停止；不能聽就點進輸入框，提示用鍵盤上的麥克風。 */
+  function micPress() {
+    setAutoSend(0);
+    quiet();
+    if (voice.supported) { setKeyboardHint(false); voice.toggle(); return; }
+    setKeyboardHint(true);
+    inputRef.current?.focus();
   }
 
   function retry() {
@@ -226,9 +288,9 @@ function ChatDialog({ userId, credits }: { userId: string; credits: number }) {
     setStarting(msg.id);
     setNotice(null);
     try {
-      const { url, body } = chatActionRequest(action, image);
+      const { url, body } = chatActionRequest(action, image, msg.id);
       const row = await postOrdinary(url, body);
-      setMessages(list => list.map(m => (m.id === msg.id ? { ...m, job: { kind: action.type, id: String(row.id), status: "running" } } : m)));
+      setMessages(list => list.map(m => (m.id === msg.id ? { ...m, job: { kind: action.type, id: String(row.id), status: "running", ...(action.type === "model" ? { media: action.kind } : {}) } } : m)));
       queryClient.invalidateQueries({ queryKey: ["/api/auth/me"] });
     } catch (e) {
       startedRef.current.delete(msg.id);
@@ -250,6 +312,10 @@ function ChatDialog({ userId, credits }: { userId: string; credits: number }) {
   function reset() {
     if (messages.length > 0 && !window.confirm(tr("要開始新的對話嗎？做好的作品都還在作品庫。"))) return;
     sessionRef.current += 1;
+    voice.stop();
+    quiet();
+    setAutoSend(0);
+    setInput("");
     setMessages([]);
     setNotice(null);
     setAttached(null);
@@ -275,6 +341,12 @@ function ChatDialog({ userId, credits }: { userId: string; credits: number }) {
                   <i className="fas fa-plus text-xs mr-1.5" />{tr("新對話")}
                 </button>
               )}
+              {speakable && (
+                <button type="button" onClick={toggleReadAloud} aria-pressed={readAloud} aria-label={tr("自動唸出回覆")} title={tr("自動唸出回覆")}
+                  className={`w-11 h-11 shrink-0 rounded-full flex items-center justify-center ${readAloud ? "bg-white text-[#0b0b16]" : "text-white/85 hover:bg-white/10"}`} data-testid="ai-chat-read-aloud">
+                  <i className={`fas ${readAloud ? "fa-volume-high" : "fa-volume-xmark"} text-lg`} />
+                </button>
+              )}
               <button type="button" onClick={close} aria-label={tr("關閉")} className="w-11 h-11 rounded-full hover:bg-white/10 flex items-center justify-center" data-testid="ai-chat-close"><i className="fas fa-xmark text-xl" /></button>
             </div>
           </header>
@@ -285,7 +357,14 @@ function ChatDialog({ userId, credits }: { userId: string; credits: number }) {
               <div className="pt-4 md:pt-10 max-w-xl mx-auto">
                 <h2 className="text-[1.625rem] md:text-3xl font-extrabold text-slate-900 text-center leading-tight">{tr("想做什麼？用說的就好")}</h2>
                 <p className="mt-2 text-base text-slate-600 text-center">{tr("圖片、影片、會說話的照片，一句話就能開始。聊天不用積分。")}</p>
-                <div className="mt-6 grid grid-cols-1 sm:grid-cols-2 gap-3">
+                {(voice.supported || touch) && (
+                  <button type="button" onClick={micPress} disabled={thinking}
+                    className={`mt-5 w-full min-h-16 px-5 rounded-2xl text-white text-lg font-bold flex items-center justify-center gap-3 ${voice.listening ? "bg-red-500" : "bg-brand shadow-glow"}`} data-testid="ai-chat-speak-big">
+                    <i className={`fas ${voice.listening ? "fa-stop" : "fa-microphone"} text-2xl`} />
+                    {voice.listening ? tr("說完了，按這裡") : tr("按一下，用說的")}
+                  </button>
+                )}
+                <div className="mt-4 grid grid-cols-1 sm:grid-cols-2 gap-3">
                   {STARTERS.map(s => (
                     <button key={s.title} type="button" onClick={() => send(s.say)} disabled={thinking}
                       className="text-left p-4 rounded-2xl bg-white border border-slate-200 hover:border-indigo-300 active:bg-indigo-50 flex gap-3 items-start" data-testid="ai-chat-starter">
@@ -305,6 +384,14 @@ function ChatDialog({ userId, credits }: { userId: string; credits: number }) {
                 <div className={`min-w-0 ${m.role === "user" ? "max-w-[85%]" : "w-full max-w-[560px]"}`}>
                   {m.image && m.role === "user" && <img src={m.image} alt={tr("你上傳的照片")} onLoad={() => onMediaLoad(i)} className="ml-auto mb-2 max-h-48 rounded-2xl border border-slate-200" />}
                   <div className={`inline-block px-4 py-2.5 rounded-2xl text-base leading-relaxed whitespace-pre-line break-words ${m.role === "user" ? "bg-brand text-white rounded-br-md float-right" : m.failed ? "bg-red-50 text-red-700 border border-red-200 rounded-bl-md" : "bg-white text-slate-800 border border-slate-200 rounded-bl-md"}`}>{m.text}</div>
+                  {speakable && m.role === "assistant" && !m.failed && (
+                    <div className="clear-both pt-1">
+                      <button type="button" onClick={() => (speakingId === m.id ? quiet() : readOut(m.id, m.text))} aria-pressed={speakingId === m.id}
+                        className={`min-h-11 px-3 rounded-full text-[0.9375rem] font-medium ${speakingId === m.id ? "bg-indigo-600 text-white" : "text-indigo-700 hover:bg-indigo-50"}`} data-testid="ai-chat-speak">
+                        <i className={`fas ${speakingId === m.id ? "fa-stop" : "fa-volume-high"} mr-1.5`} />{speakingId === m.id ? tr("停止") : tr("唸給我聽")}
+                      </button>
+                    </div>
+                  )}
                   {m.failed && i === messages.length - 1 && !thinking && (
                     <div className="mt-2"><button type="button" onClick={retry} className="min-h-11 px-5 rounded-full bg-white border border-slate-300 text-base font-semibold text-slate-700" data-testid="ai-chat-retry">{tr("再試一次")}</button></div>
                   )}
@@ -352,19 +439,41 @@ function ChatDialog({ userId, credits }: { userId: string; credits: number }) {
             )}
             {voice.error && !voice.listening && (
               <p className="mb-2 px-3 py-2 rounded-xl bg-amber-50 text-[0.9375rem] text-amber-800" role="status" data-testid="ai-chat-voice-error">
-                {voice.error === "denied" ? tr("麥克風沒有開。請在手機設定裡允許這個網站使用麥克風，再按一次。") : voice.error === "silent" ? tr("沒有聽到聲音，請再按一次麥克風，靠近一點說。") : tr("語音輸入暫時不能用，請改用打字。")}
+                {voice.error === "denied" ? tr("麥克風沒有開。請在手機設定裡允許這個網站使用麥克風，再按一次。") : voice.error === "silent" ? tr("沒有聽到聲音，請再按一次麥克風，靠近一點說。") : tr("這裡不能直接聽你說話。請點輸入框，再按手機鍵盤上的麥克風說話，或改用打字。")}
               </p>
+            )}
+            {keyboardHint && !voice.supported && (
+              <p className="mb-2 px-3 py-2 rounded-xl bg-amber-50 text-[0.9375rem] text-amber-800 flex items-start gap-2" role="status" data-testid="ai-chat-keyboard-hint">
+                <i className="fas fa-keyboard mt-1" aria-hidden="true" />
+                <span className="flex-1">{tr("這裡不能直接聽你說話。請點輸入框，再按手機鍵盤上的麥克風說話，或改用打字。")}</span>
+                <button type="button" onClick={() => setKeyboardHint(false)} aria-label={tr("關閉")} className="w-8 h-8 -my-1 shrink-0 rounded-full hover:bg-amber-100"><i className="fas fa-xmark" /></button>
+              </p>
+            )}
+            {voice.listening && (
+              <div className="mb-2 px-4 py-3 rounded-2xl bg-red-50 border border-red-200 flex items-center gap-3" role="status" data-testid="ai-chat-listening">
+                <span className="voice-bars" aria-hidden="true"><i /><i /><i /><i /><i /></span>
+                <span className="flex-1 min-w-0">
+                  <span className="block text-base font-bold text-red-700">{tr("正在聽，請說話…")}</span>
+                  <span className="block text-sm text-red-700/80">{tr("說完按紅色按鈕，或停一下就會自己結束。")}</span>
+                </span>
+              </div>
+            )}
+            {autoSend > 0 && !voice.listening && (
+              <div className="mb-2 px-4 py-2.5 rounded-2xl bg-indigo-50 border border-indigo-200 flex items-center gap-3" role="status" data-testid="ai-chat-autosend">
+                <span className="flex-1 min-w-0 text-base font-semibold text-indigo-900">{tr("{n} 秒後送出", { n: autoSend })}</span>
+                <button type="button" onClick={() => setAutoSend(0)} className="min-h-11 px-5 shrink-0 rounded-full bg-white border border-indigo-300 text-base font-semibold text-indigo-700" data-testid="ai-chat-autosend-cancel">{tr("先不要送")}</button>
+              </div>
             )}
             <form onSubmit={e => { e.preventDefault(); voice.stop(); send(input); }} className="flex items-end gap-2">
               <input ref={fileRef} type="file" accept="image/jpeg,image/png,image/webp" className="hidden" onChange={e => void onFile(e.target.files?.[0])} data-testid="ai-chat-file" />
               <button type="button" onClick={() => fileRef.current?.click()} disabled={uploading} aria-label={tr("上傳照片")} className="w-12 h-12 shrink-0 rounded-full bg-slate-100 text-slate-700 hover:bg-slate-200 disabled:opacity-50"><i className="fas fa-image text-xl" /></button>
-              {voice.supported && (
-                <button type="button" onClick={voice.toggle} aria-pressed={voice.listening} aria-label={voice.listening ? tr("停止語音輸入") : tr("語音輸入")}
+              {(voice.supported || touch) && (
+                <button type="button" onClick={micPress} aria-pressed={voice.listening} aria-label={voice.listening ? tr("停止語音輸入") : tr("語音輸入")}
                   className={`w-12 h-12 shrink-0 rounded-full ${voice.listening ? "bg-red-500 text-white animate-pulse" : "bg-slate-100 text-slate-700 hover:bg-slate-200"}`} data-testid="ai-chat-mic">
                   <i className={`fas ${voice.listening ? "fa-stop" : "fa-microphone"} text-xl`} />
                 </button>
               )}
-              <textarea ref={inputRef} value={input} rows={1} maxLength={CHAT_MAX_CHARS} onChange={e => setInput(e.target.value)}
+              <textarea ref={inputRef} value={input} rows={1} maxLength={CHAT_MAX_CHARS} onChange={e => { setAutoSend(0); setInput(e.target.value); }} onFocus={() => setAutoSend(0)}
                 onKeyDown={e => {
                   // 注音、拼音選字時的 Enter 不是送出。
                   if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing && e.keyCode !== 229) { e.preventDefault(); send(input); }
@@ -410,16 +519,18 @@ function ActionCard({ msg, action, image, attached, credits, embed, starting, lo
   // 剛在輸入框放好、還沒送出的照片也算。
   const source = needsImage ? attached ?? image : null;
   const text = action.type === "avatar" ? action.text : action.prompt;
-  const title = action.type === "image" ? (action.useImage ? tr("修改這張圖") : tr("做一張圖"))
-    : action.type === "video" ? (action.useImage ? tr("讓這張圖動起來") : tr("做一段影片")) : tr("讓照片說話");
+  const makes = action.type === "model" ? action.kind : action.type;
+  const title = makes === "image" ? (needsImage ? tr("修改這張圖") : tr("做一張圖"))
+    : makes === "video" ? (needsImage ? tr("讓這張圖動起來") : tr("做一段影片")) : tr("讓照片說話");
   const options = job ? [] : chatModelOptions(action);
   const facts = action.type === "image" ? [IMAGE_MODELS[action.model].label, action.ratio]
-    : action.type === "video" ? [VIDEO_MODELS[action.model].label, tr("{n} 秒", { n: action.seconds }), action.resolution, ...(action.useImage ? [] : [action.ratio])] : [];
+    : action.type === "video" ? [VIDEO_MODELS[action.model].label, tr("{n} 秒", { n: action.seconds }), action.resolution, ...(action.useImage ? [] : [action.ratio])]
+    : action.type === "model" ? [action.name, ...(action.kind === "video" ? [tr("{n} 秒", { n: action.seconds })] : []), ...(action.useImage ? [] : [action.ratio])] : [];
 
   return (
     <div className="mt-2 rounded-2xl bg-white border border-slate-200 overflow-hidden" data-testid={`ai-chat-card-${action.type}`}>
       {job?.status === "done" && job.url && (
-        job.kind === "image"
+        isImageJob(job)
           ? <a href={job.url} target="_blank" rel="noreferrer"><img src={job.url} alt={text} onLoad={onMedia} className="w-full max-h-[60vh] object-contain bg-slate-100" data-testid="ai-chat-result" /></a>
           : <video src={job.url} controls playsInline onLoadedMetadata={onMedia} className="w-full max-h-[60vh] bg-black" data-testid="ai-chat-result" />
       )}
@@ -482,11 +593,16 @@ function ActionCard({ msg, action, image, attached, credits, embed, starting, lo
 
         {job?.status === "running" && (
           <p className="mt-3 px-4 py-3 rounded-xl bg-indigo-50 text-[0.9375rem] text-indigo-800" role="status">
-            <i className="fas fa-spinner fa-spin mr-2" />{job.kind === "image" ? tr("正在製作，大約一分鐘。關掉也會繼續做。") : tr("正在製作，要幾分鐘。關掉也會繼續做。")}
+            <i className="fas fa-spinner fa-spin mr-2" />{isImageJob(job) ? tr("正在製作，大約一分鐘。關掉也會繼續做。") : tr("正在製作，要幾分鐘。關掉也會繼續做。")}
           </p>
         )}
         {job?.status === "failed" && <p className="mt-3 px-4 py-3 rounded-xl bg-red-50 text-[0.9375rem] text-red-700">{tr("這次沒有做成功，積分會退回。")}{job.error ? ` ${trServer(job.error)}` : ""}</p>}
         {job?.status === "done" && <p className="mt-3 text-[0.9375rem] text-slate-600"><i className="fas fa-circle-check text-emerald-600 mr-2" />{tr("做好了，也存進作品庫。想改哪裡，直接說。")}</p>}
+        {job?.status === "done" && job.url && isImageJob(job) && (
+          <button type="button" onClick={() => void saveImage(job.url!, `ai-${job.id}.png`)} className="mt-3 w-full h-12 rounded-full border-2 border-indigo-300 text-indigo-700 text-base font-bold" data-testid="ai-chat-save">
+            <i className="fas fa-download mr-2" />{tr("儲存圖片")}
+          </button>
+        )}
       </div>
     </div>
   );

@@ -39,7 +39,17 @@ export const relayStore: RelayStore = {
     if (!Number.isInteger(milli) || milli <= 0) throw new Error("charge amount must be a positive integer");
     await db.transaction(async (tx) => {
       const [acc] = await tx.select().from(relayAccounts).where(eq(relayAccounts.userId, userId)).for("update");
-      if (!acc) throw new RelayInsufficient("no relay account");
+      if (!acc) {
+        // 沒開通的帳號（AI+ 對話）：沒有零頭帳，直接從主帳扣整數積分。
+        const whole = Math.ceil(milli / MILLI);
+        const [u] = await tx.update(users)
+          .set({ credits: sql`${users.credits} - ${whole}` })
+          .where(and(eq(users.id, userId), sql`${users.credits} >= ${whole}`))
+          .returning({ credits: users.credits });
+        if (!u) throw new RelayInsufficient("insufficient credits");
+        await tx.insert(creditTransactions).values({ userId, type: "consume", amount: -whole, balance: u.credits ?? 0, description });
+        return;
+      }
       if (acc.carryMilli >= milli) {
         await tx.update(relayAccounts).set({ carryMilli: acc.carryMilli - milli }).where(eq(relayAccounts.userId, userId));
         return;
@@ -61,10 +71,10 @@ export const relayStore: RelayStore = {
     if (!Number.isInteger(milli) || milli <= 0) return;
     await db.transaction(async (tx) => {
       const [acc] = await tx.select().from(relayAccounts).where(eq(relayAccounts.userId, userId)).for("update");
-      if (!acc) throw new Error("no relay account to refund");
-      const total = acc.carryMilli + milli;
+      const total = (acc?.carryMilli ?? 0) + milli;
       const credits = Math.floor(total / MILLI);
-      await tx.update(relayAccounts).set({ carryMilli: total - credits * MILLI }).where(eq(relayAccounts.userId, userId));
+      // 沒開通的帳號沒有零頭帳：扣的是整數積分，退的也是整數。
+      if (acc) await tx.update(relayAccounts).set({ carryMilli: total - credits * MILLI }).where(eq(relayAccounts.userId, userId));
       if (credits > 0) {
         const [u] = await tx.update(users).set({ credits: sql`${users.credits} + ${credits}` }).where(eq(users.id, userId)).returning({ credits: users.credits });
         if (!u) throw new Error("user not found");

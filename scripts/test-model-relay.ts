@@ -11,6 +11,7 @@ import {
   type RelayStore, type RelayUpstream, type CatalogModel, type UpstreamCheck, type RelayUser,
 } from "../server/modelRelay";
 import { callTool, toolsFor, RELAY_TOOLS, type AgentMcpDeps } from "../server/agentMcp";
+import { createChatModels, chatModelInput, chatModelMenu, chatModelLine, modelWords } from "../server/aiChatModels";
 
 /* ───────── 假資料 ───────── */
 let clock = Date.UTC(2026, 11, 24, 3, 0, 0);
@@ -34,7 +35,15 @@ const store: RelayStore = {
   async listAccounts() { return Array.from(accounts.values()); },
   async charge(id, milli, description) {
     const a = accounts.get(id); const u = users.get(id);
-    if (!a || !u) throw new RelayInsufficient();
+    if (!u) throw new RelayInsufficient();
+    if (!a) {
+      // 沒開通的帳號：直接扣整數積分。
+      const whole = Math.ceil(milli / MILLI);
+      if ((u.credits ?? 0) < whole) throw new RelayInsufficient();
+      u.credits = (u.credits ?? 0) - whole;
+      ledger.push({ userId: id, type: "consume", amount: -whole, description });
+      return;
+    }
     if (a.carryMilli >= milli) { a.carryMilli -= milli; return; }
     const short = milli - a.carryMilli;
     const credits = Math.ceil(short / MILLI);
@@ -44,10 +53,10 @@ const store: RelayStore = {
     ledger.push({ userId: id, type: "consume", amount: -credits, description });
   },
   async refund(id, milli, description) {
-    const a = accounts.get(id)!; const u = users.get(id)!;
-    const total = a.carryMilli + milli;
+    const a = accounts.get(id); const u = users.get(id)!;
+    const total = (a?.carryMilli ?? 0) + milli;
     const credits = Math.floor(total / MILLI);
-    a.carryMilli = total - credits * MILLI;
+    if (a) a.carryMilli = total - credits * MILLI;
     if (credits > 0) { u.credits = (u.credits ?? 0) + credits; ledger.push({ userId: id, type: "refund", amount: credits, description }); }
   },
   async createJob(d) {
@@ -150,8 +159,16 @@ const service = registerRelayRoutes(app, {
   },
   requireAuth: (req, res, next) => ((req as any).session.userId ? next() : res.status(401).json({ error: "請先登入" })),
   requireAdmin: (req, res, next) => (users.get((req as any).session.userId)?.isAdmin ? next() : res.status(403).json({ error: "需要管理員" })),
+  onJobDone: (job, outputs, credits) => chat.finished(job, outputs, credits),
   now: () => clock,
   noTimer: true,
+});
+// AI+ 對話用的那一層（server/aiChatModels.ts），接在同一個中轉站上。
+const vault: { userId: string; kind: string; model: string; prompt: string; urls: string[]; credits: number }[] = [];
+const chat = createChatModels({
+  relay: () => service,
+  publicImage: async (userId, url) => (url.startsWith("/objects/") ? `https://cdn.example/relay/u/${userId}/inputs/x.jpg` : url.startsWith("https://cdn.example/") ? url : null),
+  saveToVault: async (item) => { vault.push(item); },
 });
 
 const server = app.listen(0);
@@ -614,6 +631,158 @@ await test("總開關關掉：金鑰端點 503，開通也不行", async () => {
   s2.close();
   assert.equal(relaySettings({ RELAY_MARKUP: "0.5" }).markup, 1.4, "加價不能設成低於 1");
   assert.equal(relaySettings({ RELAY_MARKUP: "1.25" }).markup, 1.25);
+});
+
+await test("AI+ 對話：開通的照開發者價，沒開通的照網站標準價（整數積分）", async () => {
+  const T2I = "acme/painter/text-to-image", T2V = "acme/mover/text-to-video";
+  const before = { quoteUsd, quoteEstimated };
+  quoteUsd = 0.1; quoteEstimated = false;
+  users.set("walkin", { id: "walkin", credits: 20 });
+  assert.equal(accounts.has("walkin"), false);
+  assert.equal(accounts.has("dev"), true);
+  const pick = { model: T2I, prompt: "一隻貓", ratio: "1:1", seconds: 5, useImage: false };
+
+  // 給 AI 的清單：只有圖片和影片模型；參考價照各自的倍數（0.03 美金 × 32 × 2 ＝ 1.92；dev 這時已是大量級距 × 1.3 ＝ 1.248）
+  const menuWalkin = await chat.menu("walkin", "");
+  assert.ok(menuWalkin.some(m => m.id === T2V) && menuWalkin.every(m => m.kind === "image" || m.kind === "video"));
+  assert.ok(!menuWalkin.some(m => /tts|chat-large|voice-clone/.test(m.id)));
+  assert.equal(menuWalkin.find(m => m.id === T2I)!.from, 1.92);
+  assert.equal((await chat.menu("dev", "")).find(m => m.id === T2I)!.from, 1.248);
+
+  // 報價：0.1 美金 × 32 ＝ 3.2 → 沒開通 × 2 ＝ 6.4，進位 7；開通的和開發者專區同價（這時 × 1.3 ＝ 4.16）
+  const walkin = await chat.resolve("walkin", pick, null);
+  assert.deepEqual(walkin, { name: "text-to-image", kind: "image", cost: 7 });
+  assert.equal((await chat.resolve("dev", pick, null))!.cost, 4.16);
+  assert.equal((await call("POST", "/api/developer/quote", { user: "dev", body: { model: T2I, input: { prompt: "一隻貓" } } })).body.price.credits, 4.16);
+  // 沒有這個模型、不開放的模型、需要圖卻沒有圖：都回 null（對話會退回內建模型）
+  assert.equal(await chat.resolve("walkin", { ...pick, model: "acme/nope" }, null), null);
+  assert.equal(await chat.resolve("walkin", { ...pick, model: "acme/chat-large" }, null), null);
+  assert.equal(await chat.resolve("walkin", { ...pick, model: "acme/talker/tts" }, null), null);
+  assert.equal(await chat.resolve("walkin", { ...pick, useImage: true }, null), null);
+  assert.equal(await chat.resolve("walkin", { ...pick, useImage: true }, "https://evil.example/a.jpg"), null);
+  assert.equal((await chat.resolve("walkin", { ...pick, useImage: true }, "/objects/uploads/a"))!.cost, 7);
+
+  // 沒開通：扣 7 整數積分、不會多出零頭帳；價格變貴超過卡片上寫的就不做
+  await assert.rejects(chat.start("walkin", pick, null, 6, "card-000001"), (e: any) => e.status === 409 && /價格/.test(e.message));
+  assert.equal(users.get("walkin")!.credits, 20);
+  const sent = submitted.length;
+  const job = await chat.start("walkin", pick, null, 7, "card-000002");
+  assert.equal(job.status, "processing");
+  assert.equal(users.get("walkin")!.credits, 13);
+  assert.equal(accounts.has("walkin"), false);
+  assert.deepEqual(submitted[submitted.length - 1].payload, { prompt: "一隻貓", size: "1024*1024", model: T2I });
+  assert.match(ledger[ledger.length - 1].description, /^AI\+ 模型 /);
+  // 同一張卡片連點：同一個任務、不重複扣
+  assert.equal((await chat.start("walkin", pick, null, 7, "card-000002")).id, job.id);
+  assert.equal(users.get("walkin")!.credits, 13);
+  assert.equal(submitted.length, sent + 1);
+  // 別人查不到
+  await assert.rejects(chat.job("dev", job.id), (e: any) => e.status === 404);
+  assert.equal((await chat.job("walkin", job.id)).status, "processing");
+
+  // 做好：實際成本 0.06 美金 → × 32 × 2 ＝ 3.84，進位 4，退回 3；成品進作品庫
+  checks.set(`pred_${submitted.length}`, { state: "done", outputs: ["https://up.example/out.png"], actualUsd: 0.06 });
+  await service.tick();
+  const done = await chat.job("walkin", job.id);
+  assert.equal(done.status, "completed"); assert.equal(done.kind, "image"); assert.match(done.url!, /^https:\/\/cdn\.example\//);
+  assert.equal(users.get("walkin")!.credits, 16);
+  assert.equal(accounts.has("walkin"), false);
+  assert.deepEqual(vault[vault.length - 1], { userId: "walkin", kind: "image", model: T2I, prompt: "一隻貓", urls: [done.url], credits: 4, seconds: 5, ratio: "1:1" });
+
+  // 失敗：全額退回
+  const bad = await chat.start("walkin", pick, null, 7, "card-000003");
+  assert.equal(users.get("walkin")!.credits, 9);
+  checks.set(`pred_${submitted.length}`, { state: "failed", reason: "boom" });
+  await service.tick();
+  assert.equal((await chat.job("walkin", bad.id)).status, "failed");
+  assert.equal(users.get("walkin")!.credits, 16);
+
+  // 積分不夠
+  users.get("walkin")!.credits = 3;
+  await assert.rejects(chat.start("walkin", pick, null, 7, "card-000004"), (e: any) => e.status === 402);
+  assert.equal(users.get("walkin")!.credits, 3);
+
+  // 開通的帳號：和開發者專區同價（4.16），用零頭帳
+  const devBefore = balance("dev");
+  const vaultBefore = vault.length;
+  const devJob = await chat.start("dev", { ...pick, model: T2V, ratio: "16:9", seconds: 30 }, null, 4.16, "card-000005");
+  assert.equal(balance("dev"), devBefore - 4160);
+  assert.equal(submitted[submitted.length - 1].payload.duration, 10, "秒數收在模型的範圍內");
+  checks.set(`pred_${submitted.length}`, { state: "done", outputs: ["https://up.example/out.mp4"] });
+  await service.tick();
+  assert.equal((await chat.job("dev", devJob.id)).kind, "video");
+  assert.equal(vault.length, vaultBefore + 1);
+  assert.equal(vault[vault.length - 1].kind, "video");
+  // 開發者專區自己送的任務不會進作品庫
+  const own = await call("POST", "/api/developer/generations", { user: "dev", body: { model: T2I, input: { prompt: "a cat" }, max_credits: 10, request_id: "own-000001" } });
+  assert.equal(own.status, 202);
+  checks.set(`pred_${submitted.length}`, { state: "done", outputs: ["https://up.example/own.png"] });
+  await service.tick();
+  assert.equal(vault.length, vaultBefore + 1);
+
+  // 估算價：先多扣兩成（進位到整數），做完照實際退
+  users.get("walkin")!.credits = 20; quoteEstimated = true;
+  assert.equal((await chat.resolve("walkin", pick, null))!.cost, 9, "7 × 1.2 ＝ 8.4 → 9");
+  quoteEstimated = false;
+
+  // 被停用的開發者帳號不能用；沒開通又被關閉功能時也不能用
+  accounts.get("other")!.suspendedAt = new Date(clock);
+  assert.equal(await chat.resolve("other", pick, null), null);
+  await assert.rejects(chat.start("other", pick, null, 10, "card-000006"), (e: any) => e.status === 403);
+  accounts.get("other")!.suspendedAt = null;
+
+  // 沒開通的人還是不能用開發者專區自己的頁面
+  const page = await call("POST", "/api/developer/quote", { user: "walkin", body: { model: T2I, input: { prompt: "a cat" } } });
+  assert.equal(page.status, 403);
+  assert.equal(relaySettings({ RELAY_SITE_MARKUP: "0.5" }).siteMarkup, 2, "網站標準價不能設成低於成本");
+  assert.equal(relaySettings({ RELAY_SITE_MARKUP: "2.5" }).siteMarkup, 2.5);
+  ({ quoteUsd, quoteEstimated } = before);
+});
+
+await test("AI+ 對話：依模型的參數規格組請求、挑給 AI 的清單", async () => {
+  const P = (name: string, extra: Record<string, unknown> = {}) => ({ name, type: "string", required: false, description: "", ...extra });
+  const base = { model: "x", prompt: "海邊", ratio: "9:16", seconds: 6, useImage: false, image: null };
+  // 比例欄位、秒數選項（挑最接近的）、720p
+  const video = [P("prompt", { required: true }), P("aspect_ratio", { enum: ["16:9", "9:16"] }), P("duration", { type: "integer", enum: [5, 10] }), P("resolution", { enum: ["1080p", "720p"] }), P("image")];
+  assert.deepEqual(chatModelInput(video, { ...base, kind: "video" }), { prompt: "海邊", aspect_ratio: "9:16", duration: 5, resolution: "720p" });
+  assert.deepEqual(chatModelInput(video, { ...base, kind: "video", useImage: true, image: "https://cdn.example/a.jpg" }),
+    { prompt: "海邊", image: "https://cdn.example/a.jpg", aspect_ratio: "9:16", duration: 5, resolution: "720p" });
+  // 沒有比例欄位：從尺寸裡挑同比例、至少一百萬像素裡最小的
+  const image = [P("prompt", { required: true }), P("size", { enum: ["512*512", "1024*1024", "2048*2048", "720*1280", "1440*2560"] }), P("images", { type: "array", items: "string" })];
+  assert.deepEqual(chatModelInput(image, { ...base, kind: "image", ratio: "1:1" }), { prompt: "海邊", size: "1024*1024" });
+  assert.deepEqual(chatModelInput(image, { ...base, kind: "image" }), { prompt: "海邊", size: "1440*2560" });
+  assert.deepEqual(chatModelInput(image, { ...base, kind: "image", ratio: "4:3" }), { prompt: "海邊" }, "沒有同比例的就用模型預設");
+  assert.deepEqual(chatModelInput(image, { ...base, kind: "image", ratio: "1:1", image: "https://cdn.example/a.jpg" }), { prompt: "海邊", images: ["https://cdn.example/a.jpg"], size: "1024*1024" });
+  // 必填的圖片欄位優先；遮罩、結尾圖不算
+  const edit = [P("prompt", { required: true }), P("mask_image"), P("end_image"), P("reference_images", { type: "array", items: "string" }), P("image_url", { required: true })];
+  assert.deepEqual(chatModelInput(edit, { ...base, kind: "image", image: "https://cdn.example/a.jpg" }), { prompt: "海邊", image_url: "https://cdn.example/a.jpg" });
+  // 組不出來的：沒有提示詞欄位、一定要圖卻沒有圖、要圖卻沒有圖片欄位、還有別的必填素材
+  assert.equal(chatModelInput([P("lyrics", { required: true })], { ...base, kind: "image" }), null);
+  assert.equal(chatModelInput(edit, { ...base, kind: "image" }), null);
+  assert.equal(chatModelInput([P("prompt")], { ...base, kind: "image", image: "https://cdn.example/a.jpg" }), null);
+  assert.equal(chatModelInput([P("prompt"), P("video_url", { required: true })], { ...base, kind: "video" }), null);
+  assert.equal(chatModelInput([P("prompt"), P("voice_id", { required: true })], { ...base, kind: "video" }), null);
+  // 其他必填欄位：有預設用預設、有選項用第一個、開關給關；範例網址不拿來用
+  assert.deepEqual(chatModelInput([P("prompt"), P("style", { required: true, enum: ["anime", "photo"] }), P("steps", { type: "integer", required: true, default: 30 }), P("hd", { type: "boolean", required: true })], { ...base, kind: "image" }),
+    { prompt: "海邊", style: "anime", steps: 30, hd: false });
+  assert.equal(chatModelInput([P("prompt"), P("webhook_target", { required: true, default: "https://example.com/hook" })], { ...base, kind: "image" }), null);
+  // 秒數是數字範圍
+  assert.equal(chatModelInput([P("prompt"), P("duration", { type: "integer", minimum: 4, maximum: 8 })], { ...base, kind: "video", seconds: 30 })!.duration, 8);
+
+  // 清單：使用者提到的排最前面；只有圖片與影片、文字或圖生的功能
+  assert.deepEqual(modelWords("我想用可靈 做，或是 Flux.1 也可以"), ["flux.1", "kling"]);
+  const B = (id: string, type: string, features: string[], hot = false) => ({ id, name: id, type, vendor: id.split("/")[0], features, hot, from_price: { credits: 2 }, price_unit: "image" });
+  const list = [B("a/one", "image", ["t2i"], true), B("kwaivgi/kling-v3/i2v", "video", ["i2v"]), B("a/tts", "audio", ["t2a"], true), B("a/up", "image", ["tool"]), B("a/both", "video", ["t2v", "i2v"], true), B("a/ref", "video", ["r2v"])];
+  const menu = chatModelMenu(list, "用可靈做");
+  assert.deepEqual(menu.map(m => m.id), ["kwaivgi/kling-v3/i2v", "a/one", "a/both"]);
+  assert.deepEqual(menu.map(m => m.image), ["required", "no", "optional"]);
+  assert.equal(chatModelMenu(Array.from({ length: 80 }, (_, i) => B(`v${i}/m`, "image", ["t2i"])), "").length, 40);
+  // 同一家同一類最多兩個系列；一個系列只放一個不用圖的、一個用圖的；要兩張圖或影片素材的不放；指名的不受限
+  const crowd = [B("a/s1/text-to-image", "image", ["t2i"]), B("a/s1/sequential", "image", ["t2i"]), B("a/s1/text-to-image-fast", "image", ["t2i"]), B("a/s1/edit", "image", ["i2i"]),
+    B("a/s2/text-to-image", "image", ["t2i"]), B("a/zeta/text-to-image", "image", ["t2i"]), B("a/zeta/text-to-video", "video", ["t2v"]), B("a/s9/start-end-to-video", "video", ["i2v"]), B("b/up/upscaler", "image", ["i2i"])];
+  assert.deepEqual(chatModelMenu(crowd, "").map(m => m.id), ["a/s1/text-to-image", "a/s1/edit", "a/s2/text-to-image", "a/zeta/text-to-video"]);
+  assert.deepEqual(chatModelMenu(crowd, "我要 zeta").map(m => m.id), ["a/zeta/text-to-image", "a/zeta/text-to-video", "a/s1/text-to-image", "a/s1/edit"]);
+  assert.equal(chatModelLine(menu[0]), "  - kwaivgi/kling-v3/i2v｜kwaivgi/kling-v3/i2v｜影片｜一定要有圖｜約 2 積分起（每 image）");
 });
 
 await test("MCP 工具：繞回同一組端點", async () => {

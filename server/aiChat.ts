@@ -2,6 +2,8 @@
  * AI+ 對話框：使用者用講的，AI 回一句話，需要時附一個動作（shared/aiChat.ts）。
  *
  *   POST /api/ai-chat  { messages: [{ role, text, action? }], hasImage, imageUrl? }  →  { reply, action, suggestions }
+ *   POST /api/ai-chat/model       按了模型市集那種卡片的「開始製作」（server/aiChatModels.ts），這裡才扣積分
+ *   GET  /api/ai-chat/model/:id   查那個任務做好了沒
  *
  * 這個路由只負責「想」，不生成任何東西、也不扣積分：動作由使用者在畫面上按「開始製作」，
  * 才送到網站原本的生成路由。走 AtlasCloud 的 Seed 模型，對使用者免費，
@@ -15,6 +17,8 @@ import { dramaVoiceMenu } from "@shared/dramaVoices";
 import { IMAGE_RATIOS } from "@shared/imageSizes";
 import { IMAGE_COST, IMAGE_MODELS, type ImageModelKey, MIN_TOPUP, SUBSCRIPTION_PLANS, TEXT_IMAGE_COST, VIDEO_MODELS, VIDEO_SECONDS } from "@shared/pricing";
 import { ATLAS_SEED_MODEL, createAtlasSeedClient } from "./atlasSeed";
+import { chatModelLine, type ChatMenuModel, type ChatModels } from "./aiChatModels";
+import { RelayError } from "./modelRelay";
 import { languageNote, requestLang, type RequestLang } from "./lang";
 import { DE_AI_NOTE } from "./deAi";
 
@@ -53,13 +57,27 @@ export function parseChatInput(body: any): { turns: ChatTurn[]; hasImage: boolea
   }
   while (turns.length && turns[0].role === "assistant") turns.shift();
   if (!turns.length || turns[turns.length - 1].role !== "user") throw new AiChatError(400, "請先輸入想說的話。");
-  // 目前那張圖的位置：只收本站上傳路徑或 https 網址，真正能不能讀由載入的那一端再檢查。
-  const rawUrl = typeof body?.imageUrl === "string" ? body.imageUrl.trim() : "";
-  const imageUrl = hasImage && rawUrl.length <= 600 && ((/^\/objects\/[\w./-]+$/.test(rawUrl) && !rawUrl.includes("..")) || /^https:\/\/[^\s]+$/.test(rawUrl)) ? rawUrl : null;
-  return { turns, hasImage, imageUrl };
+  return { turns, hasImage, imageUrl: hasImage ? chatImageUrl(body?.imageUrl) : null };
 }
 
-export function chatSystemPrompt(hasImage: boolean, lang: RequestLang = "zh", characters: ChatCharacter[] = [], seesImage = false): string {
+/** 目前那張圖的位置：只收本站上傳路徑或 https 網址，真正能不能讀由載入的那一端再檢查。 */
+export function chatImageUrl(raw: unknown): string | null {
+  const url = typeof raw === "string" ? raw.trim() : "";
+  return url && url.length <= 600 && ((/^\/objects\/[\w./-]+$/.test(url) && !url.includes("..")) || /^https:\/\/[^\s]+$/.test(url)) ? url : null;
+}
+
+export function chatSystemPrompt(hasImage: boolean, lang: RequestLang = "zh", characters: ChatCharacter[] = [], seesImage = false, menu: ChatMenuModel[] = []): string {
+  const more = menu.length ? `
+【更多模型】除了上面內建的，下面這些模型你也可以直接用（從模型市集挑出來的）。
+- 寫法：{"type":"model","model":"代號","kind":"image","prompt":"…","ratio":"9:16","seconds":5,"useImage":false}
+- model 填下面的代號，一字不差。kind 照清單的類型寫：圖片是 image，影片是 video。seconds 只有影片要寫。prompt 的寫法和做圖、做影片一樣。
+- 什麼時候用：他指名的模型或廠牌不在內建清單裡；或他要的效果，這裡有明顯更適合的模型。一般的需求照舊用內建的，不要為了換而換。劇情和劇本一律照【劇情與劇本】。
+- 要用目前那張圖（useImage 給 true）時，只能挑「可用圖」或「一定要有圖」的；標「一定要有圖」的，沒有圖就不要選。
+- 用了這裡的模型，在 reply 用一句白話說為什麼挑它，講名稱就好，不要唸代號。價格以卡片為準，不要自己報。
+- 他指名的模型不在內建、也不在這份清單裡，就老實說目前沒有，並從清單裡推薦一個最接近的。
+- 清單（代號｜名稱｜類型｜要不要圖｜參考價）：
+${menu.map(chatModelLine).join("\n")}
+` : "";
   const cast = characters.length
     ? `他在網站上存好的人物，都有照片：
 ${characters.map(c => `  - ${c.key}：${c.name}${c.description ? `，${c.description}` : ""}`).join("\n")}
@@ -78,6 +96,8 @@ ${characters.map(c => `  - ${c.key}：${c.name}${c.description ? `，${c.descrip
 - 口語、簡短，每次一到三句，不用專有名詞，不用條列和 Markdown。
 - 需求夠清楚就直接給動作，缺的細節自己做合理的設計；只有完全猜不到要做什麼時才反問，一次只問一件事。
 - 只是聊天或詢問時，正常回答，action 給 null。
+- 很多人是用語音輸入的：字可能有同音錯字、沒有標點、句子斷斷續續。照意思去理解，不要糾正他的用字，也不要因為字怪就反問。
+- 你的回覆可能會被唸出來給他聽：不要用表情符號、括號補充和網址。
 - ${seesImage ? "目前那張圖附在使用者最後一則訊息裡，你看得到。照圖裡實際的內容來設計，不要亂猜看不清楚的地方。" : "你看不到圖片內容，不要假裝看到。"}不要說「已經做好了」：你給動作後，畫面會出現一張卡片，使用者按「開始製作」才會做、才會扣積分。
 - 不要自己報這次要扣幾積分，卡片會顯示。不知道的事就說不知道；帳務、退款、故障請他按右下角的客服留言。
 
@@ -126,7 +146,7 @@ ${videos}
 - 需求明顯適合別的才換，例如圖上要寫字用 gpt。會變貴的影片模型，只有他要求高品質、動作很細緻，或說不在意價格時才選。
 - 換成別的模型時，在 reply 用一句白話說為什麼。他問哪個模型好，就比較優缺點並給一個建議。只能說上面寫的特點，不要編造。
 - 卡片上可以自己換模型，也會顯示各自的積分。
-
+${more}
 【使用者的角色】${cast}
 
 【目前那張圖】${hasImage ? `有。使用者剛上傳的，或剛做好的那一張。
@@ -164,7 +184,7 @@ export function parseChatAnswer(raw: string, hasImage: boolean, characters: Chat
   if (!json) return text && !text.includes("{") ? { reply: text.slice(0, 2000), action: null, suggestions: [] } : null;
   // AI 指定了角色：把角色的照片當成這次要用的圖（代號不在清單裡就當作沒指定）。
   const picked = json.action && typeof json.action === "object" ? characters.find(c => c.key === json.action.character) : undefined;
-  const usesImage = picked && (json.action.type === "image" || json.action.type === "video");
+  const usesImage = picked && (json.action.type === "image" || json.action.type === "video" || json.action.type === "model");
   const action = parseChatAction(usesImage ? { ...json.action, useImage: true } : json.action, hasImage || !!picked);
   const reply = typeof json.reply === "string" ? json.reply.trim().slice(0, 2000) : "";
   if (!reply) return null;
@@ -213,7 +233,19 @@ export type AiChatDeps = {
   listCharacters?: (userId: string) => Promise<{ name: string; description?: string | null; images: string[] }[]>;
   /** 把目前那張圖讀進來給 AI 看。沒接、讀不到或回 null 就照舊（AI 只知道有圖，看不到內容）。 */
   loadImage?: (url: string) => Promise<ChatImage | null>;
+  /** 模型市集裡的模型（server/aiChatModels.ts）。沒接就只有內建的模型。 */
+  models?: ChatModels;
 };
+
+/**
+ * AI 選了模型市集裡的模型：報得出價就補上名稱、類型、積分；
+ * 這個模型現在用不了，就退回內建的模型，照同一段提示詞做（replaced＝有退回）。
+ */
+export async function settleModelAction(models: ChatModels | undefined, userId: string, a: Extract<ChatAction, { type: "model" }>, imageUrl: string | null): Promise<{ action: ChatAction | null; replaced: boolean }> {
+  const found = models && userId ? await models.resolve(userId, a, a.useImage ? imageUrl : null) : null;
+  if (found) return { action: { ...a, name: found.name, kind: found.kind, cost: found.cost }, replaced: false };
+  return { action: parseChatAction({ type: a.kind, prompt: a.prompt, ratio: a.ratio, seconds: a.seconds, useImage: a.useImage }, true), replaced: true };
+}
 
 const STORY_REMINDER = "【提醒】使用者這次要的是劇情。照【劇情與劇本】的規則，用 video、model 給 muse，prompt 寫成分幕、標秒數的劇本，不要用數位人或其他模型的短片。";
 
@@ -238,7 +270,12 @@ export function registerAiChatRoutes(app: Express, deps: AiChatDeps) {
       const characters = userId && deps.listCharacters ? chatCharacters(await deps.listCharacters(userId).catch(() => [])) : [];
       // 圖片讀不到不擋對話，只是 AI 看不到內容。
       let image = imageUrl && deps.loadImage ? await deps.loadImage(imageUrl).catch(() => null) : null;
-      const systemFor = (sees: boolean) => chatSystemPrompt(hasImage, requestLang(req), characters, sees);
+      // 嵌入模式的積分在合作夥伴那邊，不開放模型市集的模型。
+      const models = req.session?.embed ? undefined : deps.models;
+      const said = turns.filter(t => t.role === "user").slice(-3).map(t => t.content).join(" ");
+      const menu = models && userId ? await models.menu(userId, said) : [];
+      const lang = requestLang(req);
+      const systemFor = (sees: boolean) => chatSystemPrompt(hasImage, lang, characters, sees, menu);
       const story = wantsStory(turns);
       for (let attempt = 0; attempt < 2; attempt++) {
         // 要劇情卻只給了數位人或單支影片：提醒一次再問。第二次照給，不讓對話卡住。
@@ -254,7 +291,13 @@ export function registerAiChatRoutes(app: Express, deps: AiChatDeps) {
         }
         if (raw === null) throw new AiChatError(422, "這個內容沒辦法幫忙，請換個說法或主題再試。");
         const answer = parseChatAnswer(raw, hasImage, characters);
-        if (answer && !(story && attempt === 0 && (answer.action?.type === "avatar" || (answer.action?.type === "video" && answer.action.model !== "muse")))) return res.json(answer);
+        if (!answer || (story && attempt === 0 && (answer.action?.type === "avatar" || answer.action?.type === "model" || (answer.action?.type === "video" && answer.action.model !== "muse")))) continue;
+        if (answer.action?.type === "model") {
+          const settled = await settleModelAction(models, userId, answer.action, answer.image?.url ?? imageUrl);
+          answer.action = settled.action;
+          if (settled.replaced && lang === "zh") answer.reply = `${answer.reply} 不過這個模型現在不能用，我先改用內建的模型來做。`.slice(0, 2000);
+        }
+        return res.json(answer);
       }
       throw new AiChatError(502, "AI 沒有回覆，請再說一次。");
     } catch (error: any) {
@@ -262,5 +305,34 @@ export function registerAiChatRoutes(app: Express, deps: AiChatDeps) {
       console.error("AI chat failed:", error?.message || error);
       res.status(500).json({ error: "AI 對話失敗，請稍後再試。" });
     }
+  });
+
+  /* 模型市集那種卡片：按「開始製作」才到這裡，報價、上限、扣退款都走中轉站那一套。 */
+  const modelError = (res: Response, error: any) => {
+    if (error instanceof AiChatError || error instanceof RelayError) return res.status(error.status).json({ error: error.message });
+    console.error("AI chat model failed:", error?.message || error);
+    res.status(500).json({ error: "送出失敗，沒有扣積分，請再試一次。" });
+  };
+  app.post("/api/ai-chat/model", deps.requireAuth, async (req, res) => {
+    try {
+      const userId = req.session?.userId ? String(req.session.userId) : "";
+      if (!deps.models || !userId || req.session?.embed) throw new AiChatError(403, "這裡不能使用這個模型，請再說一次，我換一個做法。");
+      const action = parseChatAction({ ...req.body, type: "model" }, true);
+      const requestId = typeof req.body?.request_id === "string" && /^[\w-]{6,80}$/.test(req.body.request_id) ? req.body.request_id : "";
+      const max = Number(req.body?.max_credits);
+      if (!action || action.type !== "model" || !requestId || !(max > 0) || !Number.isFinite(max)) throw new AiChatError(400, "內容有誤，請再說一次。");
+      const image = action.useImage ? chatImageUrl(req.body?.image) : null;
+      if (action.useImage && !image) throw new AiChatError(400, "請先上傳一張照片。");
+      const job = await deps.models.start(userId, action, image, max, requestId);
+      res.status(202).json({ id: job.id, status: job.status });
+    } catch (error) { modelError(res, error); }
+  });
+  app.get("/api/ai-chat/model/:id", deps.requireAuth, async (req, res) => {
+    try {
+      const userId = req.session?.userId ? String(req.session.userId) : "";
+      if (!deps.models || !userId) throw new AiChatError(404, "找不到這個任務。");
+      res.setHeader("Cache-Control", "no-store");
+      res.json(await deps.models.job(userId, req.params.id));
+    } catch (error) { modelError(res, error); }
   });
 }

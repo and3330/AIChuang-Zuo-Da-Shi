@@ -3,7 +3,8 @@
 import express from "express";
 import type { AddressInfo } from "node:net";
 import assert from "node:assert/strict";
-import { chatSystemPrompt, createChatLimiter, parseChatAnswer, parseChatInput, registerAiChatRoutes, wantsStory, withImage } from "../server/aiChat";
+import { chatSystemPrompt, createChatLimiter, parseChatAnswer, parseChatInput, registerAiChatRoutes, settleModelAction, wantsStory, withImage } from "../server/aiChat";
+import type { ChatModels } from "../server/aiChatModels";
 import { siteCharacterImages } from "../server/agentMcpStore";
 import { CHAT_MAX_CHARS, CHAT_MAX_TURNS, chatActionCost, chatActionRequest, chatModelOptions, isChatScript, parseChatAction } from "../shared/aiChat";
 import { AVATAR_MAX_CHARS, avatarHoldCost } from "../shared/avatarVideo";
@@ -22,6 +23,32 @@ async function main() {
   const wild = parseChatAction({ type: "video", prompt: "海", seconds: 999, ratio: "21:9", model: "wan", resolution: "8k" }, false) as any;
   assert.deepEqual([wild.seconds, wild.ratio, wild.resolution], [12, "16:9", "720p"]);
   assert.equal((parseChatAction({ type: "avatar", text: "好".repeat(500), voice: "nobody" }, true) as any).text.length, AVATAR_MAX_CHARS);
+
+  // 模型市集的模型：代號要像樣；名稱、類型、積分由伺服器填，沒填就是 0（伺服器不會收 0 的）。
+  for (const bad of [{ type: "model", model: "a b", prompt: "貓" }, { type: "model", model: "acme/x", prompt: "" }, { type: "model", model: "acme/x", prompt: "裸體" }, { type: "model", prompt: "貓" }]) {
+    assert.equal(parseChatAction(bad, true), null, JSON.stringify(bad));
+  }
+  assert.deepEqual(parseChatAction({ type: "model", model: "acme/x-1.0/t2v", kind: "video", prompt: "海", ratio: "abc", seconds: 999, useImage: true, cost: "12.34567", name: "X".repeat(99) }, false),
+    { type: "model", model: "acme/x-1.0/t2v", name: "X".repeat(60), kind: "video", prompt: "海", ratio: "9:16", seconds: 60, useImage: false, cost: 12.346 });
+  const market = parseChatAction({ type: "model", model: "acme/x", prompt: "貓", cost: -5 }, true)!;
+  assert.deepEqual(market, { type: "model", model: "acme/x", name: "acme/x", kind: "image", prompt: "貓", ratio: "1:1", seconds: 5, useImage: false, cost: 0 });
+  assert.equal(chatActionCost({ ...market, cost: 7 } as any), 7);
+  assert.deepEqual(chatModelOptions(market), []);
+  assert.deepEqual(chatActionRequest({ ...market, cost: 7, useImage: true } as any, "/objects/uploads/a", "msg-1"),
+    { url: "/api/ai-chat/model", body: { model: "acme/x", kind: "image", prompt: "貓", ratio: "1:1", seconds: 5, useImage: true, image: "/objects/uploads/a", max_credits: 7, request_id: "msg-1" } });
+  assert.equal(chatActionRequest({ ...market, cost: 7 } as any, "/objects/uploads/a", "msg-1").body.image, null);
+  // 報得出價就補上名稱與積分；報不出來就退回內建模型，照同一段提示詞做
+  const fakeModels = (found: any) => ({ resolve: async () => found }) as unknown as ChatModels;
+  assert.deepEqual(await settleModelAction(fakeModels({ name: "X 模型", kind: "video", cost: 30 }), "u1", market as any, null),
+    { action: { ...market, name: "X 模型", kind: "video", cost: 30 }, replaced: false });
+  assert.deepEqual(await settleModelAction(fakeModels(null), "u1", market as any, null),
+    { action: { type: "image", prompt: "貓", ratio: "1:1", model: "seedream", useImage: false }, replaced: true });
+  assert.deepEqual((await settleModelAction(undefined, "u1", { ...market, kind: "video", seconds: 40 } as any, null)).action,
+    { type: "video", prompt: "貓", ratio: "1:1", seconds: 12, model: "wan", resolution: "720p", useImage: false });
+  // 提示詞：有清單才出現【更多模型】
+  assert.ok(!chatSystemPrompt(false).includes("【更多模型】"));
+  const withMenu = chatSystemPrompt(false, "zh", [], false, [{ id: "acme/x", name: "X 模型", kind: "image", image: "optional", from: 2, unit: null }]);
+  assert.ok(withMenu.includes("【更多模型】") && withMenu.includes("acme/x｜X 模型｜圖片｜可用圖｜約 2 積分起") && withMenu.includes('"type":"model"'));
 
   // 換模型：每個選項都合法、價格各自算；改圖與數位人沒得換；沒有的比例保持橫直方向。
   const pick = parseChatAction({ type: "video", prompt: "海", ratio: "4:3", model: "wan", seconds: 5 }, false)!;
@@ -98,6 +125,7 @@ async function main() {
   let lastSystem = "";
   let replies: Array<string | null | Error> = [];
   let loadedUrl = ''; let loadFails = false; let rejectImage = false; let lastImage: any = null;
+  let menuList: any[] = []; let menuSaid = ""; let resolved: any = null; let resolveArgs: any[] = []; let startError: Error | null = null; const started: any[][] = [];
   const app = express();
   app.use(express.json());
   app.use((req: any, _res, next) => { req.session = { userId: "u1" }; next(); });
@@ -105,6 +133,12 @@ async function main() {
     requireAuth: (_req, res, next) => (signedIn ? next() : res.status(401).json({ error: "請先登入" })),
     listCharacters: async () => cast,
     loadImage: async (u) => { loadedUrl = u; if (loadFails) throw new Error('x'); return { mediaType: 'image/jpeg', data: 'QUJD' }; },
+    models: {
+      menu: async (_u: string, said: string) => { menuSaid = said; return menuList; },
+      resolve: async (...args: any[]) => { resolveArgs = args; return resolved; },
+      start: async (...args: any[]) => { if (startError) throw startError; started.push(args); return { id: "job-1", status: "processing" }; },
+      job: async (u: string, id: string) => ({ id, kind: "image", status: "completed", url: `https://cdn.example/${u}.png`, error: null }),
+    } as unknown as ChatModels,
     complete: async (system, _turns, image) => { lastSystem = system; lastImage = image ?? null; calls += 1; if (image && rejectImage) throw new Error('no vision'); const r = replies.shift() ?? null; if (r instanceof Error) throw r; return r; },
     configured: () => ready, limit: () => blocked,
   });
@@ -219,6 +253,42 @@ async function main() {
     await post({ hasImage: false, imageUrl: "/objects/uploads/pic1", messages: pic.messages }); assert.equal(loadedUrl, "");
     assert.equal((withImage([{ role: "user", content: "嗨" }], { mediaType: "image/jpeg", data: "QQ" })[0] as any).content[0].type, "image");
     assert.deepEqual(withImage([{ role: "user", content: "嗨" }], null), [{ role: "user", content: "嗨" }]);
+    // 模型市集的模型：清單放進提示詞；AI 選了就報價補上名稱與積分；報不出來退回內建模型
+    menuList = [{ id: "acme/x", name: "X 模型", kind: "video", image: "optional", from: 9, unit: null }];
+    resolved = { name: "X 模型", kind: "video", cost: 42 };
+    const modelReply = '{"reply":"用 X 模型做","action":{"type":"model","model":"acme/x","kind":"video","prompt":"海邊日出","ratio":"16:9","seconds":8}}';
+    replies = [modelReply];
+    const picked = await post({ messages: [{ role: "user", text: "用 X 模型做海邊日出" }] });
+    assert.ok(lastSystem.includes("【更多模型】") && menuSaid.includes("X 模型"));
+    assert.deepEqual(picked.body.action, { type: "model", model: "acme/x", name: "X 模型", kind: "video", prompt: "海邊日出", ratio: "16:9", seconds: 8, useImage: false, cost: 42 });
+    assert.equal(resolveArgs[0], "u1");
+    resolved = null; replies = [modelReply];
+    const backup = await post({ messages: [{ role: "user", text: "用 X 模型做海邊日出" }] });
+    assert.equal(backup.body.action.type, "video"); assert.equal(backup.body.action.model, "wan"); assert.match(backup.body.reply, /內建的模型/);
+    menuList = [];
+    // 按「開始製作」：缺東西在扣款前擋下；通過才交給中轉站；中轉站的錯誤原樣回給使用者
+    const go = async (body: unknown) => {
+      const r = await fetch(`${url}/model`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+      return { status: r.status, body: await r.json() as any };
+    };
+    const card = { model: "acme/x", kind: "video", prompt: "海邊日出", ratio: "16:9", seconds: 8, useImage: false, image: null, max_credits: 42, request_id: "msg-000001" };
+    for (const bad of [{ ...card, request_id: "" }, { ...card, max_credits: 0 }, { ...card, model: "a b" }, { ...card, prompt: "裸體" }, { ...card, useImage: true }, { ...card, useImage: true, image: "http://x/a.jpg" }]) {
+      assert.equal((await go(bad)).status, 400, JSON.stringify(bad));
+    }
+    assert.equal(started.length, 0);
+    const sent = await go({ ...card, useImage: true, image: "/objects/uploads/pic1", cost: 1, name: "騙人的" });
+    assert.equal(sent.status, 202); assert.deepEqual(sent.body, { id: "job-1", status: "processing" });
+    assert.deepEqual(started[0].slice(0, 1).concat(started[0].slice(2)), ["u1", "/objects/uploads/pic1", 42, "msg-000001"]);
+    assert.equal(started[0][1].model, "acme/x");
+    const { RelayError } = await import("../server/modelRelay");
+    startError = new RelayError(402, "insufficient_credits", "積分不足：這次需要 42 積分。");
+    const poor = await go(card);
+    assert.equal(poor.status, 402); assert.match(poor.body.error, /積分不足/);
+    startError = null;
+    const jobSeen = await (await fetch(`${url}/model/job-1`)).json() as any;
+    assert.deepEqual(jobSeen, { id: "job-1", kind: "image", status: "completed", url: "https://cdn.example/u1.png", error: null });
+    signedIn = false; assert.equal((await go(card)).status, 401); signedIn = true;
+
     console.error = () => {};
     replies = [new Error("Bearer secret")];
     const failed = await post(hi);

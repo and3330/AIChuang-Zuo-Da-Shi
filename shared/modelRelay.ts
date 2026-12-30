@@ -10,6 +10,8 @@ export const RELAY_DEFAULTS = {
   markup: 1.4,
   /** 大量使用者（近 30 天中轉站消費達門檻）。 */
   markupVolume: 1.3,
+  /** 沒開通開發者 STUDIO 的帳號，在 AI+ 對話裡用這些模型的倍數（網站標準價：成本約 2 倍），並進位到整數積分。 */
+  siteMarkup: 2,
   /** 近 30 天中轉站消費幾積分算大量。 */
   volumeThresholdCredits: 5000,
   usdTwd: 32,
@@ -42,6 +44,11 @@ export function relayPriceMilli(costUsd: number, o: { usdTwd: number; markup: nu
   if (!Number.isFinite(costUsd) || costUsd <= 0) return 0;
   const credits = (costUsd * o.usdTwd * o.markup) / (o.creditTwd ?? 1);
   return Math.max(1, Math.ceil(credits * MILLI - 1e-9));
+}
+
+/** 進位到整數積分（還是毫積分）。沒有零頭帳的帳號用這個，扣和退都是整數。 */
+export function wholeCreditMilli(milli: number): number {
+  return Math.ceil(milli / MILLI - 1e-9) * MILLI;
 }
 
 /** 毫積分 → 給人看的三種幣別。 */
