@@ -3,6 +3,7 @@ import MetaEvents from "@/components/MetaEvents";
 import { sendMetaEvent } from "@/lib/metaPixel";
 import { SIGNUP_CREDITS } from "@shared/pricing";
 import { tr, getLang, trServer } from "@/lib/i18n";
+import { SaveImageSheet } from "@/components/SaveImageSheet";
 import { useState, useEffect, lazy, Suspense, type ReactNode } from "react";
 import { Switch, Route, Link, Redirect, useLocation } from "wouter";
 import { queryClient, apiRequest, getQueryFn } from "./lib/queryClient";
@@ -559,6 +560,7 @@ function App() {
       <AppContent />
       <MobileTabBar />
       <AiChat />
+      <SaveImageSheet />
       <EmbedBar />
       <PersonalExtras />
     </QueryClientProvider>

@@ -1,5 +1,6 @@
 import { takeBrief } from "@/lib/aiChat";
 import { tr, localizeLibrary, getLang, trServer } from "@/lib/i18n";
+import { saveImage } from "@/lib/saveImage";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Link, useLocation } from "wouter";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -1118,7 +1119,7 @@ export default function PhotosetPage({ variant = "studio" }: { variant?: Variant
                               </button>
                             )}
                             <Link href={`/edit?image=${encodeURIComponent(url)}`}><span className="min-h-8 px-2 rounded-full bg-black/60 text-white text-[0.6875rem] flex items-center hover:bg-black/80 cursor-pointer" title={tr("到編輯器修改這張圖")}>{tr("編輯")}</span></Link>
-                            <a href={url} download={`photoset-${idx + 1}.jpg`} target="_blank" rel="noreferrer" className="w-8 h-8 rounded-full bg-black/60 text-white flex items-center justify-center hover:bg-black/80" title={tr("下載")}><i className="fas fa-download text-xs" /></a>
+                            <a href={url} download={`photoset-${idx + 1}.jpg`} target="_blank" rel="noreferrer" onClick={e => { e.preventDefault(); saveImage(url, `photoset-${idx + 1}.jpg`); }} className="w-8 h-8 rounded-full bg-black/60 text-white flex items-center justify-center hover:bg-black/80" title={tr("下載")}><i className="fas fa-download text-xs" /></a>
                           </div>
                         </SensitiveGate>
                       ) : g.status === "failed" ? (

@@ -1,4 +1,5 @@
 import { tr, trServer } from "@/lib/i18n";
+import { saveImage } from "@/lib/saveImage";
 import { FOUR_VIEW_COST } from "@shared/pricing";
 import { useState, useRef, useEffect } from "react";
 import { Link } from "wouter";
@@ -96,7 +97,7 @@ function FourViewGrid({ urls, status }: { urls: FourViewUrls | null | undefined;
               <button onClick={e => { e.stopPropagation(); step(1); }} className="absolute right-3 top-1/2 -translate-y-1/2 w-11 h-11 rounded-full bg-black/60 text-white hover:bg-black/80" aria-label={tr("下一張")}><i className="fas fa-chevron-right" /></button>
             </>
           )}
-          <a href={urls![ready[zoomIndex].key]!} download target="_blank" rel="noreferrer" onClick={e => e.stopPropagation()}
+          <a href={urls![ready[zoomIndex].key]!} download target="_blank" rel="noreferrer" onClick={e => { e.preventDefault(); e.stopPropagation(); saveImage(urls![ready[zoomIndex].key]!, `character-${ready[zoomIndex].key}.jpg`); }}
             className="absolute bottom-4 left-1/2 -translate-x-1/2 px-4 h-10 rounded-full bg-white text-slate-900 text-sm font-medium flex items-center gap-2">
             <i className="fas fa-download text-xs" />{tr("下載")}
           </a>

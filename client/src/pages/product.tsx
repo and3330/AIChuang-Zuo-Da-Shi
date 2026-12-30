@@ -1,6 +1,7 @@
 import { takeBrief } from "@/lib/aiChat";
 import { appearanceNote } from "@shared/photosetPrompt";
 import { tr, trServer, getLang } from "@/lib/i18n";
+import { saveImage } from "@/lib/saveImage";
 import { useBatchRetry } from "@/hooks/use-batch-retry";
 import { useRef, useState } from "react";
 import { Link } from "wouter";
@@ -442,7 +443,7 @@ export default function ProductPage() {
       {preview && (
         <div className="fixed inset-0 z-[70] bg-black/85 flex items-center justify-center p-4" onClick={() => setPreview("")}>
           <img src={preview} alt={tr("放大檢視")} className="max-w-full max-h-full rounded-xl" />
-          <a href={preview} download target="_blank" rel="noreferrer" onClick={e => e.stopPropagation()}
+          <a href={preview} download target="_blank" rel="noreferrer" onClick={e => { e.preventDefault(); e.stopPropagation(); saveImage(preview, "product.jpg"); }}
             className="absolute bottom-6 min-h-11 px-5 rounded-full bg-white text-slate-900 text-sm font-semibold flex items-center"><i className="fas fa-download mr-2 text-xs" />{tr("下載")}</a>
         </div>
       )}

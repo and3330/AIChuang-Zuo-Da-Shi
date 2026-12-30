@@ -1,4 +1,5 @@
 import { dateLocale, tr, trServer } from "@/lib/i18n";
+import { saveImage, saveImages } from "@/lib/saveImage";
 import { VaultPicker } from "@/components/VaultPicker";
 import { GPT_IMAGE_2K_COST, GPT_IMAGE_COST, IMAGE_COST, IMAGE_MODELS, IMAGE_MODEL_KEYS, VIDEO_MODELS, VIDEO_MODEL_KEYS, WATERMARK_REMOVAL_COST, imageCost, textToImageCost, type ImageModelKey, type VideoModelKey } from "@shared/pricing";
 import { inGoldZone } from "@/lib/zone";
@@ -2825,10 +2826,7 @@ export default function Home({ section = "image" }: { section?: "image" | "video
                               <span className="absolute top-2 left-2 bg-blue-600 text-white text-xs px-2 py-0.5 rounded-full">{index + 1}</span>
                             </div>
                             <Button variant="outline" size="sm" className="w-full text-xs" onClick={() => {
-                              const link = document.createElement('a');
-                              link.href = url;
-                              link.download = `sequential-image-${index + 1}.png`;
-                              link.click();
+                              saveImage(url, `sequential-image-${index + 1}.png`);
                             }}>
                               <i className="fas fa-download mr-1"></i>{tr("下載")}
                             </Button>
@@ -2837,14 +2835,7 @@ export default function Home({ section = "image" }: { section?: "image" | "video
                       </div>
                       <div className="flex justify-center gap-3 pt-3">
                         <Button className="bg-blue-600 hover:bg-blue-700 text-white rounded-lg" onClick={() => {
-                          generation.generatedImageUrls?.forEach((url, index) => {
-                            setTimeout(() => {
-                              const link = document.createElement('a');
-                              link.href = url;
-                              link.download = `sequential-image-${index + 1}.png`;
-                              link.click();
-                            }, index * 300);
-                          });
+                          saveImages((generation.generatedImageUrls ?? []).map((url, index) => ({ url, name: `sequential-image-${index + 1}.png` })));
                         }}>
                           <i className="fas fa-download mr-2"></i>{tr("下載全部 ({0} 張)", { 0: generation.generatedImageUrls.length })}
                         </Button>
@@ -2902,10 +2893,7 @@ export default function Home({ section = "image" }: { section?: "image" | "video
                               <span className="absolute top-2 left-2 bg-purple-600 text-white text-xs px-2 py-0.5 rounded-full">{index + 1}</span>
                             </div>
                             <Button variant="outline" size="sm" className="w-full text-xs" onClick={() => {
-                              const link = document.createElement('a');
-                              link.href = url;
-                              link.download = `sequential-image-${index + 1}.png`;
-                              link.click();
+                              saveImage(url, `sequential-image-${index + 1}.png`);
                             }}>
                               <i className="fas fa-download mr-1"></i>{tr("下載")}
                             </Button>
@@ -2914,14 +2902,7 @@ export default function Home({ section = "image" }: { section?: "image" | "video
                       </div>
                       <div className="flex justify-center gap-3 pt-3">
                         <Button className="bg-purple-600 hover:bg-purple-700 text-white rounded-lg" onClick={() => {
-                          generation.generatedImageUrls?.forEach((url, index) => {
-                            setTimeout(() => {
-                              const link = document.createElement('a');
-                              link.href = url;
-                              link.download = `sequential-image-${index + 1}.png`;
-                              link.click();
-                            }, index * 300);
-                          });
+                          saveImages((generation.generatedImageUrls ?? []).map((url, index) => ({ url, name: `sequential-image-${index + 1}.png` })));
                         }}>
                           <i className="fas fa-download mr-2"></i>{tr("下載全部 ({0} 張)", { 0: generation.generatedImageUrls.length })}
                         </Button>
@@ -2972,10 +2953,7 @@ export default function Home({ section = "image" }: { section?: "image" | "video
                 {/* Action Buttons */}
                 <div className="mt-5 flex flex-wrap gap-3 justify-center">
                   <Button className="bg-blue-600 hover:bg-blue-700 text-white rounded-lg" onClick={() => {
-                    const link = document.createElement('a');
-                    link.href = generation.generatedImageUrl!;
-                    link.download = `ai-generated-${generation.id}.jpg`;
-                    link.click();
+                    saveImage(generation.generatedImageUrl!, `ai-generated-${generation.id}.jpg`);
                   }}>
                     <i className="fas fa-download mr-2"></i>{tr("下載結果")}
                   </Button>
@@ -3086,10 +3064,7 @@ export default function Home({ section = "image" }: { section?: "image" | "video
                       <p className="text-xs text-gray-500 p-2 bg-gray-50 rounded-lg truncate">"{gen.prompt}"</p>
                       {gen.status === "completed" && gen.generatedImageUrl && (
                         <Button size="sm" variant="outline" className="w-full text-xs" onClick={() => {
-                          const link = document.createElement('a');
-                          link.href = gen.generatedImageUrl!;
-                          link.download = `ai-batch-${index + 1}.jpg`;
-                          link.click();
+                          saveImage(gen.generatedImageUrl!, `ai-batch-${index + 1}.jpg`);
                         }}>
                           <i className="fas fa-download mr-1"></i>{tr("下載")}
                         </Button>
@@ -3101,14 +3076,7 @@ export default function Home({ section = "image" }: { section?: "image" | "video
                 {batchData.completedCount > 0 && (
                   <div className="mt-5 pt-4 border-t border-gray-100 flex flex-wrap gap-3 justify-center">
                     <Button className="bg-blue-600 hover:bg-blue-700 text-white rounded-lg" onClick={() => {
-                      batchData.generations.filter(g => g.status === "completed" && g.generatedImageUrl).forEach((gen, idx) => {
-                        setTimeout(() => {
-                          const link = document.createElement('a');
-                          link.href = gen.generatedImageUrl!;
-                          link.download = `ai-batch-${idx + 1}.jpg`;
-                          link.click();
-                        }, idx * 100);
-                      });
+                      saveImages(batchData.generations.filter(g => g.status === "completed" && g.generatedImageUrl).map((gen, idx) => ({ url: gen.generatedImageUrl!, name: `ai-batch-${idx + 1}.jpg` })));
                     }}>
                       <i className="fas fa-download mr-2"></i>{tr("下載全部 ({0} 張)", { 0: batchData.completedCount })}
                     </Button>
@@ -3316,7 +3284,7 @@ export default function Home({ section = "image" }: { section?: "image" | "video
                                   </span>
                                   {/* Image controls */}
                                   <div className="absolute top-2 right-2 flex gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
-                                    <a href={imgUrl} download={`scene-${idx + 1}.jpg`} target="_blank" onClick={e => e.stopPropagation()}
+                                    <a href={imgUrl} download={`scene-${idx + 1}.jpg`} target="_blank" onClick={e => { e.preventDefault(); e.stopPropagation(); saveImage(imgUrl, `scene-${idx + 1}.jpg`); }}
                                       className="w-7 h-7 bg-black/50 hover:bg-emerald-600 text-white rounded-full text-xs flex items-center justify-center" title={tr("下載圖片")}>
                                       <i className="fas fa-download text-xs"></i>
                                     </a>
@@ -3640,17 +3608,7 @@ export default function Home({ section = "image" }: { section?: "image" | "video
 
                       <div className="mt-5 pt-4 border-t border-gray-100 flex flex-wrap gap-3 justify-center">
                         <Button className="bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg" onClick={() => {
-                          scenes.filter(s => s.bunnyUrl || s.imageUrl).forEach((scene, idx) => {
-                            const url = scene.bunnyUrl || scene.imageUrl;
-                            if (!url) return;
-                            setTimeout(() => {
-                              const link = document.createElement('a');
-                              link.href = url;
-                              link.download = `story-${idx + 1}.jpg`;
-                              link.target = "_blank";
-                              link.click();
-                            }, idx * 150);
-                          });
+                          saveImages(scenes.filter(s => s.bunnyUrl || s.imageUrl).map((scene, idx) => ({ url: (scene.bunnyUrl || scene.imageUrl)!, name: `story-${idx + 1}.jpg` })));
                         }}>
                           <i className="fas fa-download mr-2"></i>{tr("下載全部圖片")}
                         </Button>

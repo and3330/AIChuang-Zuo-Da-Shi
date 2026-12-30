@@ -6,7 +6,6 @@ import { Link } from "wouter";
 import { useQuery } from "@tanstack/react-query";
 import { useUser } from "@/hooks/use-user";
 import { NavigationHeader } from "@/components/AppNav";
-import { Onboarding } from "@/components/Onboarding";
 
 // 創作中心：登入後的首頁。由上到下：
 //
@@ -115,7 +114,6 @@ export default function CreateHub() {
   return (
     <div className="min-h-screen">
       <NavigationHeader />
-      <Onboarding />
       <main className="max-w-5xl mx-auto px-4 sm:px-6 py-5 md:py-8 space-y-6">
         {/* 帳戶列：積分數字在右上角已經有了，這裡只留問候語與儲值 */}
         <section className="relative overflow-hidden bg-brand-night text-white rounded-2xl">

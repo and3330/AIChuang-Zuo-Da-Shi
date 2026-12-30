@@ -1,4 +1,5 @@
 import { tr, trAsset, assetQuery } from "@/lib/i18n";
+import { saveImage } from "@/lib/saveImage";
 import { useEffect, useState } from "react";
 import { Link, useLocation } from "wouter";
 import { inGoldZone, zonePath } from "@/lib/zone";
@@ -346,7 +347,7 @@ export default function LibraryPage() {
                   className="px-3 py-2 rounded-lg bg-indigo-600 text-white text-sm hover:bg-indigo-600 disabled:opacity-40">{tr("＋ 加入配方")}</button>
                 <button onClick={() => copy(preview.usage)} className="px-3 py-2 rounded-lg border border-[#e2e8f0] text-sm text-[#475569] hover:border-indigo-500" data-testid="button-asset-copy">{tr("複製描述")}</button>
                 {preview.imageUrl && (
-                  <a href={preview.imageUrl} target="_blank" rel="noreferrer" download className="px-3 py-2 rounded-lg border border-[#e2e8f0] text-sm text-[#475569] hover:border-indigo-500">{tr("下載圖片")}</a>
+                  <a href={preview.imageUrl} target="_blank" rel="noreferrer" download onClick={e => { e.preventDefault(); saveImage(preview.imageUrl!, "asset.jpg"); }} className="px-3 py-2 rounded-lg border border-[#e2e8f0] text-sm text-[#475569] hover:border-indigo-500">{tr("下載圖片")}</a>
                 )}
                 {isAdmin && (
                   <button onClick={() => { requeueMutation.mutate(preview.id); setPreview(null); }} disabled={requeueMutation.isPending}
