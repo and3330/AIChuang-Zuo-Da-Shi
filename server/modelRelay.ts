@@ -23,7 +23,7 @@ import type { RelayAccount, RelayJob, RelayModelOverride } from "@shared/schema"
 import { canUseNsfw, containsMinorTerms, containsNsfw } from "@shared/safety";
 import {
   MILLI, RELAY_DEFAULTS, RELAY_EXCLUSION_LABEL, RELAY_TERMS, RELAY_TERMS_VERSION,
-  relayExclusion, relayFeatures, relayKind, relayMoney, relayPriceMilli, relayVendor, type RelayExclusion, type RelayKind,
+  relayExclusion, relayFeatures, relayKind, relayMoney, relayPriceMilli, relayVendor, wholeCreditMilli, type RelayExclusion, type RelayKind,
 } from "@shared/modelRelay";
 
 /* ───────────────────────── settings ───────────────────────── */
@@ -32,6 +32,8 @@ export type RelaySettings = {
   enabled: boolean;
   markup: number;
   markupVolume: number;
+  /** AI+ 對話裡，沒開通的帳號用的倍數（網站標準價）。 */
+  siteMarkup: number;
   volumeThresholdCredits: number;
   usdTwd: number;
   creditTwd: number;
@@ -57,6 +59,7 @@ export function relaySettings(env: Record<string, string | undefined> = process.
     // 加價不能低於 1（不能賠本賣）。
     markup: num("RELAY_MARKUP", RELAY_DEFAULTS.markup, 1),
     markupVolume: num("RELAY_MARKUP_VOLUME", RELAY_DEFAULTS.markupVolume, 1),
+    siteMarkup: num("RELAY_SITE_MARKUP", RELAY_DEFAULTS.siteMarkup, 1),
     volumeThresholdCredits: num("RELAY_VOLUME_THRESHOLD_CREDITS", RELAY_DEFAULTS.volumeThresholdCredits, 0),
     usdTwd: num("USD_TWD_RATE", RELAY_DEFAULTS.usdTwd, 1),
     creditTwd: num("CREDIT_PRICE_TWD", RELAY_DEFAULTS.creditTwd, 0.01),
@@ -122,9 +125,10 @@ export interface RelayStore {
   enableAccount(userId: string, termsVersion: string): Promise<RelayAccount>;
   updateAccount(userId: string, patch: Partial<Pick<RelayAccount, "markupOverride" | "dailyCapCredits" | "suspendedAt">>): Promise<RelayAccount | undefined>;
   listAccounts(): Promise<RelayAccount[]>;
-  /** 扣毫積分：先用零頭，不夠才從主帳扣整數積分、找零留在零頭。餘額不足丟 RelayInsufficient。 */
+  /** 扣毫積分：先用零頭，不夠才從主帳扣整數積分、找零留在零頭。餘額不足丟 RelayInsufficient。
+   *  沒開通的帳號（AI+ 對話用）沒有零頭帳：金額一定是整數積分，直接從主帳扣。 */
   charge(userId: string, milli: number, description: string): Promise<void>;
-  /** 退毫積分：先進零頭，滿 1000 就換成 1 積分退回主帳。 */
+  /** 退毫積分：先進零頭，滿 1000 就換成 1 積分退回主帳。沒開通的帳號直接退整數積分。 */
   refund(userId: string, milli: number, description: string): Promise<void>;
   /** (userId, idempotencyKey) 已存在時丟 RelayIdempotencyRace。 */
   createJob(data: RelayJobCreate): Promise<RelayJob>;
@@ -167,6 +171,8 @@ export type RelayDeps = {
   storeImage?(userId: string, image: Buffer): Promise<{ url: string }>;
   /** 記一筆上游成本（後台「成本」分頁），失敗不影響任務。 */
   recordCost?(entry: { model: string; kind: RelayKind; usd: number }): void;
+  /** 任務成功結算後通知一次（AI+ 用它把成品放進作品庫），失敗不影響任務。 */
+  onJobDone?(job: RelayJob, outputs: string[], chargedCredits: number): void;
   requireAuth: (req: Request, res: Response, next: NextFunction) => void;
   requireAdmin: (req: Request, res: Response, next: NextFunction) => void;
   now?: () => number;
@@ -308,7 +314,8 @@ function outputExt(url: string, kind: RelayKind): string {
 
 /* ───────────────────────── service ───────────────────────── */
 
-export type RelayCaller = { userId: string; tokenId: string | null; tokenMaxCredits?: number | null };
+/** chat＝從 AI+ 對話來的：不用先開通；開通的照開發者價，沒開通的照網站標準價（整數積分）。 */
+export type RelayCaller = { userId: string; tokenId: string | null; tokenMaxCredits?: number | null; chat?: boolean };
 
 export function createRelayService(deps: RelayDeps) {
   const { store, upstream, settings } = deps;
@@ -396,10 +403,19 @@ export function createRelayService(deps: RelayDeps) {
     return acc;
   }
 
+  /** AI+ 對話用：不用開通，但功能關閉或帳號被停用時一樣不能用。 */
+  async function chatAccount(userId: string): Promise<RelayAccount | undefined> {
+    if (!settings.enabled) throw new RelayError(503, "relay_unavailable", "這些模型目前沒有開放。");
+    const acc = await store.getAccount(userId);
+    if (acc?.suspendedAt) throw new RelayError(403, "relay_suspended", "這個帳號暫時不能使用這些模型，請聯絡客服。");
+    return acc;
+  }
+
   const utcMidnight = () => { const d = new Date(now()); return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate())); };
   const secondsToMidnight = () => Math.max(1, Math.ceil((utcMidnight().getTime() + 86_400_000 - now()) / 1000));
 
-  async function markupFor(acc: RelayAccount | undefined, userId: string): Promise<{ markup: number; tier: "custom" | "volume" | "standard" }> {
+  async function markupFor(acc: RelayAccount | undefined, userId: string, chat = false): Promise<{ markup: number; tier: "custom" | "volume" | "standard" | "site" }> {
+    if (chat && !acc) return { markup: settings.siteMarkup, tier: "site" };
     if (acc?.markupOverride && acc.markupOverride >= 1) return { markup: acc.markupOverride, tier: "custom" };
     const spent = acc ? await store.spentMilliSince(userId, new Date(now() - 30 * 86_400_000)) : 0;
     return spent >= settings.volumeThresholdCredits * MILLI
@@ -420,8 +436,8 @@ export function createRelayService(deps: RelayDeps) {
   }
 
   /** 模型市集：所有開放的模型一次給，分類、搜尋、排序在瀏覽器做。順序照上游目錄（主打的在前）。 */
-  async function browse(userId: string) {
-    const { markup } = await markupFor(await store.getAccount(userId), userId);
+  async function browse(userId: string, chat = false) {
+    const { markup } = await markupFor(await store.getAccount(userId), userId, chat);
     return {
       models: (await openModels()).map(m => {
         const tags = m.tags.map(t => t.toUpperCase());
@@ -482,12 +498,13 @@ export function createRelayService(deps: RelayDeps) {
   /** 和黃金專區同一個資格。只用在網頁登入的請求。 */
   const goldRules = (user: RelayUser | undefined) => !!user && (!!user.isAdmin || canUseNsfw(user));
 
-  async function price(userId: string, modelId: string, rawInput: unknown, site: boolean) {
+  async function price(userId: string, modelId: string, rawInput: unknown, site: boolean, chat = false) {
     const m = await findModel(modelId);
     const kind = relayKind(m.type)!;
     const input = validateInput(await paramsFor(m), rawInput ?? {});
     const words = allText(input);
-    if (site && goldRules(await deps.getUser(userId))) {
+    // AI+ 對話一律用一般區的內容規則。
+    if (site && !chat && goldRules(await deps.getUser(userId))) {
       if (containsMinorTerms(words)) throw new RelayError(400, "minor_content", "這裡不接受與未成年人或學生相關的內容，請修改提示詞。");
     } else if (containsNsfw(words)) {
       throw new RelayError(400, "content_not_allowed", "這段提示詞包含目前無法生成的內容，請修改後再試。");
@@ -502,14 +519,17 @@ export function createRelayService(deps: RelayDeps) {
     }
     if (!(quoted.usd > 0)) throw new RelayError(503, "quote_unavailable", "暫時無法取得這個請求的價格，請稍後再試。");
     const acc = await store.getAccount(userId);
-    const { markup, tier } = await markupFor(acc, userId);
-    const milli = relayPriceMilli(quoted.usd, { ...moneyOpts, markup });
-    const holdMilli = quoted.estimated ? Math.ceil(milli * (1 + settings.estimateBuffer)) : milli;
+    const { markup, tier } = await markupFor(acc, userId, chat);
+    // 沒有零頭帳的帳號：一律整數積分。
+    const round = tier === "site" ? wholeCreditMilli : (n: number) => n;
+    const milli = round(relayPriceMilli(quoted.usd, { ...moneyOpts, markup }));
+    const holdMilli = quoted.estimated ? round(Math.ceil(milli * (1 + settings.estimateBuffer))) : milli;
     return { model: m, kind, payload, usd: quoted.usd, estimated: quoted.estimated, markup, tier, milli, holdMilli, account: acc };
   }
 
-  async function quote(userId: string, modelId: string, rawInput: unknown, site = false) {
-    const p = await price(userId, modelId, rawInput, site);
+  async function quote(userId: string, modelId: string, rawInput: unknown, site = false, chat = false) {
+    if (chat) await chatAccount(userId);
+    const p = await price(userId, modelId, rawInput, site, chat);
     const user = await deps.getUser(userId);
     const balanceMilli = (user?.credits ?? 0) * MILLI + (p.account?.carryMilli ?? 0);
     return {
@@ -518,13 +538,14 @@ export function createRelayService(deps: RelayDeps) {
       // 估算價會先多扣一些，完成後退回差額。
       hold: relayMoney(p.holdMilli, moneyOpts),
       estimated: p.estimated,
+      tier: p.tier,
       balance: relayMoney(balanceMilli, moneyOpts),
       enough: balanceMilli >= p.holdMilli,
     };
   }
 
   async function generate(caller: RelayCaller, body: { model: string; input: unknown; maxCredits?: number | null; idempotencyKey?: string | null }) {
-    await activeAccount(caller.userId);
+    if (caller.chat) await chatAccount(caller.userId); else await activeAccount(caller.userId);
     const hash = createHash("sha256").update(JSON.stringify([body.model, body.input ?? {}])).digest("hex");
     const key = body.idempotencyKey ?? null;
     if (key) {
@@ -536,7 +557,7 @@ export function createRelayService(deps: RelayDeps) {
     }
     if (!deps.storageReady()) throw new RelayError(503, "storage_unavailable", "儲存服務尚未就緒，暫時無法接受生成請求。");
 
-    const p = await price(caller.userId, body.model, body.input, caller.tokenId === null);
+    const p = await price(caller.userId, body.model, body.input, caller.tokenId === null, caller.chat === true);
     const need = p.holdMilli;
     const credits = (n: number) => Number((n / MILLI).toFixed(3));
 
@@ -572,7 +593,7 @@ export function createRelayService(deps: RelayDeps) {
       throw e;
     }
     try {
-      await store.charge(caller.userId, need, `開發者 STUDIO ${p.model.id}，${credits(need)} 積分`);
+      await store.charge(caller.userId, need, `${caller.chat ? "AI+ 模型" : "開發者 STUDIO"} ${p.model.id}，${credits(need)} 積分`);
     } catch (e) {
       await store.deleteJob(job.id);
       if (e instanceof RelayInsufficient) throw new RelayError(402, "insufficient_credits", `積分不足：這次需要 ${credits(need)} 積分。`);
@@ -651,9 +672,14 @@ export function createRelayService(deps: RelayDeps) {
     rehostFailures.delete(job.id);
     // 有實際金額就照實際算（不會比已扣的多）；沒有就照報價。多扣的保留款退回。
     const actualUsd = typeof r.actualUsd === "number" && r.actualUsd > 0 ? r.actualUsd : job.costUsd;
-    const finalMilli = Math.min(job.chargedMilli, relayPriceMilli(actualUsd, { usdTwd: job.usdTwd, creditTwd: settings.creditTwd, markup: job.markup }));
+    const exact = relayPriceMilli(actualUsd, { usdTwd: job.usdTwd, creditTwd: settings.creditTwd, markup: job.markup });
+    // 沒有零頭帳的帳號（AI+ 對話、沒開通）只能退整數積分，所以實收也進位到整數。
+    const finalMilli = Math.min(job.chargedMilli, (await store.getAccount(job.userId)) ? exact : wholeCreditMilli(exact));
     const won = await settle(job, { status: "succeeded", outputs: stored, costUsd: actualUsd }, job.chargedMilli - finalMilli);
-    if (won) { try { deps.recordCost?.({ model: job.model, kind, usd: actualUsd }); } catch { /* best effort */ } }
+    if (won) {
+      try { deps.recordCost?.({ model: job.model, kind, usd: actualUsd }); } catch { /* best effort */ }
+      try { deps.onJobDone?.({ ...job, status: "succeeded", outputs: stored }, stored, finalMilli / MILLI); } catch { /* best effort */ }
+    }
   }
 
   let ticking = false;
@@ -773,7 +799,7 @@ export function createRelayService(deps: RelayDeps) {
     overrideCache = null;
   }
 
-  return { settings, browse, listModels, getModel, quote, generate, getJob, usage, status, enable, tick, activeAccount, adminOverview, adminSearchModels, adminSetOverride, refreshCatalog: () => { cache = null; return catalog(); } };
+  return { settings, browse, listModels, getModel, quote, generate, getJob, usage, status, enable, tick, activeAccount, chatAccount, adminOverview, adminSearchModels, adminSetOverride, refreshCatalog: () => { cache = null; return catalog(); } };
 }
 
 export type RelayService = ReturnType<typeof createRelayService>;

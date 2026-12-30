@@ -50,6 +50,7 @@ import { registerSocialPostRoutes } from "./socialPost";
 import { registerAvatarScriptRoutes } from "./avatarScript";
 import { registerAiChatRoutes } from "./aiChat";
 import { createChatImageLoader } from "./aiChatImage";
+import { createChatModels } from "./aiChatModels";
 import { registerPartnerRoutes, partnerEmbedGuard, hashPartnerToken, sniffImageFormat, PartnerUploadError } from "./partnerApi";
 import { registerFinishedVideoRoutes } from "./finishedVideo";
 import { FINISH_VIDEO_TYPE, FINISH_POINT_CHARS, FINISH_QUOTE_CHARS } from "@shared/finishedVideo";
@@ -60,7 +61,7 @@ import { registerAssetLibraryRoutes } from "./assetLibrary";
 import { registerVaultRoutes } from "./vault";
 import { registerShowcaseRoutes } from "./showcase";
 import { registerCostRoutes, recordProviderUsage, recordRelayCost } from "./costs";
-import { registerRelayRoutes, relaySettings, createAtlasUpstream, RelayError } from "./modelRelay";
+import { registerRelayRoutes, relaySettings, createAtlasUpstream, RelayError, type RelayService } from "./modelRelay";
 import { relayStore } from "./modelRelayStore";
 import { registerSubscriptionRoutes } from "./subscriptions";
 import { registerOAuth, resourceMetadataUrl } from "./oauth";
@@ -5582,8 +5583,64 @@ ${Array.from({ length: total }, (_, i) => `第 ${i + 1} 幕：${getNarrativeRole
   registerEnhanceRoutes(app, { requireAuth });
   registerSocialPostRoutes(app, { requireAuth, refuse: text => promptRefusal(text, false)?.body.error ?? null });
   registerAvatarScriptRoutes(app, { requireAuth });
+  // AI+ 直接用模型市集的模型：和開發者 STUDIO 走同一個中轉站（下面才註冊，所以用函式取）。
+  let relayService: RelayService | undefined;
+  /** 給模型當參考圖的圖片：檢查格式、去掉拍攝資訊後放到本站 CDN。 */
+  const storeRelayImage = async (userId: string, image: Buffer) => {
+    const format = sniffImageFormat(image);
+    if (!format) throw new RelayError(415, "unsupported_file_type", "只接受 JPG、PNG、WEBP 圖片。");
+    try {
+      return await createPartnerUploadStore(bunnyStorage, fixBunnyCdnUrl)({ buffer: image, format, folder: `relay/u/${userId}/inputs` });
+    } catch (e) {
+      if (e instanceof PartnerUploadError) throw new RelayError(e.status, e.code, e.message);
+      throw e;
+    }
+  };
+  const chatPublicImages = new Map<string, string>();
+  const chatModels = createChatModels({
+    relay: () => relayService,
+    // 對話裡目前那張圖 → 模型讀得到的公開網址。已經在本站 CDN 的直接用；其他的讀進來再轉存（https 來源走 SSRF 防護）。
+    publicImage: async (userId, url) => {
+      if (/^https:\/\//i.test(url) && bunnyStorage.isOwnCdnUrl(url)) return url;
+      const key = `${userId}|${url}`;
+      const hit = chatPublicImages.get(key);
+      if (hit) return hit;
+      try {
+        let buf: Buffer;
+        if (url.startsWith("/objects/")) {
+          const file = await objectStorageService.getObjectEntityFile(url);
+          [buf] = await file.download();
+        } else {
+          buf = await fetchImageWithLimits(ssrfAssertAllowedRemoteUrl(url).toString(), { maxBytes: 20 * 1024 * 1024, timeoutMs: 15_000 });
+        }
+        const stored = (await storeRelayImage(userId, buf)).url;
+        if (chatPublicImages.size > 500) chatPublicImages.clear();
+        chatPublicImages.set(key, stored);
+        return stored;
+      } catch { return null; }
+    },
+    // 做好的成品放進作品庫，「新對話」之後也找得到。
+    saveToVault: async (item) => {
+      const [{ db }, { imageGenerations, videoGenerations }] = await Promise.all([import("./db"), import("@shared/schema")]);
+      const creditsUsed = Math.max(1, Math.ceil(item.credits));
+      if (item.kind === "image") {
+        await db.insert(imageGenerations).values({
+          userId: item.userId, type: "text-to-image", prompt: item.prompt, status: "completed", watermark: false,
+          generatedImageUrl: item.urls[0], bunnyImageUrl: item.urls[0], generatedImageUrls: item.urls, bunnyImageUrls: item.urls,
+          cost: 0, creditsUsed, provider: "atlas", model: item.model,
+        });
+      } else {
+        await db.insert(videoGenerations).values({
+          userId: item.userId, type: "text-to-video", prompt: item.prompt, status: "completed",
+          generatedVideoUrl: item.urls[0], bunnyVideoUrl: item.urls[0], duration: item.seconds, aspectRatio: item.ratio,
+          cost: 0, creditsUsed, provider: "atlas", model: item.model,
+        });
+      }
+    },
+  });
   registerAiChatRoutes(app, {
     requireAuth,
+    models: chatModels,
     // AI+ 知道使用者存好的角色，說「我的角色」就能直接用，不用再上傳。
     // 用自己照片建的角色，照片是 /objects/… 路徑（還沒轉存 CDN），這裡也要算有照片。
     listCharacters: (userId) => listSiteCharacters(userId, fixBunnyCdnUrl),
@@ -5676,7 +5733,7 @@ ${Array.from({ length: total }, (_, i) => `第 ${i + 1} 幕：${getNarrativeRole
 
   // ─── 模型中轉站／開發者 STUDIO（/api/v1/relay/*、/api/developer/*）──────────
   // 同一把 ptk_ 金鑰；開通、報價、扣退款見 server/modelRelay.ts 與 docs/model-relay.md。
-  registerRelayRoutes(app, {
+  relayService = registerRelayRoutes(app, {
     store: relayStore,
     upstream: createAtlasUpstream(),
     settings: relaySettings(),
@@ -5687,17 +5744,9 @@ ${Array.from({ length: total }, (_, i) => `第 ${i + 1} 幕：${getNarrativeRole
     getUser: (id) => storage.getUser(id),
     rehost: async (sourceUrl, remotePath) => fixBunnyCdnUrl(await bunnyStorage.uploadFromUrl(sourceUrl, remotePath)) as string,
     storageReady: () => bunnyStorage.isConfigured(),
-    storeImage: async (userId, image) => {
-      const format = sniffImageFormat(image);
-      if (!format) throw new RelayError(415, "unsupported_file_type", "只接受 JPG、PNG、WEBP 圖片。");
-      try {
-        return await createPartnerUploadStore(bunnyStorage, fixBunnyCdnUrl)({ buffer: image, format, folder: `relay/u/${userId}/inputs` });
-      } catch (e) {
-        if (e instanceof PartnerUploadError) throw new RelayError(e.status, e.code, e.message);
-        throw e;
-      }
-    },
+    storeImage: storeRelayImage,
     recordCost: recordRelayCost,
+    onJobDone: (job, outputs, credits) => chatModels.finished(job, outputs, credits),
     requireAuth,
     requireAdmin,
   });
