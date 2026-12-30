@@ -3,7 +3,7 @@
 import express from "express";
 import type { AddressInfo } from "node:net";
 import assert from "node:assert/strict";
-import { chatSystemPrompt, createChatLimiter, parseChatAnswer, parseChatInput, registerAiChatRoutes, wantsStory } from "../server/aiChat";
+import { chatSystemPrompt, createChatLimiter, parseChatAnswer, parseChatInput, registerAiChatRoutes, wantsStory, withImage } from "../server/aiChat";
 import { siteCharacterImages } from "../server/agentMcpStore";
 import { CHAT_MAX_CHARS, CHAT_MAX_TURNS, chatActionCost, chatActionRequest, chatModelOptions, isChatScript, parseChatAction } from "../shared/aiChat";
 import { AVATAR_MAX_CHARS, avatarHoldCost } from "../shared/avatarVideo";
@@ -97,13 +97,15 @@ async function main() {
   let cast: { name: string; description?: string; images: string[] }[] = [];
   let lastSystem = "";
   let replies: Array<string | null | Error> = [];
+  let loadedUrl = ''; let loadFails = false; let rejectImage = false; let lastImage: any = null;
   const app = express();
   app.use(express.json());
   app.use((req: any, _res, next) => { req.session = { userId: "u1" }; next(); });
   registerAiChatRoutes(app, {
     requireAuth: (_req, res, next) => (signedIn ? next() : res.status(401).json({ error: "請先登入" })),
     listCharacters: async () => cast,
-    complete: async (system) => { lastSystem = system; calls += 1; const r = replies.shift() ?? null; if (r instanceof Error) throw r; return r; },
+    loadImage: async (u) => { loadedUrl = u; if (loadFails) throw new Error('x'); return { mediaType: 'image/jpeg', data: 'QUJD' }; },
+    complete: async (system, _turns, image) => { lastSystem = system; lastImage = image ?? null; calls += 1; if (image && rejectImage) throw new Error('no vision'); const r = replies.shift() ?? null; if (r instanceof Error) throw r; return r; },
     configured: () => ready, limit: () => blocked,
   });
   const server = app.listen(0);
@@ -191,6 +193,32 @@ async function main() {
     assert.equal((await post(hi)).body.reply, "第二次"); // 格式壞掉會再問一次
     replies = ['{"壞', '{"壞']; assert.equal((await post(hi)).status, 502);
     replies = [null]; assert.equal((await post(hi)).status, 422);
+    // 看圖：有圖時把圖交給 AI，提示詞改成「看得到」，短句不反問
+    const pic = { hasImage: true, imageUrl: "/objects/uploads/pic1", messages: [{ role: "user", text: "製作動畫" }] };
+    replies = ['{"reply":"好","action":{"type":"video","prompt":"機器人揮手","useImage":true}}'];
+    const seen = await post(pic);
+    assert.equal(seen.status, 200); assert.equal(loadedUrl, "/objects/uploads/pic1");
+    assert.deepEqual(lastImage, { mediaType: "image/jpeg", data: "QUJD" });
+    assert.ok(lastSystem.includes("你看得到")); assert.ok(lastSystem.includes("不要反問主題或細節"));
+    assert.equal(seen.body.action.useImage, true);
+    // 模型不收圖：自動改成不帶圖再問，對話不會壞
+    rejectImage = true; replies = ['{"reply":"好"}'];
+    const fallback = await post(pic);
+    assert.equal(fallback.status, 200); assert.equal(lastImage, null); assert.ok(lastSystem.includes("你看不到圖片內容"));
+    rejectImage = false;
+    // 圖讀不到：照舊對話
+    loadFails = true; replies = ['{"reply":"好"}'];
+    assert.equal((await post(pic)).status, 200); assert.equal(lastImage, null);
+    loadFails = false;
+    // 亂給的圖片位置不會被拿去讀
+    for (const bad of ["http://x/a.jpg", "/objects/../etc/passwd", "file:///etc/passwd", "/etc/passwd"]) {
+      loadedUrl = ""; replies = ['{"reply":"好"}'];
+      await post({ ...pic, imageUrl: bad }); assert.equal(loadedUrl, "");
+    }
+    loadedUrl = ""; replies = ['{"reply":"好"}'];
+    await post({ hasImage: false, imageUrl: "/objects/uploads/pic1", messages: pic.messages }); assert.equal(loadedUrl, "");
+    assert.equal((withImage([{ role: "user", content: "嗨" }], { mediaType: "image/jpeg", data: "QQ" })[0] as any).content[0].type, "image");
+    assert.deepEqual(withImage([{ role: "user", content: "嗨" }], null), [{ role: "user", content: "嗨" }]);
     console.error = () => {};
     replies = [new Error("Bearer secret")];
     const failed = await post(hi);

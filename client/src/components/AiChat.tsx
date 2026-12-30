@@ -169,6 +169,7 @@ function ChatDialog({ userId, credits }: { userId: string; credits: number }) {
     try {
       const res = await apiRequest("POST", "/api/ai-chat", {
         hasImage: !!currentImage(history),
+        imageUrl: currentImage(history) ?? undefined,
         messages: history.filter(m => !m.failed).slice(-CHAT_MAX_TURNS).map(m => ({ role: m.role, text: m.text, action: m.action ?? undefined })),
       });
       const data = await res.json() as { reply: string; action: unknown; suggestions?: string[]; image?: { url: string; name: string } };

@@ -1,7 +1,7 @@
 /**
  * AI+ 對話框：使用者用講的，AI 回一句話，需要時附一個動作（shared/aiChat.ts）。
  *
- *   POST /api/ai-chat  { messages: [{ role, text, action? }], hasImage }  →  { reply, action, suggestions }
+ *   POST /api/ai-chat  { messages: [{ role, text, action? }], hasImage, imageUrl? }  →  { reply, action, suggestions }
  *
  * 這個路由只負責「想」，不生成任何東西、也不扣積分：動作由使用者在畫面上按「開始製作」，
  * 才送到網站原本的生成路由。走 AtlasCloud 的 Seed 模型，對使用者免費，
@@ -23,6 +23,8 @@ export class AiChatError extends Error {
 }
 
 export type ChatTurn = { role: "user" | "assistant"; content: string };
+/** 給 AI 看的那張圖（已縮小的 JPEG，base64）。 */
+export type ChatImage = { mediaType: "image/jpeg" | "image/png" | "image/webp"; data: string };
 /** 動作要用到的角色照片：畫面會把它當成「目前那張圖」。 */
 export type ChatAnswer = { reply: string; action: ChatAction | null; suggestions: string[]; image?: { url: string; name: string } };
 
@@ -34,7 +36,7 @@ export function chatCharacters(rows: { name: string; description?: string | null
     .map((r, i) => ({ key: `c${i + 1}`, name: r.name.trim().slice(0, 30) || `角色 ${i + 1}`, description: (r.description ?? "").replace(/\s+/g, " ").trim().slice(0, 60), imageUrl: r.images[0] }));
 }
 
-export function parseChatInput(body: any): { turns: ChatTurn[]; hasImage: boolean } {
+export function parseChatInput(body: any): { turns: ChatTurn[]; hasImage: boolean; imageUrl: string | null } {
   const hasImage = body?.hasImage === true;
   const list: any[] = Array.isArray(body?.messages) ? body.messages.slice(-CHAT_MAX_TURNS) : [];
   const turns: ChatTurn[] = [];
@@ -51,10 +53,13 @@ export function parseChatInput(body: any): { turns: ChatTurn[]; hasImage: boolea
   }
   while (turns.length && turns[0].role === "assistant") turns.shift();
   if (!turns.length || turns[turns.length - 1].role !== "user") throw new AiChatError(400, "請先輸入想說的話。");
-  return { turns, hasImage };
+  // 目前那張圖的位置：只收本站上傳路徑或 https 網址，真正能不能讀由載入的那一端再檢查。
+  const rawUrl = typeof body?.imageUrl === "string" ? body.imageUrl.trim() : "";
+  const imageUrl = hasImage && rawUrl.length <= 600 && ((/^\/objects\/[\w./-]+$/.test(rawUrl) && !rawUrl.includes("..")) || /^https:\/\/[^\s]+$/.test(rawUrl)) ? rawUrl : null;
+  return { turns, hasImage, imageUrl };
 }
 
-export function chatSystemPrompt(hasImage: boolean, lang: RequestLang = "zh", characters: ChatCharacter[] = []): string {
+export function chatSystemPrompt(hasImage: boolean, lang: RequestLang = "zh", characters: ChatCharacter[] = [], seesImage = false): string {
   const cast = characters.length
     ? `他在網站上存好的人物，都有照片：
 ${characters.map(c => `  - ${c.key}：${c.name}${c.description ? `，${c.description}` : ""}`).join("\n")}
@@ -73,7 +78,7 @@ ${characters.map(c => `  - ${c.key}：${c.name}${c.description ? `，${c.descrip
 - 口語、簡短，每次一到三句，不用專有名詞，不用條列和 Markdown。
 - 需求夠清楚就直接給動作，缺的細節自己做合理的設計；只有完全猜不到要做什麼時才反問，一次只問一件事。
 - 只是聊天或詢問時，正常回答，action 給 null。
-- 你看不到圖片內容，不要假裝看到。不要說「已經做好了」：你給動作後，畫面會出現一張卡片，使用者按「開始製作」才會做、才會扣積分。
+- ${seesImage ? "目前那張圖附在使用者最後一則訊息裡，你看得到。照圖裡實際的內容來設計，不要亂猜看不清楚的地方。" : "你看不到圖片內容，不要假裝看到。"}不要說「已經做好了」：你給動作後，畫面會出現一張卡片，使用者按「開始製作」才會做、才會扣積分。
 - 不要自己報這次要扣幾積分，卡片會顯示。不知道的事就說不知道；帳務、退款、故障請他按右下角的客服留言。
 
 【可以用的動作】一次只給一個。
@@ -124,7 +129,8 @@ ${videos}
 
 【使用者的角色】${cast}
 
-【目前那張圖】${hasImage ? "有。使用者剛上傳的，或剛做好的那一張。" : "沒有，useImage 一律給 false。需要用到照片時，請他按輸入框旁邊的相片按鈕上傳。"}
+【目前那張圖】${hasImage ? `有。使用者剛上傳的，或剛做好的那一張。
+- 很多使用者是長輩，只會說一句很短的話。有圖時他只說「做動畫」「讓它動起來」「做成影片」「幫我改」「變漂亮」這類短句，不要反問主題或細節：${seesImage ? "看圖片裡有什麼，自己決定最自然的動作、鏡頭和氣氛" : "自己設計一個通用又好看的做法（主體自然地動起來、鏡頭慢慢推近、光線柔和）"}，直接給動作，useImage 給 true，reply 用一句話說你打算怎麼做，他不滿意再改。` : "沒有，useImage 一律給 false。需要用到照片時，請他按輸入框旁邊的相片按鈕上傳。"}
 
 【價格（有人問才說）】1 積分等於新台幣 1 元。文字做圖一張 ${TEXT_IMAGE_COST} 積分起，改圖一張 ${IMAGE_COST} 積分，數位人每秒 ${AVATAR_COST_PER_SECOND} 積分。儲值最低 NT$${MIN_TOPUP}，月費 NT$${SUBSCRIPTION_PLANS[0].twd} 起。對話不用積分，生成失敗會退回。
 
@@ -182,9 +188,17 @@ export function createChatLimiter(perMinute = 15, perDay = 200) {
   };
 }
 
-type Complete = (system: string, turns: ChatTurn[]) => Promise<string | null>;
-const completeWithSeed: Complete = async (system, turns) => {
-  const message = await createAtlasSeedClient().messages.create({ model: ATLAS_SEED_MODEL, max_tokens: 3000, system, messages: turns });
+type Complete = (system: string, turns: ChatTurn[], image?: ChatImage | null) => Promise<string | null>;
+/** 把圖片附在最後一則使用者訊息上。 */
+export function withImage(turns: ChatTurn[], image?: ChatImage | null): any[] {
+  if (!image) return turns;
+  const last = turns.length - 1;
+  return turns.map((t, i) => i === last && t.role === "user"
+    ? { role: "user", content: [{ type: "image", source: { type: "base64", media_type: image.mediaType, data: image.data } }, { type: "text", text: t.content }] }
+    : t);
+}
+const completeWithSeed: Complete = async (system, turns, image) => {
+  const message = await createAtlasSeedClient().messages.create({ model: ATLAS_SEED_MODEL, max_tokens: 3000, system, messages: withImage(turns, image) });
   if (message.stop_reason === "refusal") return null;
   return message.content.filter((b): b is Extract<typeof b, { type: "text" }> => b.type === "text").map(b => b.text).join("\n");
 };
@@ -197,6 +211,8 @@ export type AiChatDeps = {
   limit?: (userId: string) => string | null;
   /** 使用者的角色庫（名稱、描述、照片：CDN 網址或自己上傳的 /objects/… 路徑）。沒接就當作沒有角色。 */
   listCharacters?: (userId: string) => Promise<{ name: string; description?: string | null; images: string[] }[]>;
+  /** 把目前那張圖讀進來給 AI 看。沒接、讀不到或回 null 就照舊（AI 只知道有圖，看不到內容）。 */
+  loadImage?: (url: string) => Promise<ChatImage | null>;
 };
 
 const STORY_REMINDER = "【提醒】使用者這次要的是劇情。照【劇情與劇本】的規則，用 video、model 給 muse，prompt 寫成分幕、標秒數的劇本，不要用數位人或其他模型的短片。";
@@ -213,18 +229,29 @@ export function registerAiChatRoutes(app: Express, deps: AiChatDeps) {
   const limit = deps.limit ?? createChatLimiter();
   app.post("/api/ai-chat", deps.requireAuth, async (req, res) => {
     try {
-      const { turns, hasImage } = parseChatInput(req.body);
+      const { turns, hasImage, imageUrl } = parseChatInput(req.body);
       if (!configured()) throw new AiChatError(503, "AI 對話暫時無法使用，請稍後再試。");
       const blocked = limit(String(req.session?.userId ?? req.ip));
       if (blocked) throw new AiChatError(429, blocked);
       const userId = req.session?.userId ? String(req.session.userId) : "";
       // 角色讀不到不擋對話，只是當作沒有角色。
       const characters = userId && deps.listCharacters ? chatCharacters(await deps.listCharacters(userId).catch(() => [])) : [];
-      const system = chatSystemPrompt(hasImage, requestLang(req), characters);
+      // 圖片讀不到不擋對話，只是 AI 看不到內容。
+      let image = imageUrl && deps.loadImage ? await deps.loadImage(imageUrl).catch(() => null) : null;
+      const systemFor = (sees: boolean) => chatSystemPrompt(hasImage, requestLang(req), characters, sees);
       const story = wantsStory(turns);
       for (let attempt = 0; attempt < 2; attempt++) {
         // 要劇情卻只給了數位人或單支影片：提醒一次再問。第二次照給，不讓對話卡住。
-        const raw = await complete(attempt && story ? `${system}\n${STORY_REMINDER}` : system, turns);
+        const ask = (img: ChatImage | null) => complete(attempt && story ? `${systemFor(!!img)}\n${STORY_REMINDER}` : systemFor(!!img), turns, img);
+        let raw: string | null;
+        try { raw = await ask(image); }
+        catch (e) {
+          // 帶圖片失敗（模型或線路不收圖）：這次對話改成不帶圖再問一次。
+          if (!image) throw e;
+          console.error("AI chat: image attach failed, retrying without image");
+          image = null;
+          raw = await ask(null);
+        }
         if (raw === null) throw new AiChatError(422, "這個內容沒辦法幫忙，請換個說法或主題再試。");
         const answer = parseChatAnswer(raw, hasImage, characters);
         if (answer && !(story && attempt === 0 && (answer.action?.type === "avatar" || (answer.action?.type === "video" && answer.action.model !== "muse")))) return res.json(answer);
