@@ -4,6 +4,7 @@ import * as Dialog from "@radix-ui/react-dialog";
 import { Link, useLocation } from "wouter";
 import { useQueryClient } from "@tanstack/react-query";
 import { useUser } from "@/hooks/use-user";
+import { useVoiceInput } from "@/hooks/use-voice-input";
 import { useEmbed } from "@/components/EmbedBar";
 import { apiRequest } from "@/lib/queryClient";
 import { trackGenerationSubmission } from "@/lib/metaPixel";
@@ -98,6 +99,11 @@ function ChatDialog({ userId, credits }: { userId: string; credits: number }) {
   const [uploading, setUploading] = useState(false);
   const [thinking, setThinking] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
+  const inputValueRef = useRef("");
+  inputValueRef.current = input;
+  // 語音輸入：按麥克風說話，字會填進輸入框，看過沒問題再按送出。
+  const voice = useVoiceInput({ lang: getLang(), max: CHAT_MAX_CHARS, getBase: () => inputValueRef.current, onText: setInput });
+  useEffect(() => { if (!open) voice.stop(); }, [open, voice.stop]);
   const [starting, setStarting] = useState<string | null>(null);
   const busyRef = useRef(false);
   /** 已經按過「開始製作」的卡片。用 ref 當場擋下連點，不等畫面更新，才不會送出兩次、扣兩次積分。 */
@@ -344,15 +350,26 @@ function ChatDialog({ userId, credits }: { userId: string; credits: number }) {
                 {attached && <button type="button" onClick={() => setAttached(null)} aria-label={tr("拿掉照片")} className="w-11 h-11 rounded-full text-slate-500 hover:bg-slate-100"><i className="fas fa-xmark" /></button>}
               </div>
             )}
-            <form onSubmit={e => { e.preventDefault(); send(input); }} className="flex items-end gap-2">
+            {voice.error && !voice.listening && (
+              <p className="mb-2 px-3 py-2 rounded-xl bg-amber-50 text-[0.9375rem] text-amber-800" role="status" data-testid="ai-chat-voice-error">
+                {voice.error === "denied" ? tr("麥克風沒有開。請在手機設定裡允許這個網站使用麥克風，再按一次。") : voice.error === "silent" ? tr("沒有聽到聲音，請再按一次麥克風，靠近一點說。") : tr("語音輸入暫時不能用，請改用打字。")}
+              </p>
+            )}
+            <form onSubmit={e => { e.preventDefault(); voice.stop(); send(input); }} className="flex items-end gap-2">
               <input ref={fileRef} type="file" accept="image/jpeg,image/png,image/webp" className="hidden" onChange={e => void onFile(e.target.files?.[0])} data-testid="ai-chat-file" />
               <button type="button" onClick={() => fileRef.current?.click()} disabled={uploading} aria-label={tr("上傳照片")} className="w-12 h-12 shrink-0 rounded-full bg-slate-100 text-slate-700 hover:bg-slate-200 disabled:opacity-50"><i className="fas fa-image text-xl" /></button>
+              {voice.supported && (
+                <button type="button" onClick={voice.toggle} aria-pressed={voice.listening} aria-label={voice.listening ? tr("停止語音輸入") : tr("語音輸入")}
+                  className={`w-12 h-12 shrink-0 rounded-full ${voice.listening ? "bg-red-500 text-white animate-pulse" : "bg-slate-100 text-slate-700 hover:bg-slate-200"}`} data-testid="ai-chat-mic">
+                  <i className={`fas ${voice.listening ? "fa-stop" : "fa-microphone"} text-xl`} />
+                </button>
+              )}
               <textarea ref={inputRef} value={input} rows={1} maxLength={CHAT_MAX_CHARS} onChange={e => setInput(e.target.value)}
                 onKeyDown={e => {
                   // 注音、拼音選字時的 Enter 不是送出。
                   if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing && e.keyCode !== 229) { e.preventDefault(); send(input); }
                 }}
-                placeholder={tr("想做什麼，直接說…")} aria-label={tr("想做什麼，直接說…")}
+                placeholder={voice.listening ? tr("正在聽，請說話…") : tr("想做什麼，直接說…")} aria-label={tr("想做什麼，直接說…")}
                 className="flex-1 min-w-0 min-h-[48px] max-h-32 [field-sizing:content] resize-none rounded-3xl bg-slate-100 px-4 py-3 text-base leading-6 text-slate-900 placeholder:text-slate-500 outline-none focus:bg-white focus:ring-2 focus:ring-indigo-400" data-testid="ai-chat-input" />
               <button type="submit" disabled={thinking || uploading || (!input.trim() && !attached)} aria-label={tr("送出")} className="w-12 h-12 shrink-0 rounded-full bg-brand text-white shadow-glow disabled:opacity-40 disabled:shadow-none" data-testid="ai-chat-send"><i className="fas fa-arrow-up text-xl" /></button>
             </form>
