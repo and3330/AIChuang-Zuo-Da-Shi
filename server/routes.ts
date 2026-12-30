@@ -49,6 +49,7 @@ import { registerEnhanceRoutes } from "./enhancePrompt";
 import { registerSocialPostRoutes } from "./socialPost";
 import { registerAvatarScriptRoutes } from "./avatarScript";
 import { registerAiChatRoutes } from "./aiChat";
+import { createChatImageLoader } from "./aiChatImage";
 import { registerPartnerRoutes, partnerEmbedGuard, hashPartnerToken, sniffImageFormat, PartnerUploadError } from "./partnerApi";
 import { registerFinishedVideoRoutes } from "./finishedVideo";
 import { FINISH_VIDEO_TYPE, FINISH_POINT_CHARS, FINISH_QUOTE_CHARS } from "@shared/finishedVideo";
@@ -5586,6 +5587,12 @@ ${Array.from({ length: total }, (_, i) => `第 ${i + 1} 幕：${getNarrativeRole
     // AI+ 知道使用者存好的角色，說「我的角色」就能直接用，不用再上傳。
     // 用自己照片建的角色，照片是 /objects/… 路徑（還沒轉存 CDN），這裡也要算有照片。
     listCharacters: (userId) => listSiteCharacters(userId, fixBunnyCdnUrl),
+    // 讓 AI+ 真的看得到使用者上傳或剛做好的那張圖。
+    loadImage: createChatImageLoader(async (path) => {
+      const file = await objectStorageService.getObjectEntityFile(path);
+      const [buf] = await file.download();
+      return buf;
+    }),
   });
 
   // ─── 作品庫：使用者所有完成的圖片與影片 ───────────────────────────────
