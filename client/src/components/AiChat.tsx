@@ -173,7 +173,7 @@ function ChatDialog({ userId, credits }: { userId: string; credits: number }) {
       });
       const data = await res.json() as { reply: string; action: unknown; suggestions?: string[]; image?: { url: string; name: string } };
       // AI 用了角色庫裡的角色：把角色照片當成這次要用的圖。
-      const cast = data.image && typeof data.image.url === "string" && /^https:\/\//.test(data.image.url) ? data.image : null;
+      const cast = data.image && typeof data.image.url === "string" && /^(https:\/\/|\/objects\/)/.test(data.image.url) ? data.image : null;
       if (session !== sessionRef.current) return;
       setMessages(list => [...list, { id: newId(), role: "assistant", text: data.reply, action: parseChatAction(data.action, true), suggestions: data.suggestions ?? [], ...(cast ? { image: cast.url, imageName: String(cast.name ?? "").slice(0, 30) } : {}) }]);
     } catch (e) {

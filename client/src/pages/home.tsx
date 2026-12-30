@@ -29,6 +29,7 @@ import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetTrigger } from "@/co
 import { useToast } from "@/hooks/use-toast";
 import { useSeo } from "@/hooks/use-seo";
 import { EnhancePromptButton } from "@/components/EnhancePromptButton";
+import { GlowPromptBox } from "@/components/GlowPromptBox";
 import { PromptLibraryButton } from "@/components/PromptLibraryButton";
 import type { UploadResult } from "@uppy/core";
 import type { ImageGeneration, VideoGeneration, StoryGeneration, StoryScene } from "@shared/schema";
@@ -118,6 +119,7 @@ export default function Home({ section = "image" }: { section?: "image" | "video
   const toggleSimple = () => setSimple(v => { try { localStorage.setItem("create-simple", v ? "0" : "1"); } catch { /* 存不了就算了 */ } return !v; });
   const hideAdvanced = simple && mode === "text-to-image";
   // 描述很短時自動補完整（可以關掉；選擇留在這台裝置上）。
+  const [showIdeas, setShowIdeas] = useState(false);
   const [autoEnhance, setAutoEnhanceState] = useState(() => { try { return localStorage.getItem("create-auto-enhance") !== "0"; } catch { return true; } });
   const setAutoEnhance = (on: boolean) => { setAutoEnhanceState(on); try { localStorage.setItem("create-auto-enhance", on ? "1" : "0"); } catch { /* 存不了就算了 */ } };
   const autoEnhancing = useRef(false);
@@ -1253,14 +1255,24 @@ export default function Home({ section = "image" }: { section?: "image" | "video
           {/* 第二步的標題；文字生圖、文字生影片另外給「點一個試試」的範例，點了直接填進描述。 */}
           {(isImageMode || isVideoMode) && (
             <section data-testid="mode-step-two">
+              {/* 範例平常收在標題右邊的小按鈕裡，不佔手機畫面；點開才展開，選一個就填進描述並收起來。 */}
+              <div className="flex items-start justify-between gap-2">
               <StepTitle n={2} text={mode === "text-to-image" ? tr("寫下你想要的畫面") : mode === "image-to-image" ? tr("上傳照片，寫下想怎麼改") : mode === "text-to-video" ? tr("寫下影片要演什麼") : tr("上傳照片，寫下想怎麼動")} />
               {(mode === "text-to-image" || mode === "text-to-video") && (
-                <div>
+                <button type="button" onClick={() => setShowIdeas(v => !v)} aria-expanded={showIdeas}
+                  className={`shrink-0 inline-flex items-center gap-1.5 min-h-10 px-3 rounded-full border-2 text-sm font-bold active:scale-[0.98] ${showIdeas ? "border-indigo-500 bg-indigo-600 text-white" : "border-indigo-200 bg-white text-indigo-700 hover:bg-indigo-50"}`}
+                  data-testid="button-idea-toggle">
+                  <i className="fas fa-lightbulb" aria-hidden="true" />{tr("應用範例")}
+                </button>
+              )}
+              </div>
+              {showIdeas && (mode === "text-to-image" || mode === "text-to-video") && (
+                <div className="mb-3 p-3 rounded-2xl border border-indigo-100 bg-white" data-testid="idea-panel">
                   <p className="text-base text-slate-600 mb-2">{tr("不知道寫什麼？點一個試試")}</p>
                   {/* 換行排，不用左右滑（長輩不太會滑）。文字生圖要填 textPrompt，不是改圖用的 prompt。 */}
                   <div className="flex flex-wrap gap-2">
                     {IDEA_CHIPS[mode === "text-to-video" ? "video" : "image"].map(c => (
-                      <button key={c.label} type="button" onClick={() => (mode === "text-to-video" ? setVideoPrompt(tr(c.prompt)) : setTextPrompt(tr(c.prompt)))}
+                      <button key={c.label} type="button" onClick={() => { if (mode === "text-to-video") setVideoPrompt(tr(c.prompt)); else setTextPrompt(tr(c.prompt)); setShowIdeas(false); }}
                         className="shrink-0 inline-flex items-center gap-2 min-h-12 px-4 rounded-full border-2 border-indigo-200 bg-white text-indigo-700 text-base font-semibold hover:bg-indigo-50 active:scale-[0.98]"
                         data-testid={`idea-${c.icon}`}>
                         <i className={`fas ${c.icon}`} aria-hidden="true" />{tr(c.label)}
@@ -1322,14 +1334,16 @@ export default function Home({ section = "image" }: { section?: "image" | "video
                 </>)}
 
                 <div>
-                  <Textarea 
+                  {/* 空白時用灰字打字機輪播範例句（只是提示，不會變成輸入內容），外框發光讓人知道要在這裡打字。 */}
+                  <GlowPromptBox
                     rows={4}
-                    className="w-full px-4 py-3 border border-gray-200 rounded-xl focus:ring-2 focus:ring-blue-500 focus:border-transparent resize-none"
-                    placeholder={isSequentialMode 
-                      ? tr("例如：生成一個四季變化的庭院角落系列...") 
-                      : tr("例如：美麗的日落山水風景，寫實風格，高品質...")}
+                    label={tr("寫下你想要的畫面")}
+                    phrases={isSequentialMode
+                      ? [tr("例如：生成一個四季變化的庭院角落系列...")]
+                      : IDEA_CHIPS.image.map(c => tr(c.prompt))}
                     value={textPrompt}
-                    onChange={(e) => setTextPrompt(e.target.value)}
+                    onChange={setTextPrompt}
+                    testId="input-text-prompt"
                   />
                   <div className="flex flex-wrap justify-end items-center gap-2 mt-1.5"><PromptLibraryButton value={textPrompt} onChange={setTextPrompt} use="image" testId="library-text-prompt" /><EnhancePromptButton value={textPrompt} onChange={setTextPrompt} kind="image" testId="enhance-text-prompt" /></div>
                   {!isSequentialMode && (
@@ -1622,11 +1636,13 @@ export default function Home({ section = "image" }: { section?: "image" | "video
                       </button>
                     </div>
                   </div>
-                  <Textarea 
-                    placeholder={tr("例如：一隻橘貓在陽光下的草地上追蝴蝶，鏡頭緩慢環繞")}
+                  <GlowPromptBox
+                    rows={4}
+                    label={tr("寫下影片要演什麼")}
+                    phrases={IDEA_CHIPS.video.map(c => tr(c.prompt))}
                     value={videoPrompt}
-                    onChange={(e) => setVideoPrompt(e.target.value)}
-                    className="w-full min-h-[100px] px-4 py-3 border border-gray-200 rounded-xl focus:ring-2 focus:ring-purple-500 focus:border-transparent resize-none"
+                    onChange={setVideoPrompt}
+                    testId="input-video-prompt"
                   />
                   <div className="flex justify-end mt-1.5"><PromptLibraryButton value={videoPrompt} onChange={setVideoPrompt} use="video" testId="library-video-prompt" /></div>
                   <p className="text-xs text-gray-400 mt-1">{tr("詳細描述您想要的影片畫面和動態效果 ・先①AI優化讓描述更豐富，再②Seed優化轉為英文專業格式")}</p>
