@@ -428,6 +428,7 @@ export const en: Record<string, string> = {
   "寫下影片要演什麼": "Describe what happens in the video",
   "上傳照片，寫下想怎麼動": "Upload a photo and describe how it moves",
   "不知道寫什麼？點一個試試": "Not sure what to write? Tap one to try",
+  "應用範例": "Examples",
   "按下去，開始製作": "Tap to start creating",
   "用文字畫圖": "Draw with Words",
   "打一句話，AI 幫你畫": "Type one sentence and AI draws it",

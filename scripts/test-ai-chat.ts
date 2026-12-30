@@ -4,6 +4,7 @@ import express from "express";
 import type { AddressInfo } from "node:net";
 import assert from "node:assert/strict";
 import { chatSystemPrompt, createChatLimiter, parseChatAnswer, parseChatInput, registerAiChatRoutes, wantsStory } from "../server/aiChat";
+import { siteCharacterImages } from "../server/agentMcpStore";
 import { CHAT_MAX_CHARS, CHAT_MAX_TURNS, chatActionCost, chatActionRequest, chatModelOptions, isChatScript, parseChatAction } from "../shared/aiChat";
 import { AVATAR_MAX_CHARS, avatarHoldCost } from "../shared/avatarVideo";
 import { IMAGE_COST, TEXT_IMAGE_COST, VIDEO_MODELS } from "../shared/pricing";
@@ -176,6 +177,15 @@ async function main() {
     replies = ['{"reply":"哪一個？","action":null,"suggestions":["安安","小美"]}'];
     await post(hi);
     assert.match(lastSystem, /先問要用哪一個/);
+    // 用自己照片建的角色：照片是 /objects/… 路徑，也算有照片，AI 不會再叫他上傳
+    cast = [{ name: "安安", images: ["/objects/uploads/an"] }];
+    replies = ['{"reply":"用安安","action":{"type":"video","model":"muse","seconds":8,"prompt":"《x》\\n1. 客廳（4s）安安喝咖啡","character":"c1","useImage":true}}'];
+    const own = await post({ messages: [{ role: "user", text: "可以用我的角色嗎？" }] });
+    assert.match(lastSystem, /c1：安安/);
+    assert.deepEqual(own.body.image, { url: "/objects/uploads/an", name: "安安" });
+    const cdnFix = (u: string | null | undefined) => u;
+    assert.deepEqual(siteCharacterImages({ fourViewUrls: { front: "https://cdn.example/f.jpg" }, refImageUrls: ["/objects/uploads/a", "/objects/../etc", "http://x/y.jpg", "data:image/png;base64,xx", "/objects/uploads/a"] }, cdnFix), ["https://cdn.example/f.jpg", "/objects/uploads/a"]);
+    assert.deepEqual(siteCharacterImages({ fourViewUrls: null, refImageUrls: null }, cdnFix), []);
     cast = [];
     replies = ['{"壞', '{"reply":"第二次"}'];
     assert.equal((await post(hi)).body.reply, "第二次"); // 格式壞掉會再問一次

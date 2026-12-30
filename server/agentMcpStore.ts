@@ -16,6 +16,25 @@ import { scriptToScenes } from "./dramaWriter";
 const httpsOnly = (urls: (string | null | undefined)[]) =>
   urls.filter((u): u is string => typeof u === "string" && u.startsWith("https://"));
 
+/**
+ * 角色可以用的照片，網站自己的對話框（AI+）專用：除了 CDN 的 https 網址，也收使用者自己上傳、
+ * 還留在物件儲存的 /objects/… 路徑。用自己的照片建的角色常常只有這種路徑，只收 https 會被當成
+ * 沒有照片。MCP 對外只給 CDN 網址，不走這裡。順序：四視圖正面、四分之三、側面，再來是上傳的照片。
+ */
+export function siteCharacterImages(c: { fourViewUrls?: unknown; refImageUrls?: string[] | null }, cdn: (u: string | null | undefined) => string | null | undefined): string[] {
+  const fv = (c.fourViewUrls ?? {}) as Record<string, string | undefined>;
+  const all = [fv.front, fv.threeQuarter, fv.side, ...(c.refImageUrls ?? [])].map(u => (typeof u === "string" && u.startsWith("/objects/") ? u : cdn(u)));
+  const usable = (u: unknown): u is string => typeof u === "string" && (u.startsWith("https://") || (/^\/objects\/[\w./-]+$/.test(u) && !u.includes("..")));
+  return Array.from(new Set(all.filter(usable))).slice(0, 4);
+}
+
+/** AI+ 對話框用的角色清單：名稱、描述、可以用的照片（見 siteCharacterImages）。 */
+export async function listSiteCharacters(userId: string, cdn: (u: string | null | undefined) => string | null | undefined) {
+  const rows = await db.select().from(characterLibrary)
+    .where(eq(characterLibrary.userId, userId)).orderBy(desc(characterLibrary.updatedAt)).limit(100);
+  return rows.map(c => ({ name: c.name, description: c.description ?? "", images: siteCharacterImages(c, cdn) }));
+}
+
 export function createAgentMcpDeps(opts: {
   cdnUrl: (url: string | null | undefined) => string | null | undefined;
   isCdnUrl: (url: string) => boolean;

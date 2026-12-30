@@ -53,7 +53,7 @@ import { registerPartnerRoutes, partnerEmbedGuard, hashPartnerToken, sniffImageF
 import { registerFinishedVideoRoutes } from "./finishedVideo";
 import { FINISH_VIDEO_TYPE, FINISH_POINT_CHARS, FINISH_QUOTE_CHARS } from "@shared/finishedVideo";
 import { registerAgentMcp } from "./agentMcp";
-import { createAgentMcpDeps } from "./agentMcpStore";
+import { createAgentMcpDeps, listSiteCharacters } from "./agentMcpStore";
 import { partnerWalletConfigured, setWalletAccountLookup, forgetWalletAccount, refreshBalanceSoon } from "./partnerWallet";
 import { registerAssetLibraryRoutes } from "./assetLibrary";
 import { registerVaultRoutes } from "./vault";
@@ -5584,7 +5584,8 @@ ${Array.from({ length: total }, (_, i) => `第 ${i + 1} 幕：${getNarrativeRole
   registerAiChatRoutes(app, {
     requireAuth,
     // AI+ 知道使用者存好的角色，說「我的角色」就能直接用，不用再上傳。
-    listCharacters: (userId) => createAgentMcpDeps({ cdnUrl: fixBunnyCdnUrl, isCdnUrl: (url) => bunnyStorage.isOwnCdnUrl(url) }).listCharacters(userId),
+    // 用自己照片建的角色，照片是 /objects/… 路徑（還沒轉存 CDN），這裡也要算有照片。
+    listCharacters: (userId) => listSiteCharacters(userId, fixBunnyCdnUrl),
   });
 
   // ─── 作品庫：使用者所有完成的圖片與影片 ───────────────────────────────

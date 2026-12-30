@@ -195,7 +195,7 @@ export type AiChatDeps = {
   complete?: Complete;
   configured?: () => boolean;
   limit?: (userId: string) => string | null;
-  /** 使用者的角色庫（名稱、描述、照片的 CDN 網址）。沒接就當作沒有角色。 */
+  /** 使用者的角色庫（名稱、描述、照片：CDN 網址或自己上傳的 /objects/… 路徑）。沒接就當作沒有角色。 */
   listCharacters?: (userId: string) => Promise<{ name: string; description?: string | null; images: string[] }[]>;
 };
 
