@@ -12,6 +12,7 @@
 import type { Express, Request, Response, NextFunction } from "express";
 import { z } from "zod";
 import type { ImageGeneration, VideoGeneration } from "@shared/schema";
+import { relayFileKind } from "@shared/modelRelay";
 import { Readable } from "node:stream";
 import archiver from "archiver";
 import sharp from "sharp";
@@ -31,15 +32,17 @@ export function videoPoster(src: unknown, cdnUrl: (u: string | null | undefined)
 export type VaultItem = {
   /** Stable within the vault: generation id plus image index. */
   id: string;
-  kind: "image" | "video";
+  kind: "image" | "video" | "3d";
   url: string;
+  /** 3D 模型的所有檔案（模型檔、預覽圖）。 */
+  files?: string[];
   /** 影片的封面圖（做影片時用的那張照片），沒有就不給；列表用它當縮圖，不必把每支影片都載下來。 */
   poster?: string;
   prompt: string;
   /** Adult prompt: blur until the user asks to see it. */
   sensitive?: boolean;
   /** Which feature made it, for the filter chips. */
-  source: "image" | "edit" | "photoset" | "video" | "avatar" | "finished";
+  source: "image" | "edit" | "photoset" | "video" | "avatar" | "finished" | "model3d";
   generationId: string;
   createdAt: string | null;
 };
@@ -116,7 +119,7 @@ export function vaultJobs(
 }
 
 const listQuery = z.object({
-  kind: z.enum(["all", "image", "video"]).default("all"),
+  kind: z.enum(["all", "image", "video", "3d"]).default("all"),
   page: z.coerce.number().int().min(1).max(500).default(1),
   pageSize: z.coerce.number().int().min(1).max(120).default(60),
 });
@@ -133,6 +136,8 @@ export function registerVaultRoutes(
     getVideoGeneration?: (id: string) => Promise<VideoGeneration | undefined>;
     updateImageGeneration?: (id: string, updates: Partial<ImageGeneration>) => Promise<unknown>;
     updateVideoGeneration?: (id: string, updates: Partial<VideoGeneration>) => Promise<unknown>;
+    /** 做好的 3D 模型（開發者專區與 AI+ 的中轉站任務）；沒接就不列。 */
+    list3dJobs?: (userId: string) => Promise<Array<{ id: string; model: string; outputs: string[] | null; createdAt: Date | string | null }>>;
     /** 這個網址是否已公開在作品牆（公開中的要先下架才能刪）。 */
     isOnWall?: (userId: string, url: string) => Promise<boolean>;
   },
@@ -147,7 +152,7 @@ export function registerVaultRoutes(
     try {
       const items: VaultItem[] = [];
 
-      if (kind !== "video") {
+      if (kind !== "video" && kind !== "3d") {
         for (const g of await deps.getUserImageGenerations(userId)) {
           if (g.status !== "completed") continue;
           const urls = (g.bunnyImageUrls?.length ? g.bunnyImageUrls
@@ -163,7 +168,7 @@ export function registerVaultRoutes(
           }));
         }
       }
-      if (kind !== "image") {
+      if (kind !== "image" && kind !== "3d") {
         for (const v of await deps.getUserVideoGenerations(userId)) {
           if (v.status !== "completed") continue;
           const url = cdnUrl(v.bunnyVideoUrl) || v.generatedVideoUrl;
@@ -176,11 +181,24 @@ export function registerVaultRoutes(
         }
       }
 
+      if (kind !== "image" && kind !== "video" && deps.list3dJobs) {
+        // 讀不到不擋作品庫，只是少了 3D 這一類。
+        for (const j of await deps.list3dJobs(userId).catch(() => [])) {
+          const files = (j.outputs ?? []).filter(u => /^https:\/\//.test(u)).slice(0, 8);
+          if (!files.length) continue;
+          const images = files.filter(u => relayFileKind(u) === "image");
+          items.push({
+            id: `3d:${j.id}`, kind: "3d", url: files.find(u => relayFileKind(u) === "model") ?? files[0], files, poster: images[images.length - 1],
+            prompt: "", source: "model3d", generationId: j.id, createdAt: j.createdAt ? new Date(j.createdAt).toISOString() : null,
+          });
+        }
+      }
+
       items.sort((a, b) => (b.createdAt ?? "").localeCompare(a.createdAt ?? ""));
       res.json({
         items: items.slice((page - 1) * pageSize, page * pageSize),
         total: items.length,
-        counts: { image: items.filter(i => i.kind === "image").length, video: items.filter(i => i.kind === "video").length },
+        counts: { image: items.filter(i => i.kind === "image").length, video: items.filter(i => i.kind === "video").length, model3d: items.filter(i => i.kind === "3d").length },
         page, pageSize,
       });
     } catch (e) {

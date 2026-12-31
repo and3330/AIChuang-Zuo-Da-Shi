@@ -59,11 +59,11 @@ export function unitLabel(unit: string | null): string {
 
 export const FEATURE_LABEL: Record<RelayFeature, string> = {
   t2i: tr("文字生圖"), i2i: tr("圖片修改"), t2v: tr("文字生影片"), i2v: tr("圖片生影片"), r2v: tr("參考圖生影片"), v2v: tr("影片轉影片"),
-  a2v: tr("聲音生影片"), t2a: tr("文字生聲音"), v2a: tr("影片配音"), a2a: tr("聲音轉聲音"), tool: tr("工具"),
+  a2v: tr("聲音生影片"), t2a: tr("文字生聲音"), v2a: tr("影片配音"), a2a: tr("聲音轉聲音"), t3d: tr("文字生 3D"), i3d: tr("圖片生 3D"), tool: tr("工具"),
 };
-export const TYPE_ICON: Record<string, string> = { image: "fa-image", video: "fa-clapperboard", audio: "fa-music" };
+export const TYPE_ICON: Record<string, string> = { image: "fa-image", video: "fa-clapperboard", audio: "fa-music", "3d": "fa-cube" };
 const TYPE_TONE: Record<string, string> = {
-  image: "bg-teal-50 text-teal-700 border-teal-200", video: "bg-fuchsia-50 text-fuchsia-700 border-fuchsia-200", audio: "bg-sky-50 text-sky-700 border-sky-200",
+  image: "bg-teal-50 text-teal-700 border-teal-200", video: "bg-fuchsia-50 text-fuchsia-700 border-fuchsia-200", audio: "bg-sky-50 text-sky-700 border-sky-200", "3d": "bg-amber-50 text-amber-800 border-amber-200",
 };
 
 export function FeatureBadge({ type, feature }: { type: string; feature: RelayFeature }) {

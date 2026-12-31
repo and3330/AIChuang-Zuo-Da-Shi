@@ -50,7 +50,7 @@ export type ChatAction =
   | { type: "video"; prompt: string; ratio: string; seconds: number; model: VideoModelKey; resolution: "720p" | "1080p"; useImage: boolean }
   | { type: "avatar"; text: string; voice: string }
   /** name、kind、cost 由伺服器填（AI 只給代號）；cost 是這個帳號按下去最多會扣的積分。 */
-  | { type: "model"; model: string; name: string; kind: "image" | "video"; prompt: string; ratio: string; seconds: number; useImage: boolean; cost: number }
+  | { type: "model"; model: string; name: string; kind: "image" | "video" | "3d"; prompt: string; ratio: string; seconds: number; useImage: boolean; cost: number }
   | { type: "open"; page: ChatPageId; brief: string };
 
 const str = (v: unknown, max: number) => (typeof v === "string" ? v.trim().slice(0, max) : "");
@@ -92,7 +92,7 @@ export function parseChatAction(raw: unknown, hasImage: boolean): ChatAction | n
     const model = typeof a.model === "string" && /^[\w.:/-]{2,160}$/.test(a.model) ? a.model : "";
     const prompt = str(a.prompt, CHAT_PROMPT_MAX);
     if (!model || !prompt || containsNsfw(prompt)) return null;
-    const kind = a.kind === "video" ? "video" : "image";
+    const kind = a.kind === "video" ? "video" : a.kind === "3d" ? "3d" : "image";
     const ratio = typeof a.ratio === "string" && /^\d{1,2}:\d{1,2}$/.test(a.ratio) ? a.ratio : kind === "video" ? "9:16" : "1:1";
     const seconds = Math.max(1, Math.min(60, Math.round(Number(a.seconds)) || VIDEO_SECONDS.default));
     const cost = Number(a.cost) > 0 && Number.isFinite(Number(a.cost)) ? Math.min(100000, Number(Number(a.cost).toFixed(3))) : 0;

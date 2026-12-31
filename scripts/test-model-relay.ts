@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import express from "express";
 import type { AddressInfo } from "node:net";
 import type { RelayAccount, RelayJob, RelayModelOverride } from "../shared/schema";
-import { MILLI, relayPriceMilli, relayMargin, relayBreakEven, relayExclusion } from "../shared/modelRelay";
+import { MILLI, relayPriceMilli, relayMargin, relayBreakEven, relayExclusion, relayIs3d, relayKindOf, relayFeatures, relayFileKind } from "../shared/modelRelay";
 import {
   registerRelayRoutes, relaySettings, schemaParams, validateInput, publicFailure, extractOutputs,
   RelayInsufficient, RelayIdempotencyRace, UpstreamRejected, RelayError,
@@ -96,6 +96,8 @@ const CATALOG = [
   model("acme/chat-large", "Text"),
   model("acme/voice-clone-pro", "Audio", { categories: ["Voice Clone"] }),
   model("acme/face-swap", "Image", { categories: ["Face Swap"] }),
+  // 上游把 3D 模型歸在 Image。
+  model("acme/sculptor/image-to-3d", "Image", { categories: ["IMAGE-TO-3D"], baseUsd: 0.02 }),
 ];
 const SCHEMA = {
   components: { schemas: { Input: {
@@ -270,7 +272,7 @@ await test("開通：要登入、要同意條款、要信箱認證、要正式�
 await test("模型列表：只有開放的類型，價格含加價，三種幣別", async () => {
   const r = await call("GET", "/api/v1/relay/models", { token: "ptk_dev" });
   assert.equal(r.status, 200);
-  assert.deepEqual(r.body.models.map((m: any) => m.id), ["acme/painter/text-to-image", "acme/mover/text-to-video", "acme/talker/tts"]);
+  assert.deepEqual(r.body.models.map((m: any) => m.id), ["acme/painter/text-to-image", "acme/mover/text-to-video", "acme/talker/tts", "acme/sculptor/image-to-3d"]);
   // US$0.03 × 32 × 1.4 = 1.344 積分
   assert.deepEqual(r.body.models[0].from_price, { credits: 1.344, twd: 1.344, usd: 0.042 });
   assert.equal(JSON.stringify(r.body).includes("schema"), false);
@@ -492,7 +494,7 @@ await test("STUDIO 目錄：登入就能逛，有功能、系列、封面、加�
   assert.equal((await call("GET", "/api/developer/catalog")).status, 401);
   const r = await call("GET", "/api/developer/catalog", { user: "newbie" });
   assert.equal(r.status, 200, "沒開通也能逛");
-  assert.deepEqual(r.body.models.map((m: any) => m.id), ["acme/painter/text-to-image", "acme/mover/text-to-video", "acme/talker/tts"]);
+  assert.deepEqual(r.body.models.map((m: any) => m.id), ["acme/painter/text-to-image", "acme/mover/text-to-video", "acme/talker/tts", "acme/sculptor/image-to-3d"]);
   const m = r.body.models[0];
   assert.deepEqual([m.features, m.vendor, m.cover, m.hot, m.from_price.credits], [["t2i"], "Other", "https://static.atlascloud.ai/cover.png", true, 1.344]);
   assert.deepEqual(r.body.models[1].features, ["t2v"]);
@@ -568,7 +570,7 @@ await test("後台：只有管理員；可關模型、可停用帳號、可指�
   assert.equal((await call("GET", "/api/admin/relay", { user: "dev" })).status, 403);
   const o = await call("GET", "/api/admin/relay", { user: "boss" });
   assert.equal(o.status, 200);
-  assert.equal(o.body.catalog.open, 3);
+  assert.equal(o.body.catalog.open, 4);
   assert.equal(o.body.catalog.excluded.text, 1);
   assert.equal(o.text.includes("ptk_"), false);
 
@@ -644,7 +646,7 @@ await test("AI+ 對話：開通的照開發者價，沒開通的照網站標準�
 
   // 給 AI 的清單：只有圖片和影片模型；參考價照各自的倍數（0.03 美金 × 32 × 2 ＝ 1.92；dev 這時已是大量級距 × 1.3 ＝ 1.248）
   const menuWalkin = await chat.menu("walkin", "");
-  assert.ok(menuWalkin.some(m => m.id === T2V) && menuWalkin.every(m => m.kind === "image" || m.kind === "video"));
+  assert.ok(menuWalkin.some(m => m.id === T2V) && menuWalkin.every(m => m.kind === "image" || m.kind === "video" || m.kind === "3d"));
   assert.ok(!menuWalkin.some(m => /tts|chat-large|voice-clone/.test(m.id)));
   assert.equal(menuWalkin.find(m => m.id === T2I)!.from, 1.92);
   assert.equal((await chat.menu("dev", "")).find(m => m.id === T2I)!.from, 1.248);
@@ -783,6 +785,52 @@ await test("AI+ 對話：依模型的參數規格組請求、挑給 AI 的清單
   assert.deepEqual(chatModelMenu(crowd, "").map(m => m.id), ["a/s1/text-to-image", "a/s1/edit", "a/s2/text-to-image", "a/zeta/text-to-video"]);
   assert.deepEqual(chatModelMenu(crowd, "我要 zeta").map(m => m.id), ["a/zeta/text-to-image", "a/zeta/text-to-video", "a/s1/text-to-image", "a/s1/edit"]);
   assert.equal(chatModelLine(menu[0]), "  - kwaivgi/kling-v3/i2v｜kwaivgi/kling-v3/i2v｜影片｜一定要有圖｜約 2 積分起（每 image）");
+});
+
+await test("3D 模型：開放、分成 3d 一類、成品保留模型檔的副檔名、AI+ 也挑得到", async () => {
+  const m3 = { id: "acme/sculptor/image-to-3d", type: "Image", categories: ["IMAGE-TO-3D"] };
+  assert.equal(relayExclusion(m3), null, "2026-12-31 起開放");
+  assert.equal(relayIs3d(m3), true);
+  assert.equal(relayIs3d({ id: "meta/sam-3d-objects/x", type: "Image" }), true, "代號裡有 3d 也算");
+  assert.equal(relayIs3d({ id: "acme/painter/text-to-image", type: "Image", categories: ["Text-to-Image"] }), false);
+  assert.equal(relayKindOf(m3), "3d");
+  assert.equal(relayKindOf({ id: "acme/painter/text-to-image", type: "Image" }), "image");
+  assert.equal(relayKindOf({ id: "acme/chat-3d", type: "Text" }), null);
+  assert.deepEqual(relayFeatures(m3), ["i3d"]);
+  assert.deepEqual(relayFeatures({ id: "x/y/text-to-3d", type: "Image", tags: ["TEXT-TO-3D", "NEW"] }), ["t3d"]);
+  assert.deepEqual(["https://c/a.glb?x=1", "https://c/a.GLTF", "https://c/a.fbx", "https://c/a.zip", "https://c/a.png", "https://c/a.mp4", "https://c/a.mp3", "https://c/noext"].map(relayFileKind),
+    ["model", "model", "file", "file", "image", "video", "audio", "image"]);
+
+  const only3d = await call("GET", "/api/v1/relay/models?type=3d", { token: "ptk_dev" });
+  assert.deepEqual(only3d.body.models.map((m: any) => [m.id, m.type]), [["acme/sculptor/image-to-3d", "3d"]]);
+  assert.equal((await call("GET", "/api/v1/relay/models?type=image", { token: "ptk_dev" })).body.models.some((m: any) => m.id.includes("3d")), false, "不混在圖片裡");
+  assert.equal((await call("GET", "/api/v1/relay/models?type=cube", { token: "ptk_dev" })).status, 400);
+
+  const before = submitted.length;
+  const r = await call("POST", "/api/v1/relay/generations", { token: "ptk_dev", body: { model: "acme/sculptor/image-to-3d", input: { prompt: "a chair" }, max_credits: 50 }, headers: { "Idempotency-Key": "job-3d-1" } });
+  assert.equal(r.status, 202, r.text);
+  assert.equal(r.body.type, "3d");
+  assert.equal(submitted.length, before + 1);
+  assert.equal(submitted[before].kind, "3d");
+  checks.set(`pred_${submitted.length}`, { state: "done", outputs: ["https://upstream.example/out/mesh.glb?sig=1", "https://upstream.example/out/mesh.fbx", "https://upstream.example/out/preview.png"] });
+  await service.tick();
+  const done = await call("GET", `/api/v1/relay/generations/${r.body.id}`, { token: "ptk_dev" });
+  assert.equal(done.body.status, "succeeded");
+  assert.deepEqual(done.body.outputs, ["glb", "fbx", "png"].map((ext, i) => `https://cdn.example/relay/u/dev/${r.body.id}_${i}.${ext}`));
+
+  // AI+：說「3D」會把 3D 模型排到前面；照片變 3D 可以沒有提示詞欄位，但一定要有照片
+  const B = (id: string, type: string, features: string[]) => ({ id, name: id, type, vendor: id.split("/")[0], features, hot: false, from_price: { credits: 1 }, price_unit: null });
+  const list = [B("a/one/text-to-image", "image", ["t2i"]), B("t/hy3d/image-to-3d", "3d", ["i3d"]), B("t/hy3d/text-to-3d", "3d", ["t3d"])];
+  const menu = chatModelMenu(list, "幫我做一個 3D 公仔");
+  assert.deepEqual(menu.map(m => [m.id, m.kind, m.image]), [["t/hy3d/image-to-3d", "3d", "required"], ["t/hy3d/text-to-3d", "3d", "no"], ["a/one/text-to-image", "image", "no"]]);
+  assert.equal(chatModelMenu(list, "早安圖").some(m => m.kind === "3d"), true, "沒指名也留了位置");
+  assert.equal(chatModelLine(menu[0]).includes("｜3D 模型｜一定要有圖｜"), true);
+  const P = (name: string, extra: Record<string, unknown> = {}) => ({ name, type: "string", required: false, description: "", ...extra });
+  const pick = { model: "x", prompt: "一張椅子", ratio: "1:1", seconds: 5, useImage: true };
+  assert.deepEqual(chatModelInput([P("image", { required: true }), P("format", { enum: ["GLB", "OBJ"], default: "GLB" })], { ...pick, kind: "3d", image: "https://cdn.example/a.jpg" }), { image: "https://cdn.example/a.jpg" });
+  assert.equal(chatModelInput([P("image", { required: true })], { ...pick, kind: "3d", image: null }), null);
+  assert.equal(chatModelInput([P("image", { required: true })], { ...pick, kind: "image", image: "https://cdn.example/a.jpg" }), null, "圖片模型還是一定要有提示詞欄位");
+  assert.deepEqual(chatModelInput([P("prompt", { required: true }), P("enable_pbr", { type: "boolean", default: false })], { ...pick, useImage: false, kind: "3d", image: null }), { prompt: "一張椅子" });
 });
 
 await test("MCP 工具：繞回同一組端點", async () => {

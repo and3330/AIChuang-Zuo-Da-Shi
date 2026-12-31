@@ -1,6 +1,7 @@
 import { dateLocale, tr } from "@/lib/i18n";
 import { saveImage } from "@/lib/saveImage";
 import { SensitiveGate } from "@/components/SensitiveGate";
+import { Model3D } from "@/components/Model3D";
 import { useEffect, useRef, useState } from "react";
 import { Link } from "wouter";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -18,8 +19,8 @@ import { useSendBack } from "@/components/EmbedBar";
 const thumbOf = (url: string) => (/^https:\/\//.test(url) ? `/api/vault/thumb?url=${encodeURIComponent(url)}` : url);
 
 type VaultItem = {
-  id: string; kind: "image" | "video"; url: string; poster?: string; prompt: string;
-  source: "image" | "edit" | "photoset" | "video" | "avatar" | "finished"; generationId: string; createdAt: string | null; sensitive?: boolean;
+  id: string; kind: "image" | "video" | "3d"; url: string; files?: string[]; poster?: string; prompt: string;
+  source: "image" | "edit" | "photoset" | "video" | "avatar" | "finished" | "model3d"; generationId: string; createdAt: string | null; sensitive?: boolean;
 };
 // 影片縮圖：有封面圖（做影片時用的照片）就只載圖；沒有的才載影片第一格，而且捲到看得見才載，
 // 不然一頁 60 支影片同時下載，手機會等很久（老闆 2026-12-23 回報）。#t=0.1 讓 iPhone 也顯示畫面。
@@ -47,12 +48,12 @@ type VaultJob = {
 };
 type VaultJobs = { running: VaultJob[]; failed: VaultJob[] };
 
-type VaultResponse = { items: VaultItem[]; total: number; counts: { image: number; video: number }; page: number; pageSize: number };
+type VaultResponse = { items: VaultItem[]; total: number; counts: { image: number; video: number; model3d?: number }; page: number; pageSize: number };
 
 type MyPost = { id: string; mediaUrl: string; status: string };
 
 const PAGE_SIZE = 60;
-const SOURCE_LABEL: Record<VaultItem["source"], string> = { image: tr("文字生圖"), edit: tr("圖片編輯"), photoset: tr("寫真套圖"), video: tr("影片"), avatar: tr("數位人"), finished: tr("成片") };
+const SOURCE_LABEL: Record<VaultItem["source"], string> = { image: tr("文字生圖"), edit: tr("圖片編輯"), photoset: tr("寫真套圖"), video: tr("影片"), avatar: tr("數位人"), finished: tr("成片"), model3d: tr("3D 模型") };
 
 const JOB_LABEL: Record<VaultJob["source"], string> = { ...SOURCE_LABEL, ugc: tr("UGC 完片") };
 
@@ -63,7 +64,7 @@ function formatDate(iso: string | null): string {
 export default function VaultPage() {
   const sendBack = useSendBack();
   const { toast } = useToast();
-  const [kind, setKind] = useState<"all" | "image" | "video">("all");
+  const [kind, setKind] = useState<"all" | "image" | "video" | "3d">("all");
   const [page, setPage] = useState(1);
   const [open, setOpen] = useState<VaultItem | null>(null);
   const queryClient = useQueryClient();
@@ -221,9 +222,10 @@ export default function VaultPage() {
         )}
 
         <div className="flex gap-2 mb-5 flex-wrap">
-          {tab("all", `${tr("全部")}${data ? ` ${data.counts.image + data.counts.video}` : ""}`)}
+          {tab("all", `${tr("全部")}${data ? ` ${data.counts.image + data.counts.video + (data.counts.model3d ?? 0)}` : ""}`)}
           {tab("image", `${tr("圖片")}${data ? ` ${data.counts.image}` : ""}`)}
           {tab("video", `${tr("影片")}${data ? ` ${data.counts.video}` : ""}`)}
+          {(kind === "3d" || (data?.counts.model3d ?? 0) > 0) && tab("3d", `${tr("3D 模型")}${data ? ` ${data.counts.model3d ?? 0}` : ""}`)}
         </div>
 
         {isLoading ? (
@@ -241,13 +243,20 @@ export default function VaultPage() {
             <div className="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-5 lg:grid-cols-6 gap-1.5 sm:gap-3">
               {items.map(it => (
                 <button key={it.id} onClick={() => setOpen(it)} className="relative aspect-square rounded-lg sm:rounded-xl overflow-hidden bg-slate-200 group" data-testid={`vault-item-${it.id}`}>
-                  {it.kind === "image"
+                  {it.kind === "3d"
+                    ? (it.poster
+                      ? <img src={thumbOf(it.poster)} onError={e => { if (!e.currentTarget.dataset.full) { e.currentTarget.dataset.full = "1"; e.currentTarget.src = it.poster!; } }} alt="" loading="lazy" decoding="async" className="w-full h-full object-cover" />
+                      : <span className="absolute inset-0 flex items-center justify-center text-slate-500"><i className="fas fa-cube text-2xl" /></span>)
+                    : it.kind === "image"
                     ? <SensitiveGate on={it.sensitive} compact><img src={thumbOf(it.url)} onError={e => { if (!e.currentTarget.dataset.full) { e.currentTarget.dataset.full = "1"; e.currentTarget.src = it.url; } }} alt="" loading="lazy" decoding="async" className="w-full h-full object-cover group-hover:scale-105 transition-transform" /></SensitiveGate>
                     : it.poster
                       ? <img src={thumbOf(it.poster)} onError={e => { if (!e.currentTarget.dataset.full) { e.currentTarget.dataset.full = "1"; e.currentTarget.src = it.poster!; } }} alt="" loading="lazy" decoding="async" className="w-full h-full object-cover" />
                       : <VideoThumb url={it.url} />}
                   {it.kind === "video" && (
                     <span className="absolute top-1.5 right-1.5 w-6 h-6 rounded-full bg-black/60 text-white flex items-center justify-center"><i className="fas fa-play text-[0.5625rem]" /></span>
+                  )}
+                  {it.kind === "3d" && (
+                    <span className="absolute top-1.5 right-1.5 px-1.5 h-6 rounded-full bg-black/60 text-white text-[0.625rem] font-bold flex items-center justify-center gap-1"><i className="fas fa-cube text-[0.5625rem]" />3D</span>
                   )}
                 </button>
               ))}
@@ -263,7 +272,20 @@ export default function VaultPage() {
         )}
       </main>
 
-      {open && (
+      {open && open.kind === "3d" && (
+        <div className="fixed inset-0 z-[60] bg-black/80 flex items-end md:items-center justify-center md:p-4" onClick={() => setOpen(null)}>
+          <div className="bg-white w-full md:max-w-xl max-h-[92vh] overflow-auto rounded-t-3xl md:rounded-2xl p-5 space-y-4 pb-[calc(20px+env(safe-area-inset-bottom))]" onClick={e => e.stopPropagation()} data-testid="vault-3d-detail">
+            <div className="flex items-center justify-between">
+              <span className="px-2 py-0.5 rounded-full bg-amber-50 text-amber-800 text-xs font-medium">{SOURCE_LABEL[open.source]}</span>
+              <span className="text-xs text-slate-400">{formatDate(open.createdAt)}</span>
+            </div>
+            <Model3D urls={open.files?.length ? open.files : [open.url]} />
+            <button onClick={() => setOpen(null)} className="w-full h-11 rounded-xl border border-slate-200 text-slate-700 text-sm font-medium">{tr("關閉")}</button>
+          </div>
+        </div>
+      )}
+
+      {open && open.kind !== "3d" && (
         <div className="fixed inset-0 z-[60] bg-black/80 flex items-end md:items-center justify-center md:p-4" onClick={() => setOpen(null)}>
           <div className="bg-white w-full md:max-w-4xl max-h-[92vh] overflow-auto rounded-t-3xl md:rounded-2xl grid md:grid-cols-[1fr_300px]" onClick={e => e.stopPropagation()}>
             <div className="bg-slate-900 flex items-center justify-center min-h-[240px]">

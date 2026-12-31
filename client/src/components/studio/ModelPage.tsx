@@ -3,6 +3,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "wouter";
 import { dateLocale, tr, trServer } from "@/lib/i18n";
 import { SensitiveGate } from "@/components/SensitiveGate";
+import { Model3D } from "@/components/Model3D";
 import {
   Code, Cover, FeatureBadge, JobStatus, money, netCharge, postJson, studioFetch, unitLabel, useCopy,
   type Currency, type Job, type ModelDetail, type Param, type Quote, type Status, type Usage,
@@ -136,7 +137,7 @@ function Outputs({ job, currency }: { job: Job | null; currency: Currency }) {
       <div className="h-full min-h-[18rem] flex flex-col items-center justify-center text-center px-6" role="status" data-testid="studio-running">
         <i className="fas fa-spinner fa-spin text-4xl text-indigo-500 motion-reduce:animate-none" />
         <p className="text-base font-semibold text-slate-800 mt-5">{tr("生成中")}</p>
-        <p className="text-sm text-slate-500 mt-1.5">{job.type === "video" ? tr("影片通常要幾分鐘。離開這一頁也會繼續做，回來就看得到。") : tr("離開這一頁也會繼續做，回來就看得到。")}</p>
+        <p className="text-sm text-slate-500 mt-1.5">{job.type === "video" ? tr("影片通常要幾分鐘。離開這一頁也會繼續做，回來就看得到。") : job.type === "3d" ? tr("3D 模型通常要幾分鐘。離開這一頁也會繼續做，回來就看得到。") : tr("離開這一頁也會繼續做，回來就看得到。")}</p>
       </div>
     );
   }
@@ -151,7 +152,8 @@ function Outputs({ job, currency }: { job: Job | null; currency: Currency }) {
   }
   return (
     <div className="space-y-4" data-testid="studio-outputs">
-      {job.outputs.map((u, i) => (
+      {job.type === "3d" && <Model3D urls={job.outputs} />}
+      {job.type !== "3d" && job.outputs.map((u, i) => (
         <figure key={u} className="space-y-2">
           {job.type === "audio" ? <audio src={u} controls className="w-full" /> : (
             <div className="rounded-2xl overflow-hidden"><SensitiveGate on={blur}>
@@ -364,7 +366,7 @@ function HistoryPanel({ model, currency }: { model: ModelDetail; currency: Curre
           <ul className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
             {jobs.map(j => (
               <li key={j.id} className="border border-slate-200 rounded-2xl p-3 space-y-2">
-                {j.outputs[0] && (j.type === "audio" ? <audio src={j.outputs[0]} controls preload="none" className="w-full" /> : (
+                {j.outputs[0] && (j.type === "3d" ? <Model3D urls={j.outputs} compact /> : j.type === "audio" ? <audio src={j.outputs[0]} controls preload="none" className="w-full" /> : (
                   <div className="rounded-xl overflow-hidden"><SensitiveGate on={blur} compact>
                     {j.type === "video" ? <video src={j.outputs[0]} controls playsInline preload="metadata" className="w-full aspect-video rounded-xl bg-slate-950" />
                       : <a href={j.outputs[0]} target="_blank" rel="noreferrer"><img src={j.outputs[0]} alt="" loading="lazy" className="w-full aspect-video object-cover rounded-xl bg-slate-100" /></a>}

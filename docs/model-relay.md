@@ -277,3 +277,13 @@
 3. 確認正式環境的 Bunny 儲存已設定（沒設定時不接單、不扣款）。
 
 沒有做任何付費生成、沒有提交、沒有部署、沒有推送。
+
+## 3D 模型（2026-12-31 開放）
+
+- 上游把 3D 模型歸在 Image，所以用 `relayIs3d()`／`relayKindOf()`（`shared/modelRelay.ts`）另外分成 `3d` 一類；功能標籤是 `t3d`（文字生 3D）、`i3d`（圖片生 3D）。原本的 `three_d` 排除規則拿掉了，管理員仍可在後台逐一關閉。
+- 送出時走上游的 `generateImage`；成品網址照原副檔名轉存到本站 CDN（glb、gltf、obj、fbx、usdz、usd、stl、ply、3mf、zip），通常第一個是模型檔、最後一個是預覽圖。
+- `GET /api/v1/relay/models?type=3d` 與 MCP 的 `relay_list_models`（type 給 `3d`）只列 3D 模型；任務的 `type` 會是 `3d`。
+- 網頁上用 `client/src/components/Model3D.tsx` 顯示：GLB／glTF 可以旋轉預覽（Google 的 `<model-viewer>`，看到 3D 成品時才從 CDN 載入，不是 npm 套件），其他格式只給下載按鈕。開發者 STUDIO、AI+ 卡片、作品庫共用這個元件。
+- 作品庫不另外存一份：直接列出 `relay_jobs` 裡 `kind = '3d'`、做成功的任務（開發者專區、AI+、MCP 做的都算）。目前不能從作品庫刪除或公開到作品牆。
+- AI+：模型清單固定留 4 個 3D 模型的位置，使用者說「3D、立體、建模、公仔」時排到最前面。照片變 3D 的模型可以沒有提示詞欄位，但一定要有照片；3D 沒有內建模型可以代替，組不出請求就老實說做不了。
+- 還沒做過真的付費生成（2026-12-31）：免費掃過真實目錄，14 個 3D 模型都開放、13 個組得出請求（`meta/sam-3d-body/mesh-alignment` 需要額外素材，AI+ 不會挑它）。

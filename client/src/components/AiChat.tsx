@@ -7,6 +7,7 @@ import { useUser } from "@/hooks/use-user";
 import { useVoiceInput } from "@/hooks/use-voice-input";
 import { canSpeak, speak, stopSpeaking } from "@/lib/speak";
 import { saveImage } from "@/lib/saveImage";
+import { Model3D } from "@/components/Model3D";
 import { useEmbed } from "@/components/EmbedBar";
 import { apiRequest } from "@/lib/queryClient";
 import { trackGenerationSubmission } from "@/lib/metaPixel";
@@ -21,8 +22,8 @@ import { IMAGE_MODELS, VIDEO_MODELS } from "@shared/pricing";
 // 對話與進行中的工作留在這台裝置上（每個帳號分開），關掉再打開接得上。
 
 type JobKind = "image" | "video" | "avatar" | "model";
-/** media：模型市集的模型（kind＝model）做出來的是圖片還是影片。 */
-type Job = { kind: JobKind; id: string; status: "running" | "done" | "failed"; url?: string; error?: string; media?: "image" | "video" };
+/** media：模型市集的模型（kind＝model）做出來的是圖片、影片還是 3D 模型；urls 是 3D 模型的所有檔案。 */
+type Job = { kind: JobKind; id: string; status: "running" | "done" | "failed"; url?: string; urls?: string[]; error?: string; media?: "image" | "video" | "3d" };
 const isImageJob = (job: Job) => job.kind === "image" || (job.kind === "model" && job.media === "image");
 type Msg = { id: string; role: "user" | "assistant"; text: string; image?: string; imageName?: string; action?: ChatAction | null; suggestions?: string[]; job?: Job; failed?: boolean };
 
@@ -188,7 +189,7 @@ function ChatDialog({ userId, credits }: { userId: string; credits: number }) {
           const url: string | undefined = kind === "model" ? row.url ?? undefined : kind === "image" ? row.generatedImageUrl ?? row.generatedImageUrls?.[0] : kind === "video" ? row.generatedVideoUrl : row.videoUrl;
           const status = row.status === "completed" && url ? "done" : row.status === "failed" ? "failed" : null;
           if (!status) continue;
-          setMessages(list => list.map(m => (m.id === msgId && m.job ? { ...m, job: { ...m.job, status, url, error: status === "failed" ? row.error ?? row.errorMessage ?? undefined : undefined } } : m)));
+          setMessages(list => list.map(m => (m.id === msgId && m.job ? { ...m, job: { ...m.job, status, url, ...(kind === "model" && Array.isArray(row.urls) ? { urls: row.urls.filter((u: unknown) => typeof u === "string").slice(0, 8) } : {}), error: status === "failed" ? row.error ?? row.errorMessage ?? undefined : undefined } } : m)));
           queryClient.invalidateQueries({ queryKey: ["/api/auth/me"] });
         } catch (e) {
           // 查不到這筆（紀錄被刪）就停；其他當作一時斷線，下次再問。
@@ -521,15 +522,18 @@ function ActionCard({ msg, action, image, attached, credits, embed, starting, lo
   const text = action.type === "avatar" ? action.text : action.prompt;
   const makes = action.type === "model" ? action.kind : action.type;
   const title = makes === "image" ? (needsImage ? tr("修改這張圖") : tr("做一張圖"))
-    : makes === "video" ? (needsImage ? tr("讓這張圖動起來") : tr("做一段影片")) : tr("讓照片說話");
+    : makes === "video" ? (needsImage ? tr("讓這張圖動起來") : tr("做一段影片"))
+    : makes === "3d" ? (needsImage ? tr("把這張圖變成 3D 模型") : tr("做一個 3D 模型")) : tr("讓照片說話");
   const options = job ? [] : chatModelOptions(action);
   const facts = action.type === "image" ? [IMAGE_MODELS[action.model].label, action.ratio]
     : action.type === "video" ? [VIDEO_MODELS[action.model].label, tr("{n} 秒", { n: action.seconds }), action.resolution, ...(action.useImage ? [] : [action.ratio])]
+    : action.type === "model" && action.kind === "3d" ? [action.name, tr("可旋轉、可下載")]
     : action.type === "model" ? [action.name, ...(action.kind === "video" ? [tr("{n} 秒", { n: action.seconds })] : []), ...(action.useImage ? [] : [action.ratio])] : [];
 
   return (
     <div className="mt-2 rounded-2xl bg-white border border-slate-200 overflow-hidden" data-testid={`ai-chat-card-${action.type}`}>
-      {job?.status === "done" && job.url && (
+      {job?.status === "done" && job.url && job.media === "3d" && <div className="p-3 pb-0"><Model3D urls={job.urls?.length ? job.urls : [job.url]} /></div>}
+      {job?.status === "done" && job.url && job.media !== "3d" && (
         isImageJob(job)
           ? <a href={job.url} target="_blank" rel="noreferrer"><img src={job.url} alt={text} onLoad={onMedia} className="w-full max-h-[60vh] object-contain bg-slate-100" data-testid="ai-chat-result" /></a>
           : <video src={job.url} controls playsInline onLoadedMetadata={onMedia} className="w-full max-h-[60vh] bg-black" data-testid="ai-chat-result" />

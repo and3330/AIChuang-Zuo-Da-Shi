@@ -11,7 +11,8 @@
 import type { RelayJob } from "@shared/schema";
 import { RelayError, type RelayParam, type RelayService } from "./modelRelay";
 
-export type ChatModelKind = "image" | "video";
+/** 3d＝做出來的是 3D 模型檔（可旋轉預覽、可下載），2026-12-31 加入。 */
+export type ChatModelKind = "image" | "video" | "3d";
 /** AI 給的選擇。 */
 export type ChatModelPick = { model: string; prompt: string; ratio: string; seconds: number; useImage: boolean };
 /** 給 AI 看的一筆模型。image＝這個模型要不要圖。 */
@@ -22,6 +23,7 @@ type BrowseModel = { id: string; name: string; type: string | null; vendor: stri
 const MENU_MAX = 40;
 const MENU_NAMED_MAX = 12;
 const MENU_HOT_EACH = 14;
+const MENU_3D = 4;
 /** 同一家、同一類（圖片或影片）最多放幾個系列，清單才不會被一家佔滿。使用者指名的不受限。 */
 const MENU_SERIES_PER_VENDOR = 2;
 /** 這些要兩張圖、要影片或別的素材，對話裡給不了（2026-12-30 用真實目錄掃過）。 */
@@ -31,6 +33,8 @@ const MENU_SKIP = /upscal|start-end|first-last|keyframe|extend|motion-control|an
 const ALIASES: [RegExp, string][] = [
   [/可靈|可灵/, "kling"], [/即夢|即梦/, "seedance"], [/豆包/, "seedream"], [/海螺/, "hailuo"], [/萬相|万相|通義|通义/, "wan"],
   [/谷歌/, "google"], [/香蕉/, "banana"], [/馬斯克|马斯克/, "grok"], [/騰訊|腾讯|混元/, "hunyuan"], [/生數|生数/, "vidu"],
+  // 3D 模型的代號裡都有 to-3d（text-to-3d、image-to-3d）。
+  [/3d|３Ｄ|立體|立体|建模|公仔|模型檔|模型档/i, "to-3d"],
 ];
 
 /** 使用者說的話裡，可能是模型或廠牌名稱的字。 */
@@ -45,9 +49,9 @@ export function modelWords(said: string): string[] {
 export function chatModelMenu(models: BrowseModel[], said: string, max = MENU_MAX): ChatMenuModel[] {
   const usable: (ChatMenuModel & { hot: boolean; hay: string })[] = [];
   for (const m of models) {
-    if ((m.type !== "image" && m.type !== "video") || MENU_SKIP.test(m.id)) continue;
-    const text = m.features.includes(m.type === "image" ? "t2i" : "t2v");
-    const img = m.features.includes(m.type === "image" ? "i2i" : "i2v");
+    if ((m.type !== "image" && m.type !== "video" && m.type !== "3d") || MENU_SKIP.test(m.id)) continue;
+    const text = m.features.includes(m.type === "image" ? "t2i" : m.type === "video" ? "t2v" : "t3d");
+    const img = m.features.includes(m.type === "image" ? "i2i" : m.type === "video" ? "i2v" : "i3d");
     if (!text && !img) continue;
     usable.push({
       id: m.id, name: m.name.slice(0, 60), kind: m.type, image: text && img ? "optional" : img ? "required" : "no",
@@ -83,6 +87,8 @@ export function chatModelMenu(models: BrowseModel[], said: string, max = MENU_MA
   if (words.length) add(usable.filter(m => words.some(w => m.hay.includes(w))), MENU_NAMED_MAX, true);
   add(usable.filter(m => m.hot && m.kind === "image"), MENU_HOT_EACH);
   add(usable.filter(m => m.hot && m.kind === "video"), MENU_HOT_EACH);
+  // 3D 模型不多，固定留幾個位置，使用者說「做 3D」時才有得選。
+  add(usable.filter(m => m.kind === "3d"), MENU_3D);
   add(usable, max);
   return Array.from(picked.values());
 }
@@ -90,7 +96,7 @@ export function chatModelMenu(models: BrowseModel[], said: string, max = MENU_MA
 /** 清單的一行：代號｜名稱｜類型｜要不要圖｜參考價。 */
 export function chatModelLine(m: ChatMenuModel): string {
   const image = m.image === "required" ? "一定要有圖" : m.image === "optional" ? "可用圖" : "不用圖";
-  return `  - ${m.id}｜${m.name}｜${m.kind === "image" ? "圖片" : "影片"}｜${image}｜${m.from ? `約 ${m.from} 積分起${m.unit ? `（每 ${m.unit}）` : ""}` : "價格看卡片"}`;
+  return `  - ${m.id}｜${m.name}｜${m.kind === "image" ? "圖片" : m.kind === "video" ? "影片" : "3D 模型"}｜${image}｜${m.from ? `約 ${m.from} 積分起${m.unit ? `（每 ${m.unit}）` : ""}` : "價格看卡片"}`;
 }
 
 const PROMPT = /^(prompt|text)$/i;
@@ -115,8 +121,10 @@ function dims(v: unknown): [number, number] | null {
 export function chatModelInput(params: RelayParam[], a: ChatModelPick & { kind: ChatModelKind; image: string | null }): Record<string, unknown> | null {
   const input: Record<string, unknown> = {};
   const prompt = params.find(p => p.name.toLowerCase() === "prompt") ?? params.find(p => PROMPT.test(p.name));
-  if (!prompt || prompt.type !== "string") return null;
-  input[prompt.name] = a.prompt;
+  if (prompt && prompt.type !== "string") return null;
+  if (prompt) input[prompt.name] = a.prompt;
+  // 只有「照片變 3D 模型」可以沒有提示詞欄位：有照片就夠了。
+  else if (a.kind !== "3d" || !a.image) return null;
 
   const images = params.filter(isImageParam);
   if (a.image) {
@@ -176,7 +184,7 @@ export type ChatModelsDeps = {
   /** 把對話裡目前那張圖變成模型讀得到的公開 https 網址（放到本站 CDN）；不行就回 null。 */
   publicImage(userId: string, url: string): Promise<string | null>;
   /** 做好的成品放進作品庫。 */
-  saveToVault?(item: { userId: string; kind: ChatModelKind; model: string; prompt: string; urls: string[]; credits: number; seconds: number; ratio: string }): Promise<void>;
+  saveToVault?(item: { userId: string; kind: "image" | "video"; model: string; prompt: string; urls: string[]; credits: number; seconds: number; ratio: string }): Promise<void>;
 };
 
 const KEY_PREFIX = "aichat-";
@@ -187,7 +195,7 @@ export function createChatModels(deps: ChatModelsDeps) {
 
   async function build(relay: RelayService, userId: string, pick: ChatModelPick, imageUrl: string | null) {
     const model = await relay.getModel(userId, pick.model);
-    const kind = model.type === "image" || model.type === "video" ? model.type : null;
+    const kind = model.type === "image" || model.type === "video" || model.type === "3d" ? model.type : null;
     if (!kind) return null;
     const image = pick.useImage && imageUrl ? await deps.publicImage(userId, imageUrl) : null;
     if (pick.useImage && !image) return null;
@@ -239,11 +247,11 @@ export function createChatModels(deps: ChatModelsDeps) {
       return {
         id: job.id, kind: job.type,
         status: job.status === "succeeded" ? "completed" : job.status === "failed" ? "failed" : "processing",
-        url: job.outputs[0] ?? null, error: job.error,
+        url: job.outputs[0] ?? null, urls: job.outputs, error: job.error,
       };
     },
 
-    /** 中轉站任務成功後呼叫：是 AI+ 送的就放進作品庫。 */
+    /** 中轉站任務成功後呼叫：是 AI+ 送的就放進作品庫。3D 模型不用另外存，作品庫直接讀中轉站的任務。 */
     finished(job: RelayJob, outputs: string[], credits: number) {
       if (!job.idempotencyKey?.startsWith(KEY_PREFIX) || !outputs.length || (job.kind !== "image" && job.kind !== "video")) return;
       const brief = briefs.get(job.id);
