@@ -70,7 +70,8 @@ export function chatSystemPrompt(hasImage: boolean, lang: RequestLang = "zh", ch
   const more = menu.length ? `
 【更多模型】除了上面內建的，下面這些模型你也可以直接用（從模型市集挑出來的）。
 - 寫法：{"type":"model","model":"代號","kind":"image","prompt":"…","ratio":"9:16","seconds":5,"useImage":false}
-- model 填下面的代號，一字不差。kind 照清單的類型寫：圖片是 image，影片是 video。seconds 只有影片要寫。prompt 的寫法和做圖、做影片一樣。
+- model 填下面的代號，一字不差。kind 照清單的類型寫：圖片是 image，影片是 video，3D 模型是 3d。seconds 只有影片要寫。prompt 的寫法和做圖、做影片一樣。
+- 3D 模型：他說要做 3D 模型、立體模型、公仔的模型檔、可以 3D 列印的檔案時，從清單挑類型是「3D 模型」的。成品是可以用手指旋轉看、可以下載的模型檔，不是圖片也不是影片，reply 要講清楚。標「一定要有圖」的，要他先上傳一張照片（單一主體、背景乾淨的最好），有圖時 useImage 給 true；prompt 用一兩句話寫這個物件長什麼樣子。清單裡沒有 3D 模型時，老實說目前做不了。
 - 什麼時候用：他指名的模型或廠牌不在內建清單裡；或他要的效果，這裡有明顯更適合的模型。一般的需求照舊用內建的，不要為了換而換。劇情和劇本一律照【劇情與劇本】。
 - 要用目前那張圖（useImage 給 true）時，只能挑「可用圖」或「一定要有圖」的；標「一定要有圖」的，沒有圖就不要選。
 - 用了這裡的模型，在 reply 用一句白話說為什麼挑它，講名稱就好，不要唸代號。價格以卡片為準，不要自己報。
@@ -244,6 +245,8 @@ export type AiChatDeps = {
 export async function settleModelAction(models: ChatModels | undefined, userId: string, a: Extract<ChatAction, { type: "model" }>, imageUrl: string | null): Promise<{ action: ChatAction | null; replaced: boolean }> {
   const found = models && userId ? await models.resolve(userId, a, a.useImage ? imageUrl : null) : null;
   if (found) return { action: { ...a, name: found.name, kind: found.kind, cost: found.cost }, replaced: false };
+  // 3D 模型沒有內建的可以代替。
+  if (a.kind === "3d") return { action: null, replaced: true };
   return { action: parseChatAction({ type: a.kind, prompt: a.prompt, ratio: a.ratio, seconds: a.seconds, useImage: a.useImage }, true), replaced: true };
 }
 
@@ -295,7 +298,8 @@ export function registerAiChatRoutes(app: Express, deps: AiChatDeps) {
         if (answer.action?.type === "model") {
           const settled = await settleModelAction(models, userId, answer.action, answer.image?.url ?? imageUrl);
           answer.action = settled.action;
-          if (settled.replaced && lang === "zh") answer.reply = `${answer.reply} 不過這個模型現在不能用，我先改用內建的模型來做。`.slice(0, 2000);
+          if (settled.replaced && !settled.action) answer.reply = imageUrl || answer.image?.url ? "這個 3D 模型現在做不了，請再說一次，我換一個模型試試。" : "做 3D 模型要先有一張照片。請先上傳一張照片（單一主體、背景乾淨的最好），再跟我說要做 3D 模型。";
+          else if (settled.replaced && lang === "zh") answer.reply = `${answer.reply} 不過這個模型現在不能用，我先改用內建的模型來做。`.slice(0, 2000);
         }
         return res.json(answer);
       }

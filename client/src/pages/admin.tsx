@@ -14,6 +14,7 @@ import { PartnerTokensPanel } from "@/components/PartnerTokensPanel";
 import { NavigationHeader } from "@/components/AppNav";
 import { LibraryAdminPanel } from "@/components/LibraryAdminPanel";
 import { CostPanel } from "@/components/CostPanel";
+import { FinancePanel } from "@/components/FinancePanel";
 import { ShowcaseAdminPanel } from "@/components/ShowcaseAdminPanel";
 import { OrderStatsPanel } from "@/components/OrderStatsPanel";
 import { ClaimCampaignsPanel } from "@/components/ClaimCampaignsPanel";
@@ -367,7 +368,7 @@ export default function AdminPage() {
             }`}
             data-testid="tab-costs"
           >
-            <i className="fas fa-coins mr-2"></i>{tr("成本")}
+            <i className="fas fa-chart-line mr-2"></i>{tr("財務")}
           </button>
           <button
             onClick={() => setActiveTab("showcase")}
@@ -408,7 +409,7 @@ export default function AdminPage() {
           </button>
         </div>
 
-        <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-4 mb-8">
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 mb-8">
           <Card>
             <CardContent className="pt-6">
               <div className="flex items-center gap-3">
@@ -461,99 +462,11 @@ export default function AdminPage() {
               </div>
             </CardContent>
           </Card>
-          <Card>
-            <CardContent className="pt-6">
-              <div className="flex items-center gap-3">
-                <div className="w-10 h-10 bg-green-100 rounded-lg flex items-center justify-center">
-                  <i className="fas fa-dollar-sign text-green-600"></i>
-                </div>
-                <div>
-                  <p className="text-sm text-gray-500">{tr("API 總成本")}</p>
-                  <p className="text-2xl font-bold">${statsLoading ? "..." : (stats?.totalCost || 0).toFixed(2)}</p>
-                </div>
-              </div>
-            </CardContent>
-          </Card>
-          <Card>
-            <CardContent className="pt-6">
-              <div className="flex items-center gap-3">
-                <div className="w-10 h-10 bg-orange-100 rounded-lg flex items-center justify-center">
-                  <i className="fas fa-fire text-orange-600"></i>
-                </div>
-                <div>
-                  <p className="text-sm text-gray-500">{tr("已消耗積分")}</p>
-                  <p className="text-2xl font-bold">{statsLoading ? "..." : stats?.totalCreditsUsed || 0}</p>
-                </div>
-              </div>
-            </CardContent>
-          </Card>
-          <Card>
-            <CardContent className="pt-6">
-              <div className="flex items-center gap-3">
-                <div className="w-10 h-10 bg-emerald-100 rounded-lg flex items-center justify-center">
-                  <i className="fas fa-chart-line text-emerald-600"></i>
-                </div>
-                <div>
-                  <p className="text-sm text-gray-500">{tr("利潤（TWD）")}</p>
-                  {statsLoading || ordersLoading ? (
-                    <p className="text-2xl font-bold">...</p>
-                  ) : (
-                    (() => {
-                      const stripeRevenue = orders?.filter(o => /Stripe|Airwallex/.test(o.description ?? "")).reduce((sum, o) => sum + o.amount, 0) || 0;
-                      const apiCostTwd = (stats?.totalCost || 0) * 32;
-                      const profit = stripeRevenue - apiCostTwd;
-                      return (
-                        <div>
-                          <p className={`text-2xl font-bold ${profit >= 0 ? "text-emerald-600" : "text-red-600"}`}>
-                            ${profit.toFixed(0)}
-                          </p>
-                          <p className="text-xs text-gray-400">{tr("收入 ${0} - 成本 ${1}", { 0: stripeRevenue, 1: apiCostTwd.toFixed(0) })}</p>
-                        </div>
-                      );
-                    })()
-                  )}
-                </div>
-              </div>
-            </CardContent>
-          </Card>
         </div>
-
-        {!statsLoading && stats && (
-          <Card>
-            <CardContent className="pt-6">
-              <h3 className="text-sm font-semibold text-gray-700 mb-4 flex items-center gap-2">
-                <i className="fas fa-chart-bar text-blue-500"></i>
-                {tr("詳細成本明細")}
-              </h3>
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                <div className="bg-purple-50 rounded-lg p-4">
-                  <p className="text-sm font-medium text-purple-700 mb-2">{tr("圖片生成")}</p>
-                  <div className="space-y-1 text-sm">
-                    <div className="flex justify-between"><span className="text-gray-600">{tr("成功")}</span><span className="font-medium">{tr("{0} 張", { 0: stats.completedImages })}</span></div>
-                    <div className="flex justify-between"><span className="text-gray-600">{tr("失敗")}</span><span className="font-medium text-red-500">{tr("{0} 次", { 0: stats.failedImages })}</span></div>
-                    <div className="flex justify-between"><span className="text-gray-600">{tr("消耗積分")}</span><span className="font-medium">{tr("{0} 積分", { 0: stats.imageCreditsUsed })}</span></div>
-                    <div className="flex justify-between border-t pt-1 mt-1"><span className="text-gray-600">{tr("API 成本")}</span><span className="font-bold text-green-700">${stats.imageCost.toFixed(2)} USD</span></div>
-                    <div className="text-[0.625rem] text-gray-400 text-right">{tr("圖片成本以 USD 計算")}</div>
-                  </div>
-                </div>
-                <div className="bg-indigo-50 rounded-lg p-4">
-                  <p className="text-sm font-medium text-indigo-700 mb-2">{tr("影片生成")}</p>
-                  <div className="space-y-1 text-sm">
-                    <div className="flex justify-between"><span className="text-gray-600">{tr("成功")}</span><span className="font-medium">{tr("{0} 部", { 0: stats.completedVideos })}</span></div>
-                    <div className="flex justify-between"><span className="text-gray-600">{tr("失敗")}</span><span className="font-medium text-red-500">{tr("{0} 次", { 0: stats.failedVideos })}</span></div>
-                    <div className="flex justify-between"><span className="text-gray-600">{tr("消耗積分")}</span><span className="font-medium">{tr("{0} 積分", { 0: stats.videoCreditsUsed })}</span></div>
-                    <div className="flex justify-between border-t pt-1 mt-1"><span className="text-gray-600">{tr("API 成本")}</span><span className="font-bold text-green-700">NT${stats.videoCost.toFixed(2)}</span></div>
-                    <div className="text-[0.625rem] text-gray-400 text-right">{tr("影片成本：720P 5.5/秒、1080P 11/秒（TWD）")}</div>
-                  </div>
-                </div>
-              </div>
-            </CardContent>
-          </Card>
-        )}
 
         {activeTab === "library" && <LibraryAdminPanel />}
 
-        {activeTab === "costs" && <CostPanel />}
+        {activeTab === "costs" && <><FinancePanel /><CostPanel /></>}
 
         {activeTab === "showcase" && <ShowcaseAdminPanel />}
 

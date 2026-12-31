@@ -121,7 +121,7 @@ export function recordRelayCost(entry: { model: string; kind: string; usd: numbe
 
 const ATLAS_PUBLIC = "https://api.atlascloud.ai/public/v1";
 
-async function atlasBilling(path: string): Promise<{ ok: true; data: any } | { ok: false; error: string }> {
+export async function atlasBilling(path: string): Promise<{ ok: true; data: any } | { ok: false; error: string }> {
   const key = process.env.ATLASCLOUD_BILLING_API_KEY || process.env.ATLASCLOUD_API_KEY;
   if (!key) return { ok: false, error: "尚未設定 ATLASCLOUD_API_KEY。" };
   const ctrl = new AbortController();

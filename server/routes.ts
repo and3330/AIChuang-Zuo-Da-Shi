@@ -61,6 +61,7 @@ import { registerAssetLibraryRoutes } from "./assetLibrary";
 import { registerVaultRoutes } from "./vault";
 import { registerShowcaseRoutes } from "./showcase";
 import { registerCostRoutes, recordProviderUsage, recordRelayCost } from "./costs";
+import { registerFinanceRoutes } from "./finance";
 import { registerRelayRoutes, relaySettings, createAtlasUpstream, RelayError, type RelayService } from "./modelRelay";
 import { relayStore } from "./modelRelayStore";
 import { registerSubscriptionRoutes } from "./subscriptions";
@@ -5658,6 +5659,13 @@ ${Array.from({ length: total }, (_, i) => `第 ${i + 1} 幕：${getNarrativeRole
     getUserImageGenerations: (userId) => storage.getUserImageGenerations(userId),
     getUserVideoGenerations: (userId) => storage.getUserVideoGenerations(userId),
     cdnUrl: fixBunnyCdnUrl,
+    // 3D 模型不另外存一份：直接讀中轉站做成功的 3D 任務（開發者專區、AI+、MCP 做的都算）。
+    list3dJobs: async (userId) => {
+      const [{ db }, { relayJobs }, { and, desc, eq }] = await Promise.all([import("./db"), import("@shared/schema"), import("drizzle-orm")]);
+      return db.select({ id: relayJobs.id, model: relayJobs.model, outputs: relayJobs.outputs, createdAt: relayJobs.createdAt }).from(relayJobs)
+        .where(and(eq(relayJobs.userId, userId), eq(relayJobs.kind, "3d"), eq(relayJobs.status, "succeeded")))
+        .orderBy(desc(relayJobs.createdAt)).limit(200);
+    },
     getImageGeneration: (id) => storage.getImageGeneration(id),
     getVideoGeneration: (id) => storage.getVideoGeneration(id),
     updateImageGeneration: (id, updates) => storage.updateImageGeneration(id, updates),
@@ -5679,6 +5687,7 @@ ${Array.from({ length: total }, (_, i) => `第 ${i + 1} 幕：${getNarrativeRole
   // ─── 成本紀錄：每次成功的生成記一筆，後台「成本」分頁查看 ─────────────
   setAtlasUsageListener(recordProviderUsage);
   registerCostRoutes(app, { requireAuth, requireAdmin });
+  registerFinanceRoutes(app, { requireAuth, requireAdmin });
 
   // ─── 對外服務 API（/api/v1/partner/*）與後台權杖管理 ─────────────────────
   // Reuses the workers above; see server/partnerApi.ts and docs/partner-api.md.

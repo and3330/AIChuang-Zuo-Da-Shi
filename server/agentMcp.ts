@@ -367,7 +367,7 @@ export const RELAY_TOOLS = [
     inputSchema: {
       type: "object",
       properties: {
-        type: { type: "string", enum: ["image", "video", "audio"], description: "只看某一類。" },
+        type: { type: "string", enum: ["image", "video", "audio", "3d"], description: "只看某一類。3d＝做 3D 模型檔的模型（成品是 GLB 等檔案的網址，最後一個通常是預覽圖）。" },
         query: S.str("關鍵字（模型名稱或廠商），空白分隔表示都要符合。"),
         limit: S.int("一頁幾筆，預設 30。", 1, 100),
         offset: S.int("從第幾筆開始，預設 0。", 0, 5000),
@@ -546,7 +546,7 @@ function checkBudget(deps: AgentMcpDeps, cost: number, max: number | undefined) 
 
 const relayModelId = z.string().regex(/^[\w.:/-]{2,160}$/, "模型 id 格式不對");
 const relayListInput = z.object({
-  type: z.enum(["image", "video", "audio"]).optional(), query: z.string().max(100).optional(),
+  type: z.enum(["image", "video", "audio", "3d"]).optional(), query: z.string().max(100).optional(),
   limit: z.number().int().min(1).max(100).optional(), offset: z.number().int().min(0).max(5000).optional(),
 }).strict();
 const relayModelInput = z.object({ model: relayModelId }).strict();

@@ -23,7 +23,7 @@ import type { RelayAccount, RelayJob, RelayModelOverride } from "@shared/schema"
 import { canUseNsfw, containsMinorTerms, containsNsfw } from "@shared/safety";
 import {
   MILLI, RELAY_DEFAULTS, RELAY_EXCLUSION_LABEL, RELAY_TERMS, RELAY_TERMS_VERSION,
-  relayExclusion, relayFeatures, relayKind, relayMoney, relayPriceMilli, relayVendor, wholeCreditMilli, type RelayExclusion, type RelayKind,
+  relayExclusion, relayFeatures, relayKind, relayKindOf, relayMoney, relayPriceMilli, relayVendor, wholeCreditMilli, type RelayExclusion, type RelayKind,
 } from "@shared/modelRelay";
 
 /* ───────────────────────── settings ───────────────────────── */
@@ -299,9 +299,9 @@ export function publicFailure(reason: string | null | undefined): { error: strin
   return { error: "生成失敗，積分已退回，請稍後再試。", code: "generation_failed" };
 }
 
-const KIND_EXT: Record<RelayKind, string> = { image: "jpg", video: "mp4", audio: "mp3" };
-const KNOWN_EXT = new Set(["jpg", "jpeg", "png", "webp", "gif", "mp4", "mov", "webm", "mp3", "wav", "m4a", "ogg", "flac"]);
-const KIND_TIMEOUT_MS: Record<RelayKind, number> = { image: 10 * 60_000, video: 30 * 60_000, audio: 10 * 60_000 };
+const KIND_EXT: Record<RelayKind, string> = { image: "jpg", video: "mp4", audio: "mp3", "3d": "glb" };
+const KNOWN_EXT = new Set(["jpg", "jpeg", "png", "webp", "gif", "mp4", "mov", "webm", "mp3", "wav", "m4a", "ogg", "flac", "glb", "gltf", "obj", "fbx", "usdz", "usd", "stl", "ply", "3mf", "zip"]);
+const KIND_TIMEOUT_MS: Record<RelayKind, number> = { image: 10 * 60_000, video: 30 * 60_000, audio: 10 * 60_000, "3d": 30 * 60_000 };
 const MAX_OUTPUTS = 8;
 const REHOST_ATTEMPTS = 5;
 
@@ -353,7 +353,7 @@ export function createRelayService(deps: RelayDeps) {
 
   /** 這個模型為什麼不開放；null＝開放。 */
   function blockedReason(m: CatalogModel, ov: Map<string, "blocked" | "allowed">): RelayExclusion | "blocked" | null {
-    if (!relayKind(m.type)) return "text";
+    if (!relayKindOf(m)) return "text";
     const o = ov.get(m.id);
     if (o === "blocked") return "blocked";
     if (o === "allowed") return null;
@@ -427,7 +427,7 @@ export function createRelayService(deps: RelayDeps) {
 
   function modelView(m: CatalogModel, markup: number) {
     return {
-      id: m.id, name: m.name, type: relayKind(m.type), vendor: m.vendor,
+      id: m.id, name: m.name, type: relayKindOf(m), vendor: m.vendor,
       categories: m.categories, description: m.description,
       // 目錄上的基本單價，只當參考；實際價格請用報價。
       from_price: m.baseUsd && m.baseUsd > 0 ? relayMoney(relayPriceMilli(m.baseUsd, { ...moneyOpts, markup }), moneyOpts) : null,
@@ -442,7 +442,7 @@ export function createRelayService(deps: RelayDeps) {
       models: (await openModels()).map(m => {
         const tags = m.tags.map(t => t.toUpperCase());
         return {
-          id: m.id, name: m.name, type: relayKind(m.type), vendor: relayVendor(m.vendor, m.id), features: relayFeatures(m),
+          id: m.id, name: m.name, type: relayKindOf(m), vendor: relayVendor(m.vendor, m.id), features: relayFeatures(m),
           description: m.description.length > 180 ? `${m.description.slice(0, 180)}…` : m.description,
           cover: m.coverUrl ?? null, hot: tags.includes("HOT"),
           from_price: modelView(m, markup).from_price, price_unit: m.unit,
@@ -471,10 +471,10 @@ export function createRelayService(deps: RelayDeps) {
   async function listModels(userId: string, q: { type?: string; query?: string; limit?: number; offset?: number }) {
     const { markup } = await markupFor(await store.getAccount(userId), userId);
     const kind = relayKind(q.type);
-    if (q.type && !kind) throw new RelayError(400, "invalid_request", "請求內容有誤：type 只能是 image、video、audio。");
+    if (q.type && !kind) throw new RelayError(400, "invalid_request", "請求內容有誤：type 只能是 image、video、audio、3d。");
     const words = (q.query ?? "").toLowerCase().split(/\s+/).filter(Boolean).slice(0, 6);
     const all = (await openModels()).filter(m => {
-      if (kind && relayKind(m.type) !== kind) return false;
+      if (kind && relayKindOf(m) !== kind) return false;
       if (words.length === 0) return true;
       const hay = `${m.id} ${m.name} ${m.vendor} ${m.categories.join(" ")}`.toLowerCase();
       return words.every(w => hay.includes(w));
@@ -500,7 +500,7 @@ export function createRelayService(deps: RelayDeps) {
 
   async function price(userId: string, modelId: string, rawInput: unknown, site: boolean, chat = false) {
     const m = await findModel(modelId);
-    const kind = relayKind(m.type)!;
+    const kind = relayKindOf(m)!;
     const input = validateInput(await paramsFor(m), rawInput ?? {});
     const words = allText(input);
     // AI+ 對話一律用一般區的內容規則。
@@ -789,8 +789,8 @@ export function createRelayService(deps: RelayDeps) {
   async function adminSearchModels(query: string) {
     const [all, ov] = await Promise.all([catalog(), overrides()]);
     const w = query.toLowerCase().trim();
-    return all.filter(m => relayKind(m.type) && (!w || `${m.id} ${m.name}`.toLowerCase().includes(w))).slice(0, 60)
-      .map(m => ({ id: m.id, name: m.name, type: relayKind(m.type), reason: blockedReason(m, ov), override: ov.get(m.id) ?? null }));
+    return all.filter(m => relayKindOf(m) && (!w || `${m.id} ${m.name}`.toLowerCase().includes(w))).slice(0, 60)
+      .map(m => ({ id: m.id, name: m.name, type: relayKindOf(m), reason: blockedReason(m, ov), override: ov.get(m.id) ?? null }));
   }
 
   async function adminSetOverride(modelId: string, s: "blocked" | "allowed" | null, note: string | null) {
@@ -1001,7 +1001,8 @@ export function registerRelayRoutes(app: Express, deps: RelayDeps): RelayService
 /* ───────────────────────── AtlasCloud upstream ───────────────────────── */
 
 const ATLAS_BASE = "https://api.atlascloud.ai";
-const SUBMIT_PATH: Record<RelayKind, string> = { image: "generateImage", video: "generateVideo", audio: "generateAudio" };
+// 3D 模型在上游也是走 generateImage（2026-12-31 讀過每個 3D 模型的規格）。
+const SUBMIT_PATH: Record<RelayKind, string> = { image: "generateImage", video: "generateVideo", audio: "generateAudio", "3d": "generateImage" };
 const DONE = new Set(["completed", "succeeded", "success", "finished"]);
 const FAILED = new Set(["failed", "error", "cancelled", "canceled"]);
 

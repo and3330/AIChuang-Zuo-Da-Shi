@@ -30,7 +30,8 @@ export const RELAY_DEFAULTS = {
   estimateBuffer: 0.2,
 } as const;
 
-export type RelayKind = "image" | "video" | "audio";
+/** 3d＝成品是 3D 模型檔（GLB 等）。上游把這類模型歸在 Image，所以要看模型本身，不能只看目錄的 type。 */
+export type RelayKind = "image" | "video" | "audio" | "3d";
 
 export type RelayMoney = {
   /** 積分（可有小數，最多 3 位）。 */
@@ -89,7 +90,7 @@ export function relayBreakEven(o: { paymentFeeRate?: number; creditValueTwd?: nu
 
 export type RelayExclusion =
   | "text"          // 文字／對話模型：按 token 計費，第一版不做
-  | "three_d"       // 3D 模型：成品不是圖片或影片
+  | "three_d"       // 3D 模型：2026-12-31 起開放，這個原因不再使用（保留給舊資料）
   | "speech_to_text"
   | "voice_clone"   // 聲音複製、自訂聲音
   | "likeness"      // 換臉、對嘴、數位人、照著別人的圖或影片仿做：需要肖像同意流程
@@ -110,13 +111,35 @@ export const RELAY_EXCLUSION_LABEL: Record<RelayExclusion, string> = {
 
 type CatalogLike = { id: string; name?: string; type?: string; categories?: string[]; tags?: string[] };
 
+/** 這個模型做出來的是不是 3D 模型檔。 */
+export function relayIs3d(m: CatalogLike): boolean {
+  const cats = [...(m.categories ?? []), ...(m.tags ?? [])].map(c => c.trim().toUpperCase().replace(/_/g, "-"));
+  return cats.some(c => c.endsWith("-TO-3D")) || /(^|[^a-z0-9])3d([^a-z0-9]|$)/.test(`${m.id} ${m.name ?? ""}`.toLowerCase());
+}
+
+/** 一個模型屬於哪一類；不是我們開放的類型回 null。 */
+export function relayKindOf(m: CatalogLike): RelayKind | null {
+  const kind = relayKind(m.type);
+  return kind && kind !== "3d" && relayIs3d(m) ? "3d" : kind;
+}
+
+/** 成品網址是哪一種檔案。model＝可以在網頁上旋轉預覽的（GLB、glTF）；file＝其他 3D 檔或壓縮檔，只能下載。 */
+export function relayFileKind(url: string): "image" | "video" | "audio" | "model" | "file" {
+  let ext = "";
+  try { ext = new URL(url, "https://x").pathname.split(".").pop()?.toLowerCase() ?? ""; } catch { /* 當成圖片 */ }
+  if (ext === "glb" || ext === "gltf") return "model";
+  if (["obj", "fbx", "usdz", "usd", "stl", "ply", "3mf", "zip"].includes(ext)) return "file";
+  if (["mp4", "mov", "webm"].includes(ext)) return "video";
+  if (["mp3", "wav", "m4a", "ogg", "flac"].includes(ext)) return "audio";
+  return "image";
+}
+
 /** 這個模型預設開不開放。回傳 null＝開放；否則是不開放的原因。管理員可以逐一覆寫。 */
 export function relayExclusion(m: CatalogLike): RelayExclusion | null {
   const type = (m.type ?? "").toLowerCase();
   if (type !== "image" && type !== "video" && type !== "audio") return "text";
   const cats = (m.categories ?? []).map(c => c.trim().toUpperCase().replace(/_/g, "-"));
   const hay = [m.id, m.name ?? "", ...cats, ...(m.tags ?? [])].join(" ").toLowerCase();
-  if (cats.some(c => c.endsWith("-TO-3D")) || /(^|[^a-z0-9])3d([^a-z0-9]|$)/.test(hay)) return "three_d";
   if (cats.includes("SPEECH-TO-TEXT") || /transcri|(^|[^a-z])(asr|stt)([^a-z]|$)/.test(hay)) return "speech_to_text";
   if (/nsfw|uncensor|adult|erotic|undress|nude/.test(hay)) return "adult";
   if (/voice[-_ ]?clon|custom[-_ ]?voice|instant[-_ ]?voice/.test(hay)) return "voice_clone";
@@ -129,14 +152,14 @@ export function relayExclusion(m: CatalogLike): RelayExclusion | null {
 /* ───────── 模型市集的分類 ───────── */
 
 /** 模型功能，順序就是左側篩選的順序。 */
-export const RELAY_FEATURES = ["t2i", "i2i", "t2v", "i2v", "r2v", "v2v", "a2v", "t2a", "v2a", "a2a", "tool"] as const;
+export const RELAY_FEATURES = ["t2i", "i2i", "t2v", "i2v", "r2v", "v2v", "a2v", "t2a", "v2a", "a2a", "t3d", "i3d", "tool"] as const;
 export type RelayFeature = (typeof RELAY_FEATURES)[number];
 
 const FEATURE_OF: Record<string, RelayFeature> = {
   "TEXT-TO-IMAGE": "t2i", "IMAGE-TO-IMAGE": "i2i", "TEXT-TO-VIDEO": "t2v", "IMAGE-TO-VIDEO": "i2v", "REFERENCE-TO-VIDEO": "r2v",
   "VIDEO-TO-VIDEO": "v2v", "VIDEO-EDIT": "v2v", "VIDEO-EXTEND": "v2v", "AUDIO-TO-VIDEO": "a2v",
   "TEXT-TO-AUDIO": "t2a", "TEXT-TO-SPEECH": "t2a", "TEXT-TO-MUSIC": "t2a", "VIDEO-TO-AUDIO": "v2a", "AUDIO-TO-AUDIO": "a2a",
-  "IMAGE-TOOLS": "tool", "TOOLS": "tool", "UPSCALE": "tool",
+  "IMAGE-TOOLS": "tool", "TOOLS": "tool", "UPSCALE": "tool", "TEXT-TO-3D": "t3d", "IMAGE-TO-3D": "i3d",
 };
 
 /** 一個模型的功能（可能不只一種）。目錄的 categories 有時是空的，所以連 tags 和 id 一起看。 */
@@ -147,6 +170,11 @@ export function relayFeatures(m: CatalogLike): RelayFeature[] {
     if (f) found.add(f);
   }
   if (/reference-to-video/i.test(m.id)) { found.add("r2v"); found.delete("i2v"); }
+  if (relayIs3d(m)) {
+    // 3D 模型只留 3D 的功能，免得被當成一般圖片模型。
+    const threeD = RELAY_FEATURES.filter(f => (f === "t3d" || f === "i3d") && found.has(f));
+    return threeD.length ? threeD : ["i3d"];
+  }
   if (found.size === 0) {
     const kind = relayKind(m.type);
     found.add(/upscal|cleanup|relight|reframe|analysis/i.test(m.id) ? "tool" : kind === "image" ? "t2i" : kind === "video" ? "t2v" : "t2a");
@@ -169,7 +197,7 @@ export function relayVendor(vendor: string, id: string): string {
 /** Atlas 目錄的 type → 我們的三種類別；其他回傳 null。 */
 export function relayKind(type: string | null | undefined): RelayKind | null {
   const t = (type ?? "").toLowerCase();
-  return t === "image" || t === "video" || t === "audio" ? t : null;
+  return t === "image" || t === "video" || t === "audio" || t === "3d" ? t : null;
 }
 
 /** 開發者 STUDIO 的使用條款（開通時要勾選同意）。改內容時要改版本號，舊帳號會被要求重新同意。 */
